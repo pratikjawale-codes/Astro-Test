@@ -91,6 +91,27 @@ class DatabaseManager:
             finally:
                 cur.close()
 
+    def check_integrity(self) -> bool:
+        """Executes PRAGMA integrity_check and returns True if database is clean."""
+        with self._lock:
+            cur = self._conn.cursor()
+            try:
+                cur.execute("PRAGMA integrity_check;")
+                rows = cur.fetchall()
+                return len(rows) == 1 and rows[0][0] == "ok"
+            finally:
+                cur.close()
+
+    def checkpoint_wal(self, mode: str = "PASSIVE") -> None:
+        """Executes a WAL checkpoint (PASSIVE, FULL, RESTART, or TRUNCATE)."""
+        if self.db_path != ":memory:":
+            with self._lock:
+                cur = self._conn.cursor()
+                try:
+                    cur.execute(f"PRAGMA wal_checkpoint({mode});")
+                finally:
+                    cur.close()
+
     def close(self) -> None:
         """Thread-safely closes the underlying database connection."""
         with self._lock:
