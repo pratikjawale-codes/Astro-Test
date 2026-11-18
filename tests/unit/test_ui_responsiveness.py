@@ -451,3 +451,120 @@ def test_application_close_path_when_worker_stuck(qapp: QApplication, tmp_path: 
     assert coordinator.storage_worker.is_alive() is False
     assert coordinator.storage_worker._thread is None
     assert getattr(coordinator, "_is_closed", False) is True
+
+
+def test_shutdown_timeout_with_overflow_drains_and_retains_db(qapp: QApplication, tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verify that if stop() times out while items remain in the overflow buffer:
+    1. The wake-up sentinel does NOT cause the worker loop to exit early while pending_count > 0.
+    2. TelemetryCoordinator.close() detects failed termination / pending work and DOES NOT
+       close SQLite, retaining the database open to protect unwritten data.
+    3. The worker continues executing until pending_count reaches zero, draining all overflow items.
+    4. All telemetry from primary queue and overflow buffer is fully persisted without loss.
+    """
+    import queue
+    db_file = tmp_path / "shutdown_overflow_timeout.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+    run_id = coordinator.start_new_run(run_name="Shutdown Overflow Timeout Test", operator="Engineer")
+
+    # Use a barrier to hold the worker on the first batch, simulating SQLite write latency
+    worker_in_write = threading.Event()
+    release_write = threading.Event()
+    original_insert = coordinator.repository.insert_raw_measurements_batch
+
+    def paused_insert(records):
+        worker_in_write.set()
+        release_write.wait(timeout=5.0)
+        return original_insert(records)
+
+    coordinator.repository.insert_raw_measurements_batch = paused_insert
+
+    # Constrain worker primary queue capacity to 2 to deterministically trigger overflow
+    coordinator.storage_worker._max_queue_size = 2
+    coordinator.storage_worker._queue = queue.Queue(maxsize=2)
+
+    now = datetime.now(timezone.utc)
+    def _make_test_batch(seq: int):
+        return [
+            MeasurementRecord(
+                run_id=run_id,
+                channel_id="CH-001",
+                sensor_id="PT-SYNTH-01",
+                sequence_number=seq,
+                source_timestamp=now + timedelta(milliseconds=seq * 10),
+                receive_timestamp=now + timedelta(milliseconds=seq * 10),
+                raw_value=5.0,
+                raw_unit="V",
+                engineering_value=100.0 * seq,
+                engineering_unit="bar",
+                quality_status=0,
+                calibration_version="CAL-V1",
+                acquisition_source="SHUTDOWN_OVERFLOW_TEST",
+            )
+        ]
+
+    # 1. Enqueue Batch 1 -> Picked up by worker, which blocks in paused_insert
+    coordinator.storage_worker.enqueue_batch(_make_test_batch(1))
+    assert worker_in_write.wait(timeout=1.0) is True
+
+    # 2. Fill the 2 available slots in the primary queue
+    coordinator.storage_worker.enqueue_batch(_make_test_batch(2))
+    coordinator.storage_worker.enqueue_batch(_make_test_batch(3))
+    assert coordinator.storage_worker.queue_size == 2
+
+    # 3. Enqueue Batch 4 and Batch 5 -> Queue is saturated, so both absorb into _overflow_buffer
+    coordinator.storage_worker.enqueue_batch(_make_test_batch(4))
+    coordinator.storage_worker.enqueue_batch(_make_test_batch(5))
+    assert coordinator.storage_worker.overflow_count == 2
+    assert len(coordinator.storage_worker._overflow_buffer) == 2
+    # Total pending: batch 2, 3 in queue + batch 4, 5 in overflow = 4 (batch 1 is in active execution)
+    assert coordinator.storage_worker.pending_count >= 4
+
+    # 4. Trigger shutdown with a short timeout (0.05s) while worker is blocked
+    # This invokes stop(), which times out, sets stop_event, and injects None sentinel
+    close_success = coordinator.close(timeout=0.05)
+
+    # 5. Verify coordinator detected failed termination and RETAINED the database open
+    assert close_success is False, "Coordinator close must return False when shutdown times out"
+    assert coordinator.last_shutdown_error is not None
+    assert "Database connection retained open" in coordinator.last_shutdown_error
+    assert getattr(coordinator, "_is_closed", False) is False, "Coordinator must not be marked closed"
+
+    # SQLite connection must NOT be closed: verify active query succeeds without ProgrammingError
+    with coordinator.db_manager.cursor() as cur:
+        cur.execute("SELECT 1;")
+        assert cur.fetchone()[0] == 1
+
+    # Worker thread must NOT have exited on sentinel: it must still be alive and retaining its handle
+    assert coordinator.storage_worker.is_alive() is True
+    assert coordinator.storage_worker._thread is not None
+
+    # 6. Unblock the worker write to allow complete drainage
+    release_write.set()
+
+    # 7. Worker must process sentinel, ignore early exit, drain all overflow batches, and finish
+    flushed = coordinator.storage_worker.flush(timeout=5.0)
+    assert flushed is True, "Worker must drain all queued and overflow batches completely"
+    assert coordinator.storage_worker.pending_count == 0
+    assert len(coordinator.storage_worker._overflow_buffer) == 0
+
+    stopped = coordinator.storage_worker.stop(timeout=2.0)
+    assert stopped is True
+    assert coordinator.storage_worker.is_alive() is False
+
+    # 8. Now closing coordinator succeeds cleanly
+    clean_close = coordinator.close()
+    assert clean_close is True
+    assert getattr(coordinator, "_is_closed", False) is True
+
+    # 9. Verify that ALL 5 batches (including both overflow batches) were persisted to SQLite
+    from astra_test.storage.connection import DatabaseManager
+    from astra_test.storage.repository import TelemetryRepository
+    verify_mgr = DatabaseManager(db_path=db_file)
+    verify_repo = TelemetryRepository(db_manager=verify_mgr)
+
+    records = verify_repo.get_raw_measurements(run_id=run_id, channel_id="CH-001")
+    seq_nums = [r.sequence_number for r in records]
+    assert seq_nums == [1, 2, 3, 4, 5], f"Expected all 5 batches in order, got: {seq_nums}"
+    verify_mgr.close()

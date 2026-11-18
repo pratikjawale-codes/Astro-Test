@@ -224,10 +224,11 @@ class StorageWorker:
     def stop(self, timeout: float = 5.0) -> bool:
         """
         Flushes remaining items, terminates the background worker thread, and joins.
-        Returns True if flushed and terminated cleanly within timeout; False otherwise.
+        Returns True if flushed, all pending work is zero, and terminated cleanly within timeout;
+        False otherwise.
         """
         if not self.is_alive():
-            return True
+            return self.pending_count == 0
 
         start_time = time.monotonic()
         flushed = self.flush(timeout=timeout)
@@ -246,23 +247,28 @@ class StorageWorker:
             self._thread.join(timeout=0.5)
 
         is_thread_dead = (self._thread is None or not self._thread.is_alive())
-        clean = flushed and is_thread_dead
+        work_done = (self.pending_count == 0)
+        clean = flushed and is_thread_dead and work_done
 
-        # Keep thread handle if still alive; only clear when thread has terminated
-        if is_thread_dead:
+        # Keep thread handle if still alive OR if pending work remains
+        if is_thread_dead and work_done:
             self._thread = None
         else:
             logger.warning(
-                "StorageWorker thread %s did not terminate within %.2fs timeout and remains active.",
+                "StorageWorker thread %s did not terminate cleanly within %.2fs timeout "
+                "(alive=%s, pending=%d) and remains active.",
                 self._worker_thread_id,
                 timeout,
+                self.is_alive(),
+                self.pending_count,
             )
         logger.info(
-            "StorageWorker stopped. Clean=%s, Persisted=%d, Errors=%d, Overflows=%d",
+            "StorageWorker stopped. Clean=%s, Persisted=%d, Errors=%d, Overflows=%d, Pending=%d",
             clean,
             self._total_persisted,
             self._write_errors,
             self._overflow_count,
+            self.pending_count,
         )
         return clean
 
@@ -271,7 +277,11 @@ class StorageWorker:
         self._worker_thread_id = threading.get_ident()
         logger.debug("StorageWorker running on thread id: %s", self._worker_thread_id)
 
-        while not self._stop_event.is_set() or self.pending_count > 0:
+        while True:
+            # Check loop exit condition: stop requested AND all pending work has reached zero!
+            if self._stop_event.is_set() and self.pending_count == 0:
+                break
+
             batch = None
             is_from_queue = False
 
@@ -282,27 +292,45 @@ class StorageWorker:
             except queue.Empty:
                 pass
 
-            # 2. If primary queue is empty, check overflow buffer
+            # If the item pulled from primary queue was the wake-up sentinel None:
+            if is_from_queue and batch is None:
+                self._queue.task_done()
+                is_from_queue = False
+                batch = None
+                # If stop event is set and pending work reached zero, exit cleanly!
+                if self._stop_event.is_set() and self.pending_count == 0:
+                    break
+
+            # 2. If primary queue did not yield a data batch, check overflow buffer
             if batch is None:
                 with self._overflow_lock:
                     if self._overflow_buffer:
                         batch = self._overflow_buffer.popleft()
                         is_from_queue = False
 
-            # 3. If both primary queue and overflow were empty, wait on primary queue with timeout
+            # 3. If still None (both primary queue and overflow were empty)
             if batch is None:
+                if self._stop_event.is_set() and self.pending_count == 0:
+                    break
+
                 try:
                     batch = self._queue.get(timeout=0.05)
                     is_from_queue = True
                 except queue.Empty:
                     continue
 
-            if batch is None:
-                if is_from_queue:
+                if is_from_queue and batch is None:
                     self._queue.task_done()
-                break
+                    is_from_queue = False
+                    batch = None
+                    if self._stop_event.is_set() and self.pending_count == 0:
+                        break
+                    continue
 
-            # 3. Write item to SQLite off GUI thread
+            if batch is None:
+                continue
+
+            # 4. Write item to SQLite off GUI thread
             try:
                 self._last_write_thread_id = threading.get_ident()
                 if isinstance(batch, list):

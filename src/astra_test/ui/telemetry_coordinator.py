@@ -220,7 +220,8 @@ class TelemetryCoordinator(QObject):
     def close(self, timeout: float = 2.0) -> bool:
         """
         Gracefully halts timers, acquisition pipeline, background storage worker, and DB.
-        Propagates failed shutdown and preserves SQLite open if the worker is still active.
+        Propagates failed shutdown and preserves SQLite open if the worker is still active
+        OR whenever work remains pending.
         Returns True if shutdown was completely clean, False otherwise.
         """
         if getattr(self, "_is_closed", False):
@@ -234,24 +235,33 @@ class TelemetryCoordinator(QObject):
         if hasattr(self, "pipeline"):
             self.pipeline.stop()
 
+        has_pending_work = False
         if hasattr(self, "storage_worker"):
             self._flush_batch_to_storage()
             worker_clean = self.storage_worker.stop(timeout=timeout)
-            if not worker_clean or self.storage_worker.is_alive():
+            is_worker_alive = self.storage_worker.is_alive()
+            pending = self.storage_worker.pending_count
+            has_pending_work = is_worker_alive or (pending > 0)
+            if not worker_clean or has_pending_work:
                 clean = False
                 err_msg = (
                     f"StorageWorker failed to terminate cleanly within {timeout:.1f}s "
-                    f"(alive={self.storage_worker.is_alive()}, pending={self.storage_worker.pending_count}). "
+                    f"(alive={is_worker_alive}, pending={pending}). "
                     "Database connection retained open to prevent corruption."
                 )
                 self.last_shutdown_error = err_msg
                 logger.error("Coordinator close failure: %s", err_msg)
                 self.persistence_error_occurred.emit(err_msg)
 
-        # DO NOT close database while storage worker may still be active
+        # DO NOT close database while storage worker may be active OR whenever work remains pending
         if hasattr(self, "db_manager"):
-            if hasattr(self, "storage_worker") and self.storage_worker.is_alive():
-                logger.warning("DatabaseManager.close() skipped: StorageWorker is still running.")
+            if has_pending_work or (hasattr(self, "storage_worker") and (self.storage_worker.is_alive() or self.storage_worker.pending_count > 0)):
+                logger.warning(
+                    "DatabaseManager.close() skipped: StorageWorker is still running or has pending work "
+                    "(alive=%s, pending=%d). Database connection retained open to protect telemetry.",
+                    self.storage_worker.is_alive() if hasattr(self, "storage_worker") else False,
+                    self.storage_worker.pending_count if hasattr(self, "storage_worker") else 0,
+                )
             else:
                 self._is_closed = True
                 self.db_manager.close()
