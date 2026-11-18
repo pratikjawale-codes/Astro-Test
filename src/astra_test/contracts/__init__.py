@@ -6,6 +6,7 @@ from .channel import ChannelConfig, get_default_synthetic_channels
 from .fault import FaultConfig, FaultType
 from .run import RunState, TestRunRecord
 from .event import EventSeverity, EventLifecycleState, EventRecord
+from .alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
 from .annotation import RunAnnotation
 from .audit import AuditEvent
 
@@ -22,6 +23,9 @@ __all__ = [
     "EventSeverity",
     "EventLifecycleState",
     "EventRecord",
+    "AlarmRule",
+    "AlarmRuleType",
+    "get_default_alarm_rules",
     "RunAnnotation",
     "AuditEvent",
 ]

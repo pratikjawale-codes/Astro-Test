@@ -1,15 +1,547 @@
-"""Alarm & Event Centre View."""
+"""Advisory Alarm & Event Management Centre View."""
 
-from PySide6.QtWidgets import QWidget
-from .base_placeholder import BasePlaceholderView
+import csv
+import io
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+
+logger = logging.getLogger("astra_test.ui.alarm_centre")
 
 
-class AlarmCentreView(BasePlaceholderView):
+class AlarmCentreView(QWidget):
+    """
+    Advisory Alarm and Event Management Center.
+    Enforces the 4-stage lifecycle: ACTIVE -> ACKNOWLEDGED -> CLEARED -> REVIEWED.
+    SAFETY MANDATE: Strictly advisory monitoring. Zero hardware actuation or shutdown authority.
+    """
+    __test__ = False  # Prevent pytest from collecting this class as a test
+
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(
-            view_title="Alarm & Event Centre",
-            description="Advisory event lifecycle manager (Active -> Acknowledged -> Cleared -> Reviewed). Displays threshold alarms, rate-of-change notices, flatline warnings, and audit comments.",
-            target_stage="Stage 6 (Advisory Events & Alarms)",
-            requirements=["REQ-ALM-001", "REQ-ALM-002", "REQ-ALM-003"],
-            parent=parent,
+        super().__init__(parent)
+        self.coordinator = None
+        self._events_by_id: dict[str, EventRecord] = {}
+        self._filtered_event_ids: list[str] = []
+        self._build_ui()
+
+    def set_coordinator(self, coordinator) -> None:
+        """Binds the telemetry coordinator and wires real-time event signals."""
+        self.coordinator = coordinator
+        coordinator.alarm_triggered.connect(self._on_alarm_event_updated)
+        coordinator.alarm_cleared.connect(self._on_alarm_event_updated)
+        coordinator.alarm_acknowledged.connect(self._on_alarm_event_updated)
+        coordinator.alarm_reviewed.connect(self._on_alarm_event_updated)
+        coordinator.alarm_summary_updated.connect(self._on_summary_updated)
+        coordinator.run_state_changed.connect(self._on_run_state_changed)
+
+        # Initial populate from engine
+        if hasattr(coordinator, "alarm_engine"):
+            for evt in coordinator.alarm_engine.all_events:
+                self._events_by_id[evt.event_id] = evt
+            self._apply_filters()
+            self._on_summary_updated({
+                "active_count": len(coordinator.alarm_engine.active_events),
+                "critical_count": coordinator.alarm_engine.active_critical_count,
+                "warning_count": coordinator.alarm_engine.active_warning_count,
+                "acknowledged_count": len(coordinator.alarm_engine.acknowledged_events),
+                "cleared_count": len(coordinator.alarm_engine.cleared_events),
+                "total_events": len(coordinator.alarm_engine.all_events),
+            })
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(12)
+
+        # 1. Header & Safety Reminder
+        header_frame = QFrame()
+        header_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 10px 14px;")
+        h_layout = QHBoxLayout(header_frame)
+        h_layout.setContentsMargins(0, 0, 0, 0)
+
+        title_vbox = QVBoxLayout()
+        title_vbox.setSpacing(2)
+        lbl_title = QLabel("ADVISORY ALARM & EVENT MANAGEMENT CENTRE")
+        lbl_title.setStyleSheet("color: #f8fafc; font-size: 15px; font-weight: 700; letter-spacing: 0.5px;")
+        lbl_subtitle = QLabel("Deterministic limit, rate-of-change, and signal dropout alarms • Rigorous 4-stage lifecycle")
+        lbl_subtitle.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        title_vbox.addWidget(lbl_title)
+        title_vbox.addWidget(lbl_subtitle)
+        h_layout.addLayout(title_vbox, 1)
+
+        badge_synthetic = QLabel("SYNTHETIC MONITORING • NO ACTUATION")
+        badge_synthetic.setStyleSheet("background-color: #0f172a; border: 1px solid #0284c7; color: #38bdf8; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;")
+        h_layout.addWidget(badge_synthetic)
+        layout.addWidget(header_frame)
+
+        # 2. Metric Cards
+        cards_layout = QHBoxLayout()
+        cards_layout.setSpacing(10)
+
+        self.card_active = self._create_metric_card("ACTIVE ALARMS", "0", "#ef4444", "Unresolved advisory conditions")
+        self.card_crit = self._create_metric_card("CRITICAL", "0", "#f43f5e", "Priority limit violations")
+        self.card_warn = self._create_metric_card("WARNING", "0", "#f59e0b", "Advisory threshold warnings")
+        self.card_acked = self._create_metric_card("ACKNOWLEDGED", "0", "#38bdf8", "Operator noted awareness")
+        self.card_cleared = self._create_metric_card("CLEARED", "0", "#10b981", "Normalized / ready for review")
+
+        cards_layout.addWidget(self.card_active)
+        cards_layout.addWidget(self.card_crit)
+        cards_layout.addWidget(self.card_warn)
+        cards_layout.addWidget(self.card_acked)
+        cards_layout.addWidget(self.card_cleared)
+        layout.addLayout(cards_layout)
+
+        # 3. Filter & Action Toolbar
+        toolbar_frame = QFrame()
+        toolbar_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 6px 10px;")
+        tb_layout = QHBoxLayout(toolbar_frame)
+        tb_layout.setContentsMargins(0, 0, 0, 0)
+        tb_layout.setSpacing(8)
+
+        # Severity Filter
+        tb_layout.addWidget(QLabel("Severity:"))
+        self.cb_severity = QComboBox()
+        self.cb_severity.addItems(["ALL", "CRITICAL", "WARNING", "INFO"])
+        self.cb_severity.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.cb_severity.currentTextChanged.connect(self._apply_filters)
+        tb_layout.addWidget(self.cb_severity)
+
+        # Status Filter
+        tb_layout.addWidget(QLabel("Status:"))
+        self.cb_status = QComboBox()
+        self.cb_status.addItems(["ALL", "ACTIVE", "ACKNOWLEDGED", "CLEARED", "REVIEWED"])
+        self.cb_status.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.cb_status.currentTextChanged.connect(self._apply_filters)
+        tb_layout.addWidget(self.cb_status)
+
+        # Channel Filter
+        tb_layout.addWidget(QLabel("Channel:"))
+        self.cb_channel = QComboBox()
+        self.cb_channel.addItems(["ALL", "CH-001", "CH-002", "CH-003", "CH-004"])
+        self.cb_channel.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.cb_channel.currentTextChanged.connect(self._apply_filters)
+        tb_layout.addWidget(self.cb_channel)
+
+        # Quick Search
+        tb_layout.addWidget(QLabel("Search:"))
+        self.txt_search = QLineEdit()
+        self.txt_search.setPlaceholderText("Filter ID, rule, actor...")
+        self.txt_search.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.txt_search.textChanged.connect(self._apply_filters)
+        tb_layout.addWidget(self.txt_search, 1)
+
+        # Action Buttons
+        self.btn_ack = QPushButton("Acknowledge Selected")
+        self.btn_ack.setStyleSheet("background-color: #0284c7; color: #ffffff; font-weight: 600; padding: 5px 12px; border-radius: 4px; border: none;")
+        self.btn_ack.clicked.connect(self._on_acknowledge_clicked)
+        tb_layout.addWidget(self.btn_ack)
+
+        self.btn_review = QPushButton("Add Review Note")
+        self.btn_review.setStyleSheet("background-color: #059669; color: #ffffff; font-weight: 600; padding: 5px 12px; border-radius: 4px; border: none;")
+        self.btn_review.clicked.connect(self._on_review_clicked)
+        tb_layout.addWidget(self.btn_review)
+
+        self.btn_export = QPushButton("Export CSV")
+        self.btn_export.setStyleSheet("background-color: #334155; color: #f8fafc; font-weight: 600; padding: 5px 12px; border-radius: 4px; border: 1px solid #475569;")
+        self.btn_export.clicked.connect(self._on_export_clicked)
+        tb_layout.addWidget(self.btn_export)
+
+        layout.addWidget(toolbar_frame)
+
+        # 4. Interactive Events Table
+        self.table = QTableWidget()
+        self.table.setColumnCount(11)
+        self.table.setHorizontalHeaderLabels([
+            "Event ID",
+            "Severity",
+            "Channel",
+            "Type / Rule",
+            "Triggered (UTC)",
+            "Observed",
+            "Limit",
+            "Status",
+            "Cleared (UTC)",
+            "Ack Operator",
+            "Review Notes",
+        ])
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setStyleSheet(
+            """
+            QTableWidget {
+                background-color: #0f172a;
+                border: 1px solid #334155;
+                gridline-color: #1e293b;
+                color: #f8fafc;
+                font-size: 11px;
+            }
+            QHeaderView::section {
+                background-color: #1e293b;
+                color: #94a3b8;
+                font-weight: 600;
+                padding: 6px;
+                border: 1px solid #334155;
+            }
+            QTableWidget::item:selected {
+                background-color: #0369a1;
+                color: #ffffff;
+            }
+            """
         )
+        self.table.itemSelectionChanged.connect(self._on_row_selected)
+        layout.addWidget(self.table, 1)
+
+        # 5. Detail & Audit Trail Panel
+        detail_frame = QFrame()
+        detail_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 8px 12px;")
+        d_layout = QVBoxLayout(detail_frame)
+        d_layout.setContentsMargins(0, 0, 0, 0)
+        d_layout.setSpacing(4)
+
+        d_title = QLabel("EVENT AUDIT TRAIL & REMARKS DETAIL")
+        d_title.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 700;")
+        d_layout.addWidget(d_title)
+
+        self.txt_detail = QTextEdit()
+        self.txt_detail.setReadOnly(True)
+        self.txt_detail.setMaximumHeight(85)
+        self.txt_detail.setStyleSheet("background-color: #0f172a; border: 1px solid #334155; color: #cbd5e1; font-family: monospace; font-size: 11px;")
+        self.txt_detail.setPlaceholderText("Select an event row to inspect full lifecycle history, operator acknowledgement, and analytical review remarks.")
+        d_layout.addWidget(self.txt_detail)
+
+        layout.addWidget(detail_frame)
+
+    def _create_metric_card(self, title: str, value: str, color: str, desc: str) -> QFrame:
+        card = QFrame()
+        card.setStyleSheet(f"background-color: #1e293b; border: 1px solid #334155; border-top: 3px solid {color}; border-radius: 6px; padding: 8px 12px;")
+        c_layout = QVBoxLayout(card)
+        c_layout.setContentsMargins(0, 0, 0, 0)
+        c_layout.setSpacing(2)
+
+        lbl_title = QLabel(title)
+        lbl_title.setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
+        c_layout.addWidget(lbl_title)
+
+        lbl_val = QLabel(value)
+        lbl_val.setStyleSheet(f"color: {color}; font-size: 20px; font-weight: 800; font-family: monospace;")
+        c_layout.addWidget(lbl_val)
+
+        lbl_desc = QLabel(desc)
+        lbl_desc.setStyleSheet("color: #64748b; font-size: 9px;")
+        c_layout.addWidget(lbl_desc)
+
+        card.lbl_val = lbl_val  # Store reference for live updates
+        return card
+
+    def _on_summary_updated(self, summary: dict) -> None:
+        """Updates top metric cards with latest counts."""
+        active = summary.get("active_count", 0)
+        crit = summary.get("critical_count", 0)
+        warn = summary.get("warning_count", 0)
+        acked = summary.get("acknowledged_count", 0)
+        cleared = summary.get("cleared_count", 0)
+
+        self.card_active.lbl_val.setText(str(active))
+        self.card_crit.lbl_val.setText(str(crit))
+        self.card_warn.lbl_val.setText(str(warn))
+        self.card_acked.lbl_val.setText(str(acked))
+        self.card_cleared.lbl_val.setText(str(cleared))
+
+    def _on_alarm_event_updated(self, event: EventRecord) -> None:
+        """Handles incoming triggered, cleared, acknowledged, or reviewed events."""
+        self._events_by_id[event.event_id] = event
+        self._apply_filters()
+
+    def _on_run_state_changed(self, state: str) -> None:
+        """Clears or refreshes view when run state changes."""
+        if state == "RUNNING" and self.coordinator:
+            # Refresh from coordinator engine
+            self._events_by_id = {e.event_id: e for e in self.coordinator.alarm_engine.all_events}
+            self._apply_filters()
+
+    def _apply_filters(self) -> None:
+        """Filters cached events and populates the table."""
+        sev_filter = self.cb_severity.currentText()
+        status_filter = self.cb_status.currentText()
+        chan_filter = self.cb_channel.currentText()
+        search_filter = self.txt_search.text().strip().lower()
+
+        filtered: list[EventRecord] = []
+        for evt in self._events_by_id.values():
+            if sev_filter != "ALL" and evt.severity.value != sev_filter:
+                continue
+            if status_filter != "ALL" and evt.lifecycle_status.value != status_filter:
+                continue
+            if chan_filter != "ALL" and evt.channel_id != chan_filter:
+                continue
+            if search_filter:
+                match_str = f"{evt.event_id} {evt.rule_id} {evt.channel_id or ''} {evt.acknowledgement_actor or ''} {evt.review_note or ''}".lower()
+                if search_filter not in match_str:
+                    continue
+            filtered.append(evt)
+
+        # Sort by detected_timestamp descending (newest first)
+        filtered.sort(key=lambda e: e.detected_timestamp, reverse=True)
+        self._filtered_event_ids = [e.event_id for e in filtered]
+
+        self.table.setRowCount(len(filtered))
+        for row, evt in enumerate(filtered):
+            self._populate_table_row(row, evt)
+
+    def _populate_table_row(self, row: int, evt: EventRecord) -> None:
+        # 0: Event ID
+        id_item = QTableWidgetItem(evt.event_id)
+        id_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.table.setItem(row, 0, id_item)
+
+        # 1: Severity Badge
+        sev_item = QTableWidgetItem(evt.severity.value)
+        sev_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        if evt.severity == EventSeverity.CRITICAL:
+            sev_item.setForeground(Qt.GlobalColor.red)
+        elif evt.severity == EventSeverity.WARNING:
+            sev_item.setForeground(Qt.GlobalColor.yellow)
+        else:
+            sev_item.setForeground(Qt.GlobalColor.cyan)
+        self.table.setItem(row, 1, sev_item)
+
+        # 2: Channel
+        chan_item = QTableWidgetItem(evt.channel_id or "SYS")
+        chan_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.table.setItem(row, 2, chan_item)
+
+        # 3: Rule Type
+        rule_item = QTableWidgetItem(evt.event_type)
+        self.table.setItem(row, 3, rule_item)
+
+        # 4: Triggered Time
+        t_trig = evt.detected_timestamp.strftime("%H:%M:%S.%f")[:-3]
+        trig_item = QTableWidgetItem(t_trig)
+        trig_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.table.setItem(row, 4, trig_item)
+
+        # 5: Observed Value
+        obs_val = f"{evt.observed_value:.2f}" if evt.observed_value is not None else "--"
+        obs_item = QTableWidgetItem(obs_val)
+        obs_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.table.setItem(row, 5, obs_item)
+
+        # 6: Limit Value
+        lim_val = f"{evt.configured_limit:.2f}" if evt.configured_limit is not None else "--"
+        lim_item = QTableWidgetItem(lim_val)
+        lim_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.table.setItem(row, 6, lim_item)
+
+        # 7: Lifecycle Status Badge
+        stat_item = QTableWidgetItem(evt.lifecycle_status.value)
+        stat_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        if evt.lifecycle_status == EventLifecycleState.ACTIVE:
+            stat_item.setForeground(Qt.GlobalColor.red)
+        elif evt.lifecycle_status == EventLifecycleState.ACKNOWLEDGED:
+            stat_item.setForeground(Qt.GlobalColor.cyan)
+        elif evt.lifecycle_status == EventLifecycleState.CLEARED:
+            stat_item.setForeground(Qt.GlobalColor.green)
+        elif evt.lifecycle_status == EventLifecycleState.REVIEWED:
+            stat_item.setForeground(Qt.GlobalColor.magenta)
+        self.table.setItem(row, 7, stat_item)
+
+        # 8: Cleared Time
+        t_clr = evt.cleared_timestamp.strftime("%H:%M:%S.%f")[:-3] if evt.cleared_timestamp else "--"
+        clr_item = QTableWidgetItem(t_clr)
+        clr_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.table.setItem(row, 8, clr_item)
+
+        # 9: Ack Operator
+        ack_actor = evt.acknowledgement_actor or "--"
+        ack_item = QTableWidgetItem(ack_actor)
+        ack_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.table.setItem(row, 9, ack_item)
+
+        # 10: Review Notes
+        notes_item = QTableWidgetItem(evt.review_note or "--")
+        self.table.setItem(row, 10, notes_item)
+
+    def _on_row_selected(self) -> None:
+        selected_rows = self.table.selectedIndexes()
+        if not selected_rows:
+            self.txt_detail.clear()
+            return
+        row = selected_rows[0].row()
+        if 0 <= row < len(self._filtered_event_ids):
+            event_id = self._filtered_event_ids[row]
+            evt = self._events_by_id.get(event_id)
+            if evt:
+                text = (
+                    f"EVENT ID: {evt.event_id} | STATUS: {evt.lifecycle_status.value} | SEVERITY: {evt.severity.value}\n"
+                    f"Channel: {evt.channel_id or 'SYSTEM'} | Rule: {evt.rule_id} (v{evt.rule_version}) | Type: {evt.event_type}\n"
+                    f"Triggered: {evt.detected_timestamp.isoformat()} (Observed: {evt.observed_value:.2f}, Limit: {evt.configured_limit:.2f})\n"
+                    f"Cleared: {evt.cleared_timestamp.isoformat() if evt.cleared_timestamp else 'STILL ACTIVE'}\n"
+                    f"Acknowledgement: {f'by {evt.acknowledgement_actor} at {evt.acknowledgement_timestamp.isoformat()}' if evt.acknowledgement_actor else 'NONE'}\n"
+                    f"Review Remarks: {evt.review_note or 'PENDING POST-TEST REVIEW'}"
+                )
+                self.txt_detail.setPlainText(text)
+
+    def _get_selected_event(self) -> EventRecord | None:
+        selected_rows = self.table.selectedIndexes()
+        if not selected_rows:
+            return None
+        row = selected_rows[0].row()
+        if 0 <= row < len(self._filtered_event_ids):
+            event_id = self._filtered_event_ids[row]
+            return self._events_by_id.get(event_id)
+        return None
+
+    def acknowledge_selected_with_actor(self, actor: str) -> EventRecord | None:
+        """Programmatic helper to acknowledge selected event (used by UI and test suite)."""
+        evt = self._get_selected_event()
+        if not evt:
+            return None
+        if not self.coordinator:
+            raise RuntimeError("Coordinator not bound.")
+        return self.coordinator.acknowledge_alarm(evt.event_id, actor)
+
+    def review_selected_with_note(self, note: str) -> EventRecord | None:
+        """Programmatic helper to review selected event (used by UI and test suite)."""
+        evt = self._get_selected_event()
+        if not evt:
+            return None
+        if not self.coordinator:
+            raise RuntimeError("Coordinator not bound.")
+        return self.coordinator.review_alarm(evt.event_id, note)
+
+    def _on_acknowledge_clicked(self) -> None:
+        evt = self._get_selected_event()
+        if not evt:
+            QMessageBox.information(self, "No Selection", "Please select an active event from the table to acknowledge.")
+            return
+
+        if evt.lifecycle_status != EventLifecycleState.ACTIVE:
+            QMessageBox.warning(
+                self,
+                "Invalid State",
+                f"Cannot acknowledge event in '{evt.lifecycle_status.value}' state. Only ACTIVE events may be acknowledged.",
+            )
+            return
+
+        actor, ok = QInputDialog.getText(
+            self,
+            "Acknowledge Advisory Event",
+            f"Enter Operator ID / Call-sign for {evt.event_id}:",
+            QLineEdit.EchoMode.Normal,
+            "OP-ENG-01",
+        )
+        if ok and actor.strip():
+            try:
+                self.acknowledge_selected_with_actor(actor.strip())
+            except Exception as exc:
+                QMessageBox.critical(self, "Acknowledgement Error", str(exc))
+
+    def _on_review_clicked(self) -> None:
+        evt = self._get_selected_event()
+        if not evt:
+            QMessageBox.information(self, "No Selection", "Please select a cleared event from the table to review.")
+            return
+
+        if evt.lifecycle_status != EventLifecycleState.CLEARED:
+            QMessageBox.warning(
+                self,
+                "Invalid State",
+                f"Cannot review event in '{evt.lifecycle_status.value}' state. Event must be CLEARED before post-test analytical review.",
+            )
+            return
+
+        note, ok = QInputDialog.getMultiLineText(
+            self,
+            "Engineering Post-Test Review",
+            f"Enter analytical remarks for {evt.event_id}:",
+            "Root-cause analysis verified: nominal thermal expansion spike during transient.",
+        )
+        if ok and note.strip():
+            try:
+                self.review_selected_with_note(note.strip())
+            except Exception as exc:
+                QMessageBox.critical(self, "Review Error", str(exc))
+
+    def _on_export_clicked(self) -> None:
+        if not self._events_by_id:
+            QMessageBox.information(self, "No Data", "No event records available to export.")
+            return
+
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export Advisory Events Log",
+            f"advisory_events_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.csv",
+            "CSV Files (*.csv)",
+        )
+        if file_path:
+            self.export_events_to_csv(file_path)
+
+    def export_events_to_csv(self, file_path: Path | str) -> int:
+        """Exports all recorded events to a CSV file."""
+        events = list(self._events_by_id.values())
+        events.sort(key=lambda e: e.detected_timestamp)
+
+        with open(file_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow([
+                "event_id",
+                "run_id",
+                "channel_id",
+                "rule_id",
+                "rule_version",
+                "event_type",
+                "severity",
+                "detected_timestamp",
+                "cleared_timestamp",
+                "observed_value",
+                "configured_limit",
+                "lifecycle_status",
+                "acknowledgement_actor",
+                "acknowledgement_timestamp",
+                "review_note",
+            ])
+            for e in events:
+                writer.writerow([
+                    e.event_id,
+                    e.run_id,
+                    e.channel_id,
+                    e.rule_id,
+                    e.rule_version,
+                    e.event_type,
+                    e.severity.value,
+                    e.detected_timestamp.isoformat(),
+                    e.cleared_timestamp.isoformat() if e.cleared_timestamp else "",
+                    e.observed_value,
+                    e.configured_limit,
+                    e.lifecycle_status.value,
+                    e.acknowledgement_actor or "",
+                    e.acknowledgement_timestamp.isoformat() if e.acknowledgement_timestamp else "",
+                    e.review_note or "",
+                ])
+        logger.info("Exported %d event records to %s", len(events), file_path)
+        return len(events)

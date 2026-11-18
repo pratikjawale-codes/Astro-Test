@@ -334,6 +334,10 @@ class MainWindow(QMainWindow):
         # 7. Test Runs View creation signal
         self.view_test_runs.create_run_requested.connect(self._on_create_run_custom)
 
+        # 8. Alarm Centre View binding and status bar updates
+        self.view_alarm_centre.set_coordinator(self.coordinator)
+        self.coordinator.alarm_summary_updated.connect(self._on_alarm_summary_updated)
+
     def _on_navigation_clicked(self, view_id: int) -> None:
         if 0 <= view_id < self.views_stack.count():
             self.views_stack.setCurrentIndex(view_id)
@@ -364,6 +368,20 @@ class MainWindow(QMainWindow):
         if total_samples > 0:
             pct = 100.0 * (1.0 - (total_defects / total_samples))
             self.lbl_quality.setText(f"QUALITY: {pct:.1f}% NOMINAL")
+
+    def _on_alarm_summary_updated(self, summary: dict) -> None:
+        """Updates the status bar advisory alarms badge."""
+        active = summary.get("active_count", 0)
+        crit = summary.get("critical_count", 0)
+        warn = summary.get("warning_count", 0)
+        if active == 0:
+            self.lbl_alarms.setText("ADVISORY ALARMS: 0 ACTIVE (NOMINAL)")
+            self.lbl_alarms.setStyleSheet("color: #10b981; font-weight: 600; padding: 2px 10px;")
+        else:
+            text = f"ADVISORY ALARMS: {active} ACTIVE ({crit} CRIT, {warn} WARN)"
+            color = "#ef4444" if crit > 0 else "#f59e0b"
+            self.lbl_alarms.setText(text)
+            self.lbl_alarms.setStyleSheet(f"color: {color}; font-weight: 700; padding: 2px 10px;")
 
     def closeEvent(self, event) -> None:
         """Gracefully halts background streaming and cleans up on close."""

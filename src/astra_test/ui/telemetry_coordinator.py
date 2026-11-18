@@ -8,7 +8,10 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from astra_test.acquisition.ingestion_pipeline import IngestionPipeline
 from astra_test.acquisition.simulator_source import SimulatorSource
+from astra_test.alarms.alarm_engine import AlarmEngine
+from astra_test.contracts.alarm_rule import AlarmRule, get_default_alarm_rules
 from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.simulator.deterministic_simulator import DeterministicSimulator
@@ -33,6 +36,13 @@ class TelemetryCoordinator(QObject):
     channels_stale = Signal(list)  # list of stale channel IDs
     persistence_error_occurred = Signal(str)  # Persistence / flush error message
 
+    # Advisory Alarm Signals
+    alarm_triggered = Signal(object)  # EventRecord
+    alarm_cleared = Signal(object)  # EventRecord
+    alarm_acknowledged = Signal(object)  # EventRecord
+    alarm_reviewed = Signal(object)  # EventRecord
+    alarm_summary_updated = Signal(dict)  # Alarm counts dictionary
+
     def __init__(
         self,
         db_path: Path | str = "data/astra_telemetry.db",
@@ -44,6 +54,8 @@ class TelemetryCoordinator(QObject):
         self.repository = TelemetryRepository(self.db_manager)
         self.storage_worker = StorageWorker(self.repository)
         self.storage_worker.start()
+
+        self.alarm_engine = AlarmEngine(rules=get_default_alarm_rules())
 
         self._active_run: TestRunRecord | None = None
         self.last_shutdown_error: str | None = None
@@ -87,6 +99,26 @@ class TelemetryCoordinator(QObject):
         # Persist run and channels into SQLite
         self.repository.create_run(self._active_run)
         self.repository.register_channels(run_id, list(self.channels.values()))
+
+        # Reset alarm engine and persist default rules for run
+        self.alarm_engine.reset()
+        for rule in self.alarm_engine.rules.values():
+            try:
+                self.repository.register_alarm_rule(
+                    rule_id=rule.rule_id,
+                    rule_version=rule.rule_version,
+                    rule_type=rule.rule_type.value,
+                    severity=rule.severity.value,
+                    threshold_value=rule.threshold_value,
+                    channel_id=rule.channel_id,
+                    persistence_seconds=rule.persistence_seconds,
+                    hysteresis_value=rule.hysteresis_value,
+                    description=rule.description or "",
+                    is_synthetic=rule.is_synthetic,
+                )
+            except Exception as exc:
+                logger.warning("Failed to register alarm rule %s: %s", rule.rule_id, exc)
+        self._emit_alarm_summary()
 
         # Start background storage and acquisition pipeline
         self.storage_worker.start()
@@ -160,6 +192,7 @@ class TelemetryCoordinator(QObject):
 
         # 3. Finalize run in SQLite safely
         end_time = datetime.now(timezone.utc)
+        total_events = len(self.alarm_engine.all_events)
         try:
             self.repository.update_run_status(self._active_run.run_id, RunState.COMPLETED, end_time=end_time)
             self.repository.update_run_summary(
@@ -167,7 +200,7 @@ class TelemetryCoordinator(QObject):
                 total_samples=self.pipeline.validator.total_ingested,
                 total_missing=self.pipeline.validator.total_defective,
                 total_duplicates=0,
-                total_events=0,
+                total_events=total_events,
             )
         except Exception as exc:
             persistence_ok = False
@@ -230,6 +263,7 @@ class TelemetryCoordinator(QObject):
 
         now = time.time()
         dt_rate = now - self._last_rate_time
+        any_alarm_change = False
 
         for rec in records:
             # 1. Update plot point
@@ -248,6 +282,31 @@ class TelemetryCoordinator(QObject):
             }
 
             self._sample_batch_buffer.append(rec)
+
+            # 3. Evaluate advisory alarms
+            trig_events, clear_events = self.alarm_engine.evaluate_measurement(rec)
+            for evt in trig_events:
+                any_alarm_change = True
+                try:
+                    self.repository.insert_event(evt)
+                except Exception as exc:
+                    logger.error("Failed to persist triggered event %s: %s", evt.event_id, exc)
+                self.alarm_triggered.emit(evt)
+
+            for evt in clear_events:
+                any_alarm_change = True
+                try:
+                    self.repository.update_event_lifecycle(
+                        event_id=evt.event_id,
+                        new_status=EventLifecycleState.CLEARED,
+                        timestamp=evt.cleared_timestamp,
+                    )
+                except Exception as exc:
+                    logger.error("Failed to persist cleared event %s: %s", evt.event_id, exc)
+                self.alarm_cleared.emit(evt)
+
+        if any_alarm_change:
+            self._emit_alarm_summary()
 
         if dt_rate > 1.0:
             self._last_rate_time = now
@@ -280,7 +339,84 @@ class TelemetryCoordinator(QObject):
             return False
 
     def _check_staleness(self) -> None:
-        """Watchdog check for stale/disconnected channels."""
+        """Watchdog check for stale/disconnected channels and dropout alarms."""
         stale_channels = self.pipeline.validator.check_stale_channels()
         if stale_channels:
             self.channels_stale.emit(stale_channels)
+
+        now = datetime.now(timezone.utc)
+        drop_trig, drop_clear = self.alarm_engine.evaluate_dropout(current_time=now, timeout_seconds=1.5)
+        any_drop_change = False
+        for evt in drop_trig:
+            any_drop_change = True
+            if self._active_run:
+                evt = evt.model_copy(update={"run_id": self._active_run.run_id})
+            try:
+                self.repository.insert_event(evt)
+            except Exception as exc:
+                logger.error("Failed to persist dropout event %s: %s", evt.event_id, exc)
+            self.alarm_triggered.emit(evt)
+
+        for evt in drop_clear:
+            any_drop_change = True
+            try:
+                self.repository.update_event_lifecycle(
+                    event_id=evt.event_id,
+                    new_status=EventLifecycleState.CLEARED,
+                    timestamp=evt.cleared_timestamp,
+                )
+            except Exception as exc:
+                logger.error("Failed to persist cleared dropout event %s: %s", evt.event_id, exc)
+            self.alarm_cleared.emit(evt)
+
+        if any_drop_change:
+            self._emit_alarm_summary()
+
+    def acknowledge_alarm(self, event_id: str, actor: str) -> EventRecord:
+        """
+        Acknowledges an active event.
+        Updates state in alarm engine and persists acknowledgement to SQLite.
+        """
+        updated = self.alarm_engine.acknowledge_event(event_id, actor)
+        try:
+            self.repository.update_event_lifecycle(
+                event_id=updated.event_id,
+                new_status=EventLifecycleState.ACKNOWLEDGED,
+                actor=updated.acknowledgement_actor,
+                timestamp=updated.acknowledgement_timestamp,
+            )
+        except Exception as exc:
+            logger.error("Failed to update acknowledgement in repository: %s", exc)
+        self.alarm_acknowledged.emit(updated)
+        self._emit_alarm_summary()
+        return updated
+
+    def review_alarm(self, event_id: str, review_note: str) -> EventRecord:
+        """
+        Post-run analytical review of a normalized/cleared event.
+        Updates state in alarm engine and persists review note to SQLite.
+        """
+        updated = self.alarm_engine.review_event(event_id, review_note)
+        try:
+            self.repository.update_event_lifecycle(
+                event_id=updated.event_id,
+                new_status=EventLifecycleState.REVIEWED,
+                review_note=updated.review_note,
+            )
+        except Exception as exc:
+            logger.error("Failed to update review note in repository: %s", exc)
+        self.alarm_reviewed.emit(updated)
+        self._emit_alarm_summary()
+        return updated
+
+    def _emit_alarm_summary(self) -> None:
+        """Calculates and emits real-time alarm counts."""
+        summary = {
+            "active_count": len(self.alarm_engine.active_events),
+            "critical_count": self.alarm_engine.active_critical_count,
+            "warning_count": self.alarm_engine.active_warning_count,
+            "acknowledged_count": len(self.alarm_engine.acknowledged_events),
+            "cleared_count": len(self.alarm_engine.cleared_events),
+            "total_events": len(self.alarm_engine.all_events),
+        }
+        self.alarm_summary_updated.emit(summary)
