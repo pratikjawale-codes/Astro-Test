@@ -4,6 +4,10 @@ from .quality_status import QualityStatus
 from .measurement import MeasurementRecord, DerivedMeasurementRecord
 from .channel import ChannelConfig, get_default_synthetic_channels
 from .fault import FaultConfig, FaultType
+from .run import RunState, TestRunRecord
+from .event import EventSeverity, EventLifecycleState, EventRecord
+from .annotation import RunAnnotation
+from .audit import AuditEvent
 
 __all__ = [
     "QualityStatus",
@@ -13,4 +17,11 @@ __all__ = [
     "get_default_synthetic_channels",
     "FaultConfig",
     "FaultType",
+    "RunState",
+    "TestRunRecord",
+    "EventSeverity",
+    "EventLifecycleState",
+    "EventRecord",
+    "RunAnnotation",
+    "AuditEvent",
 ]

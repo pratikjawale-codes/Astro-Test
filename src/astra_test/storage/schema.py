@@ -1,0 +1,204 @@
+"""SQLite database schema and DDL definitions for ASTRA-TEST."""
+
+SCHEMA_VERSION = "1.0.0"
+
+CREATE_SCHEMA_SQL = """
+-- Core Pragmas
+PRAGMA foreign_keys = ON;
+
+-- 1. Schema Migrations Table
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version_id TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL,
+    description TEXT NOT NULL
+);
+
+-- 2. Physical & Synthetic Sensors
+CREATE TABLE IF NOT EXISTS sensors (
+    sensor_id TEXT PRIMARY KEY,
+    manufacturer TEXT,
+    model TEXT,
+    serial_number TEXT,
+    physical_quantity TEXT NOT NULL,
+    calibration_reference TEXT,
+    calibration_due_date TEXT,
+    is_synthetic INTEGER NOT NULL DEFAULT 1
+);
+
+-- 3. Calibration Records
+CREATE TABLE IF NOT EXISTS calibration_records (
+    calibration_id TEXT PRIMARY KEY,
+    sensor_id TEXT NOT NULL,
+    version_tag TEXT NOT NULL,
+    polynomial_coefficients_json TEXT NOT NULL,
+    uncertainty_estimate TEXT,
+    valid_from TEXT NOT NULL,
+    valid_until TEXT NOT NULL,
+    source_document TEXT,
+    FOREIGN KEY (sensor_id) REFERENCES sensors(sensor_id) ON DELETE RESTRICT
+);
+
+-- 4. Test Runs Master Table
+CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    test_plan_version TEXT NOT NULL,
+    software_version TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('CONFIGURED', 'RUNNING', 'PAUSED', 'STOPPING', 'COMPLETED', 'ABORTED')),
+    start_time TEXT,
+    end_time TEXT,
+    config_snapshot_json TEXT NOT NULL,
+    total_samples INTEGER NOT NULL DEFAULT 0,
+    total_missing INTEGER NOT NULL DEFAULT 0,
+    total_duplicates INTEGER NOT NULL DEFAULT 0,
+    total_events INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    is_synthetic INTEGER NOT NULL DEFAULT 1
+);
+
+-- 5. Run Channels Table
+CREATE TABLE IF NOT EXISTS channels (
+    channel_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    quantity TEXT NOT NULL,
+    raw_unit TEXT NOT NULL,
+    engineering_unit TEXT NOT NULL,
+    expected_rate_hz REAL NOT NULL,
+    min_range REAL NOT NULL,
+    max_range REAL NOT NULL,
+    sensor_id TEXT NOT NULL,
+    source_adapter TEXT NOT NULL,
+    calibration_version TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    is_synthetic INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (run_id, channel_id),
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE,
+    FOREIGN KEY (sensor_id) REFERENCES sensors(sensor_id) ON DELETE RESTRICT
+);
+
+-- 6. Raw Measurements Table (Strictly Append-Only)
+CREATE TABLE IF NOT EXISTS measurements_raw (
+    run_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    sequence_number INTEGER NOT NULL,
+    source_timestamp TEXT NOT NULL,
+    receive_timestamp TEXT NOT NULL,
+    raw_value REAL NOT NULL,
+    raw_unit TEXT NOT NULL,
+    engineering_value REAL NOT NULL,
+    engineering_unit TEXT NOT NULL,
+    quality_status INTEGER NOT NULL DEFAULT 0,
+    calibration_version TEXT NOT NULL,
+    acquisition_source TEXT NOT NULL,
+    schema_version TEXT NOT NULL DEFAULT '1.0.0',
+    PRIMARY KEY (run_id, channel_id, sequence_number),
+    FOREIGN KEY (run_id, channel_id) REFERENCES channels(run_id, channel_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_raw_lookup 
+ON measurements_raw(run_id, channel_id, source_timestamp);
+
+-- Enforce Append-Only Immutability via Database Triggers
+CREATE TRIGGER IF NOT EXISTS prevent_raw_update
+BEFORE UPDATE ON measurements_raw
+BEGIN
+    SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Mutation of raw measurement records is prohibited.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS prevent_raw_delete
+BEFORE DELETE ON measurements_raw
+BEGIN
+    SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Deletion of raw measurement records is prohibited.');
+END;
+
+-- 7. Derived Measurements Table
+CREATE TABLE IF NOT EXISTS measurements_derived (
+    derived_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    sequence_number INTEGER NOT NULL,
+    timestamp TEXT NOT NULL,
+    derived_value REAL NOT NULL,
+    derived_unit TEXT NOT NULL,
+    transform_id TEXT NOT NULL,
+    processing_version TEXT NOT NULL,
+    FOREIGN KEY (run_id, channel_id, sequence_number) 
+        REFERENCES measurements_raw(run_id, channel_id, sequence_number) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_derived_lookup 
+ON measurements_derived(run_id, channel_id, timestamp);
+
+-- 8. Advisory Alarm Rules
+CREATE TABLE IF NOT EXISTS alarm_rules (
+    rule_id TEXT PRIMARY KEY,
+    rule_version TEXT NOT NULL,
+    channel_id TEXT,
+    rule_type TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK(severity IN ('INFO', 'WARNING', 'CRITICAL')),
+    threshold_value REAL NOT NULL,
+    persistence_seconds REAL NOT NULL DEFAULT 0.0,
+    hysteresis_value REAL NOT NULL DEFAULT 0.0,
+    description TEXT,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    is_synthetic INTEGER NOT NULL DEFAULT 1
+);
+
+-- 9. Advisory Events Table
+CREATE TABLE IF NOT EXISTS events (
+    event_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    channel_id TEXT,
+    rule_id TEXT NOT NULL,
+    rule_version TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK(severity IN ('INFO', 'WARNING', 'CRITICAL')),
+    detected_timestamp TEXT NOT NULL,
+    cleared_timestamp TEXT,
+    observed_value REAL NOT NULL,
+    configured_limit REAL NOT NULL,
+    lifecycle_status TEXT NOT NULL CHECK(lifecycle_status IN ('ACTIVE', 'ACKNOWLEDGED', 'CLEARED', 'REVIEWED')),
+    acknowledgement_actor TEXT,
+    acknowledgement_timestamp TEXT,
+    review_note TEXT,
+    schema_version TEXT NOT NULL DEFAULT '1.0.0',
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE,
+    FOREIGN KEY (rule_id) REFERENCES alarm_rules(rule_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_lookup 
+ON events(run_id, detected_timestamp);
+
+-- 10. Run Annotations
+CREATE TABLE IF NOT EXISTS run_annotations (
+    annotation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    relative_time_s REAL NOT NULL,
+    author TEXT NOT NULL,
+    annotation_type TEXT NOT NULL,
+    note TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_annotations_lookup 
+ON run_annotations(run_id, timestamp);
+
+-- 11. Immutable Audit Log
+CREATE TABLE IF NOT EXISTS audit_log (
+    audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    object_type TEXT NOT NULL,
+    object_id TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    before_state TEXT,
+    after_state TEXT,
+    reason TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_lookup 
+ON audit_log(timestamp);
+"""

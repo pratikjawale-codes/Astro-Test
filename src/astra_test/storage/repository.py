@@ -1,0 +1,591 @@
+"""High-performance repository for telemetry persistence and queries."""
+
+import json
+import logging
+from datetime import datetime, timezone
+
+from astra_test.contracts.annotation import RunAnnotation
+from astra_test.contracts.audit import AuditEvent
+from astra_test.contracts.channel import ChannelConfig
+from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
+from astra_test.contracts.run import RunState, TestRunRecord
+from astra_test.storage.connection import DatabaseManager
+
+logger = logging.getLogger("astra_test.storage.repository")
+
+
+class TelemetryRepository:
+    """
+    Data access layer for test runs, channels, measurements, events, annotations, and audit logs.
+    Strictly preserves raw data immutability.
+    """
+
+    def __init__(self, db_manager: DatabaseManager) -> None:
+        self.db = db_manager
+
+    # -------------------------------------------------------------------------
+    # 1. Sensors & Channels
+    # -------------------------------------------------------------------------
+    def register_sensor(
+        self,
+        sensor_id: str,
+        physical_quantity: str,
+        manufacturer: str = "SYNTHETIC_CORP",
+        model: str = "VIRTUAL_TRANSDUCER",
+        serial_number: str = "SN-001",
+        is_synthetic: bool = True,
+    ) -> None:
+        """Registers a sensor definition."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR IGNORE INTO sensors (
+                    sensor_id, manufacturer, model, serial_number, physical_quantity, is_synthetic
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (sensor_id, manufacturer, model, serial_number, physical_quantity, 1 if is_synthetic else 0),
+            )
+
+    def register_channels(self, run_id: str, channels: list[ChannelConfig]) -> None:
+        """Registers channel configurations associated with a specific test run."""
+        with self.db.transaction() as cur:
+            for ch in channels:
+                # Ensure referenced sensor exists
+                self.register_sensor(ch.sensor_id, ch.quantity, is_synthetic=ch.is_synthetic)
+
+                cur.execute(
+                    """
+                    INSERT OR REPLACE INTO channels (
+                        channel_id, run_id, label, quantity, raw_unit, engineering_unit,
+                        expected_rate_hz, min_range, max_range, sensor_id,
+                        source_adapter, calibration_version, enabled, is_synthetic
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ch.channel_id,
+                        run_id,
+                        ch.label,
+                        ch.quantity,
+                        ch.raw_unit,
+                        ch.engineering_unit,
+                        ch.expected_rate_hz,
+                        ch.min_range,
+                        ch.max_range,
+                        ch.sensor_id,
+                        ch.source_adapter,
+                        ch.calibration_version,
+                        1 if ch.enabled else 0,
+                        1 if ch.is_synthetic else 0,
+                    ),
+                )
+
+    def get_channels(self, run_id: str) -> list[ChannelConfig]:
+        """Retrieves all channel configurations for a test run."""
+        cursor = self.db.connection.cursor()
+        cursor.execute("SELECT * FROM channels WHERE run_id = ? ORDER BY channel_id ASC", (run_id,))
+        rows = cursor.fetchall()
+        cursor.close()
+
+        return [
+            ChannelConfig(
+                channel_id=row["channel_id"],
+                label=row["label"],
+                quantity=row["quantity"],
+                raw_unit=row["raw_unit"],
+                engineering_unit=row["engineering_unit"],
+                expected_rate_hz=row["expected_rate_hz"],
+                min_range=row["min_range"],
+                max_range=row["max_range"],
+                sensor_id=row["sensor_id"],
+                source_adapter=row["source_adapter"],
+                calibration_version=row["calibration_version"],
+                enabled=bool(row["enabled"]),
+                is_synthetic=bool(row["is_synthetic"]),
+            )
+            for row in rows
+        ]
+
+    # -------------------------------------------------------------------------
+    # 2. Test Runs
+    # -------------------------------------------------------------------------
+    def create_run(self, run: TestRunRecord) -> None:
+        """Creates a new test run record in the database."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO runs (
+                    run_id, name, operator, test_plan_version, software_version,
+                    status, start_time, end_time, config_snapshot_json,
+                    total_samples, total_missing, total_duplicates, total_events,
+                    notes, is_synthetic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run.run_id,
+                    run.name,
+                    run.operator,
+                    run.test_plan_version,
+                    run.software_version,
+                    run.status.value,
+                    run.start_time.isoformat() if run.start_time else None,
+                    run.end_time.isoformat() if run.end_time else None,
+                    run.config_snapshot_json,
+                    run.total_samples,
+                    run.total_missing,
+                    run.total_duplicates,
+                    run.total_events,
+                    run.notes,
+                    1 if run.is_synthetic else 0,
+                ),
+            )
+        logger.info("Test run created: %s (%s)", run.run_id, run.status.value)
+
+    def update_run_status(self, run_id: str, new_status: RunState, end_time: datetime | None = None) -> None:
+        """Updates test run lifecycle status and optional end timestamp."""
+        with self.db.transaction() as cur:
+            if end_time:
+                cur.execute(
+                    "UPDATE runs SET status = ?, end_time = ? WHERE run_id = ?",
+                    (new_status.value, end_time.isoformat(), run_id),
+                )
+            else:
+                cur.execute("UPDATE runs SET status = ? WHERE run_id = ?", (new_status.value, run_id))
+
+    def update_run_summary(
+        self,
+        run_id: str,
+        total_samples: int,
+        total_missing: int = 0,
+        total_duplicates: int = 0,
+        total_events: int = 0,
+    ) -> None:
+        """Updates aggregate run telemetry summary counts."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                UPDATE runs SET 
+                    total_samples = ?,
+                    total_missing = ?,
+                    total_duplicates = ?,
+                    total_events = ?
+                WHERE run_id = ?
+                """,
+                (total_samples, total_missing, total_duplicates, total_events, run_id),
+            )
+
+    def get_run(self, run_id: str) -> TestRunRecord | None:
+        """Retrieves a single test run record by ID."""
+        cursor = self.db.connection.cursor()
+        cursor.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,))
+        row = cursor.fetchone()
+        cursor.close()
+
+        if not row:
+            return None
+
+        return TestRunRecord(
+            run_id=row["run_id"],
+            name=row["name"],
+            operator=row["operator"],
+            test_plan_version=row["test_plan_version"],
+            software_version=row["software_version"],
+            status=RunState(row["status"]),
+            start_time=datetime.fromisoformat(row["start_time"]) if row["start_time"] else None,
+            end_time=datetime.fromisoformat(row["end_time"]) if row["end_time"] else None,
+            config_snapshot_json=row["config_snapshot_json"],
+            total_samples=row["total_samples"],
+            total_missing=row["total_missing"],
+            total_duplicates=row["total_duplicates"],
+            total_events=row["total_events"],
+            notes=row["notes"],
+            is_synthetic=bool(row["is_synthetic"]),
+        )
+
+    def list_runs(self) -> list[TestRunRecord]:
+        """Lists all test runs ordered by creation / start time descending."""
+        cursor = self.db.connection.cursor()
+        cursor.execute("SELECT * FROM runs ORDER BY rowid DESC")
+        rows = cursor.fetchall()
+        cursor.close()
+
+        return [
+            TestRunRecord(
+                run_id=row["run_id"],
+                name=row["name"],
+                operator=row["operator"],
+                test_plan_version=row["test_plan_version"],
+                software_version=row["software_version"],
+                status=RunState(row["status"]),
+                start_time=datetime.fromisoformat(row["start_time"]) if row["start_time"] else None,
+                end_time=datetime.fromisoformat(row["end_time"]) if row["end_time"] else None,
+                config_snapshot_json=row["config_snapshot_json"],
+                total_samples=row["total_samples"],
+                total_missing=row["total_missing"],
+                total_duplicates=row["total_duplicates"],
+                total_events=row["total_events"],
+                notes=row["notes"],
+                is_synthetic=bool(row["is_synthetic"]),
+            )
+            for row in rows
+        ]
+
+    # -------------------------------------------------------------------------
+    # 3. Raw Telemetry Measurements (Append-Only)
+    # -------------------------------------------------------------------------
+    def insert_raw_measurements_batch(self, records: list[MeasurementRecord]) -> int:
+        """
+        Inserts a batch of raw measurement records.
+        Strictly append-only: duplicate primary keys raise an IntegrityError.
+        """
+        if not records:
+            return 0
+
+        rows = [
+            (
+                r.run_id,
+                r.channel_id,
+                r.sequence_number,
+                r.source_timestamp.isoformat(),
+                r.receive_timestamp.isoformat(),
+                r.raw_value,
+                r.raw_unit,
+                r.engineering_value,
+                r.engineering_unit,
+                r.quality_status,
+                r.calibration_version,
+                r.acquisition_source,
+                r.schema_version,
+            )
+            for r in records
+        ]
+
+        with self.db.transaction() as cur:
+            cur.executemany(
+                """
+                INSERT INTO measurements_raw (
+                    run_id, channel_id, sequence_number, source_timestamp, receive_timestamp,
+                    raw_value, raw_unit, engineering_value, engineering_unit,
+                    quality_status, calibration_version, acquisition_source, schema_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+        return len(rows)
+
+    def get_raw_measurements(
+        self,
+        run_id: str,
+        channel_id: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int = 10000,
+    ) -> list[MeasurementRecord]:
+        """Retrieves raw measurement records for a channel within a time range."""
+        query = "SELECT * FROM measurements_raw WHERE run_id = ? AND channel_id = ?"
+        params: list[str | int] = [run_id, channel_id]
+
+        if start_time:
+            query += " AND source_timestamp >= ?"
+            params.append(start_time.isoformat())
+        if end_time:
+            query += " AND source_timestamp <= ?"
+            params.append(end_time.isoformat())
+
+        query += " ORDER BY sequence_number ASC LIMIT ?"
+        params.append(limit)
+
+        cursor = self.db.connection.cursor()
+        cursor.execute(query, params)
+        rows = cursor.fetchall()
+        cursor.close()
+
+        return [
+            MeasurementRecord(
+                run_id=row["run_id"],
+                channel_id=row["channel_id"],
+                sensor_id="",  # Linked via channel
+                sequence_number=row["sequence_number"],
+                source_timestamp=datetime.fromisoformat(row["source_timestamp"]),
+                receive_timestamp=datetime.fromisoformat(row["receive_timestamp"]),
+                raw_value=row["raw_value"],
+                raw_unit=row["raw_unit"],
+                engineering_value=row["engineering_value"],
+                engineering_unit=row["engineering_unit"],
+                quality_status=row["quality_status"],
+                calibration_version=row["calibration_version"],
+                acquisition_source=row["acquisition_source"],
+                schema_version=row["schema_version"],
+            )
+            for row in rows
+        ]
+
+    def get_sample_count(self, run_id: str, channel_id: str | None = None) -> int:
+        """Returns total sample count for a run and optional channel."""
+        cursor = self.db.connection.cursor()
+        if channel_id:
+            cursor.execute(
+                "SELECT COUNT(*) FROM measurements_raw WHERE run_id = ? AND channel_id = ?",
+                (run_id, channel_id),
+            )
+        else:
+            cursor.execute("SELECT COUNT(*) FROM measurements_raw WHERE run_id = ?", (run_id,))
+        count = cursor.fetchone()[0]
+        cursor.close()
+        return count
+
+    # -------------------------------------------------------------------------
+    # 4. Derived Measurements
+    # -------------------------------------------------------------------------
+    def insert_derived_measurements_batch(self, records: list[DerivedMeasurementRecord]) -> int:
+        """Inserts derived/filtered measurements."""
+        if not records:
+            return 0
+
+        rows = [
+            (
+                r.run_id,
+                r.channel_id,
+                r.sequence_number,
+                r.timestamp.isoformat(),
+                r.derived_value,
+                r.derived_unit,
+                r.transform_id,
+                r.processing_version,
+            )
+            for r in records
+        ]
+
+        with self.db.transaction() as cur:
+            cur.executemany(
+                """
+                INSERT INTO measurements_derived (
+                    run_id, channel_id, sequence_number, timestamp,
+                    derived_value, derived_unit, transform_id, processing_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+        return len(rows)
+
+    # -------------------------------------------------------------------------
+    # 5. Advisory Alarm Rules & Events
+    # -------------------------------------------------------------------------
+    def register_alarm_rule(
+        self,
+        rule_id: str,
+        rule_version: str,
+        rule_type: str,
+        severity: str,
+        threshold_value: float,
+        channel_id: str | None = None,
+        persistence_seconds: float = 0.0,
+        hysteresis_value: float = 0.0,
+        description: str = "",
+        is_synthetic: bool = True,
+    ) -> None:
+        """Registers an advisory alarm rule."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO alarm_rules (
+                    rule_id, rule_version, channel_id, rule_type, severity,
+                    threshold_value, persistence_seconds, hysteresis_value,
+                    description, is_active, is_synthetic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rule_id,
+                    rule_version,
+                    channel_id,
+                    rule_type,
+                    severity,
+                    threshold_value,
+                    persistence_seconds,
+                    hysteresis_value,
+                    description,
+                    1,
+                    1 if is_synthetic else 0,
+                ),
+            )
+
+    def insert_event(self, event: EventRecord) -> None:
+        """Inserts a triggered advisory event."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO events (
+                    event_id, run_id, channel_id, rule_id, rule_version, event_type,
+                    severity, detected_timestamp, cleared_timestamp, observed_value,
+                    configured_limit, lifecycle_status, acknowledgement_actor,
+                    acknowledgement_timestamp, review_note, schema_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    event.event_id,
+                    event.run_id,
+                    event.channel_id,
+                    event.rule_id,
+                    event.rule_version,
+                    event.event_type,
+                    event.severity.value,
+                    event.detected_timestamp.isoformat(),
+                    event.cleared_timestamp.isoformat() if event.cleared_timestamp else None,
+                    event.observed_value,
+                    event.configured_limit,
+                    event.lifecycle_status.value,
+                    event.acknowledgement_actor,
+                    event.acknowledgement_timestamp.isoformat() if event.acknowledgement_timestamp else None,
+                    event.review_note,
+                    event.schema_version,
+                ),
+            )
+
+    def update_event_lifecycle(
+        self,
+        event_id: str,
+        new_status: EventLifecycleState,
+        actor: str | None = None,
+        timestamp: datetime | None = None,
+        review_note: str | None = None,
+    ) -> None:
+        """Updates event lifecycle status (ACKNOWLEDGED, CLEARED, REVIEWED)."""
+        ts_str = timestamp.isoformat() if timestamp else datetime.now(timezone.utc).isoformat()
+        with self.db.transaction() as cur:
+            if new_status == EventLifecycleState.ACKNOWLEDGED:
+                cur.execute(
+                    """
+                    UPDATE events SET 
+                        lifecycle_status = ?,
+                        acknowledgement_actor = ?,
+                        acknowledgement_timestamp = ?
+                    WHERE event_id = ?
+                    """,
+                    (new_status.value, actor, ts_str, event_id),
+                )
+            elif new_status == EventLifecycleState.CLEARED:
+                cur.execute(
+                    "UPDATE events SET lifecycle_status = ?, cleared_timestamp = ? WHERE event_id = ?",
+                    (new_status.value, ts_str, event_id),
+                )
+            elif new_status == EventLifecycleState.REVIEWED:
+                cur.execute(
+                    "UPDATE events SET lifecycle_status = ?, review_note = ? WHERE event_id = ?",
+                    (new_status.value, review_note, event_id),
+                )
+
+    def get_events_for_run(self, run_id: str) -> list[EventRecord]:
+        """Retrieves all advisory events for a test run."""
+        cursor = self.db.connection.cursor()
+        cursor.execute("SELECT * FROM events WHERE run_id = ? ORDER BY detected_timestamp ASC", (run_id,))
+        rows = cursor.fetchall()
+        cursor.close()
+
+        return [
+            EventRecord(
+                event_id=row["event_id"],
+                run_id=row["run_id"],
+                channel_id=row["channel_id"],
+                rule_id=row["rule_id"],
+                rule_version=row["rule_version"],
+                event_type=row["event_type"],
+                severity=EventSeverity(row["severity"]),
+                detected_timestamp=datetime.fromisoformat(row["detected_timestamp"]),
+                cleared_timestamp=datetime.fromisoformat(row["cleared_timestamp"]) if row["cleared_timestamp"] else None,
+                observed_value=row["observed_value"],
+                configured_limit=row["configured_limit"],
+                lifecycle_status=EventLifecycleState(row["lifecycle_status"]),
+                acknowledgement_actor=row["acknowledgement_actor"],
+                acknowledgement_timestamp=datetime.fromisoformat(row["acknowledgement_timestamp"]) if row["acknowledgement_timestamp"] else None,
+                review_note=row["review_note"],
+                schema_version=row["schema_version"],
+            )
+            for row in rows
+        ]
+
+    # -------------------------------------------------------------------------
+    # 6. Annotations & Audit Log
+    # -------------------------------------------------------------------------
+    def add_annotation(self, annotation: RunAnnotation) -> int:
+        """Appends an operator note or phase marker to a test run."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO run_annotations (
+                    run_id, timestamp, relative_time_s, author, annotation_type, note
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    annotation.run_id,
+                    annotation.timestamp.isoformat(),
+                    annotation.relative_time_s,
+                    annotation.author,
+                    annotation.annotation_type,
+                    annotation.note,
+                ),
+            )
+            return cur.lastrowid or 0
+
+    def get_annotations_for_run(self, run_id: str) -> list[RunAnnotation]:
+        """Retrieves all annotations for a test run."""
+        cursor = self.db.connection.cursor()
+        cursor.execute("SELECT * FROM run_annotations WHERE run_id = ? ORDER BY timestamp ASC", (run_id,))
+        rows = cursor.fetchall()
+        cursor.close()
+
+        return [
+            RunAnnotation(
+                annotation_id=row["annotation_id"],
+                run_id=row["run_id"],
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+                relative_time_s=row["relative_time_s"],
+                author=row["author"],
+                annotation_type=row["annotation_type"],
+                note=row["note"],
+            )
+            for row in rows
+        ]
+
+    def log_audit(self, event: AuditEvent) -> int:
+        """Writes an immutable record to the audit log."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO audit_log (
+                    actor, action, object_type, object_id, timestamp, before_state, after_state, reason
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    event.actor,
+                    event.action,
+                    event.object_type,
+                    event.object_id,
+                    event.timestamp.isoformat(),
+                    event.before_state,
+                    event.after_state,
+                    event.reason,
+                ),
+            )
+            return cur.lastrowid or 0
+
+    def get_audit_logs(self, limit: int = 100) -> list[AuditEvent]:
+        """Retrieves recent audit log entries."""
+        cursor = self.db.connection.cursor()
+        cursor.execute("SELECT * FROM audit_log ORDER BY rowid DESC LIMIT ?", (limit,))
+        rows = cursor.fetchall()
+        cursor.close()
+
+        return [
+            AuditEvent(
+                audit_id=row["audit_id"],
+                actor=row["actor"],
+                action=row["action"],
+                object_type=row["object_type"],
+                object_id=row["object_id"],
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+                before_state=row["before_state"],
+                after_state=row["after_state"],
+                reason=row["reason"],
+            )
+            for row in rows
+        ]
