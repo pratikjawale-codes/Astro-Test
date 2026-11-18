@@ -150,12 +150,9 @@ for b in range(5):
     ]
     repo.insert_raw_measurements_batch(batch)
 
-# Signal parent that exactly 500 committed records are safely written to SQLite WAL
-Path(r"{signal_file}").write_text("ACK_COMMITTED_500", encoding="utf-8")
-
-# Enter an active uncommitted write loop in WAL mode to guarantee the process is killed mid-transaction
+# Enter an active uncommitted write transaction in WAL mode
 with db.transaction() as cur:
-    for uncommitted_seq in range(500, 50000):
+    for uncommitted_seq in range(500, 550):
         cur.execute(
             '''
             INSERT INTO measurements_raw (
@@ -171,7 +168,11 @@ with db.transaction() as cur:
                 9999.0, "kPa", 0, "1.0.0", "SIMULATOR", "1.5.0"
             )
         )
-        time.sleep(0.0005)
+    # Signal parent ONLY AFTER rows have been inserted inside the uncommitted transaction:
+    Path(r"{signal_file}").write_text("IN_FLIGHT_UNCOMMITTED_ACTIVE", encoding="utf-8")
+    # Hold transaction open indefinitely until parent process abruptly terminates child
+    while True:
+        time.sleep(0.01)
 """
     script_path = tmp_path / "crash_worker_process.py"
     script_path.write_text(worker_code, encoding="utf-8")
@@ -179,20 +180,17 @@ with db.transaction() as cur:
     env = dict(os.environ, PYTHONPATH=str(src_dir))
     proc = subprocess.Popen([sys.executable, str(script_path)], env=env)
 
-    # Wait for the child process to confirm 500 acknowledged commits
+    # Wait for the child process to confirm it has inserted rows inside the uncommitted transaction
     ready = False
     for _ in range(60):
-        if signal_file.exists() and signal_file.read_text(encoding="utf-8").strip() == "ACK_COMMITTED_500":
+        if signal_file.exists() and signal_file.read_text(encoding="utf-8").strip() == "IN_FLIGHT_UNCOMMITTED_ACTIVE":
             ready = True
             break
         time.sleep(0.1)
 
-    assert ready, "Subprocess failed to initialize or signal acknowledged commits"
+    assert ready, "Subprocess failed to insert uncommitted records or signal active transaction"
 
-    # Give child a moment to enter the active uncommitted write loop
-    time.sleep(0.05)
-
-    # Abruptly kill child process with SIGKILL / TerminateProcess (simulating hard crash)
+    # Abruptly kill child process with SIGKILL / TerminateProcess (simulating hard crash during active WAL work)
     proc.kill()
     proc.wait()
     assert proc.returncode != 0, f"Process should have terminated abnormally, returned {proc.returncode}"
@@ -388,6 +386,67 @@ def test_high_throughput_storage_sla_benchmark(tmp_path: Path):
 
     # 4. Total samples verified
     assert repo.get_sample_count(run_id) == total_samples
+
+    # Report measured benchmark metrics
+    print(
+        f"\n[BENCHMARK SLA RESULTS] Samples: {total_samples}, Elapsed: {total_elapsed:.4f}s, "
+        f"Throughput: {throughput_samples_per_sec:.1f} samples/s (SLA > 1000), "
+        f"Mean Batch Latency: {mean_batch_latency_ms:.2f}ms (SLA < 25.0), "
+        f"P95 Batch Latency: {p95_batch_latency_ms:.2f}ms (SLA < 25.0), "
+        f"Peak Heap Memory: {peak_mem_mb:.2f}MB (SLA < 50.0)"
+    )
+
+    mgr.close()
+
+
+def test_storage_worker_p95_percentile_calculation_nearest_rank(tmp_path: Path):
+    """
+    CRITICAL UNIT / CONTRACT TEST:
+    Verify that StorageWorker.p95_batch_latency_ms adheres to the standard Nearest-Rank
+    percentile convention:
+        rank = ceil(0.95 * N)
+        index = rank - 1 (0-based)
+    Verifies edge cases and known distributions:
+    - Empty queue -> 0.0
+    - N = 1 -> exactly value
+    - N = 20 -> rank = ceil(19.0) = 19 -> 19th element
+    - N = 40: rank = ceil(38.0) = 38 -> 38th element (38/40 = 95.0%)
+    - N = 100: rank = ceil(95.0) = 95 -> 95th element (95/100 = 95.0%)
+    """
+    db_file = tmp_path / "p95_test.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+    worker = StorageWorker(repository=repo)
+
+    # Empty worker
+    assert worker.p95_batch_latency_ms == 0.0
+
+    # N = 1 (known value [12.5])
+    worker._batch_latencies_ms.clear()
+    worker._batch_latencies_ms.append(12.5)
+    assert worker.p95_batch_latency_ms == 12.5
+
+    # N = 20: [1.0, 2.0, ..., 20.0]
+    # rank = ceil(0.95 * 20) = 19 -> index 18 -> value 19.0
+    worker._batch_latencies_ms.clear()
+    for val in range(1, 21):
+        worker._batch_latencies_ms.append(float(val))
+    assert worker.p95_batch_latency_ms == 19.0
+
+    # N = 40: [1.0, 2.0, ..., 40.0]
+    # rank = ceil(0.95 * 40) = 38 -> index 37 -> value 38.0
+    # Note: the old int(N * 0.95) buggy index would have selected index 38 -> value 39.0 (97.5th percentile)
+    worker._batch_latencies_ms.clear()
+    for val in range(1, 41):
+        worker._batch_latencies_ms.append(float(val))
+    assert worker.p95_batch_latency_ms == 38.0
+
+    # N = 100: [1.0, 2.0, ..., 100.0]
+    # rank = ceil(0.95 * 100) = 95 -> index 94 -> value 95.0
+    worker._batch_latencies_ms.clear()
+    for val in range(1, 101):
+        worker._batch_latencies_ms.append(float(val))
+    assert worker.p95_batch_latency_ms == 95.0
 
     mgr.close()
 

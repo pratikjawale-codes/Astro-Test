@@ -231,12 +231,12 @@ When a channel exceeds an operational threshold (e.g. chamber pressure > 5,500 k
   pytest tests/integration/test_stage10_hardening.py -k test_high_throughput_storage_sla_benchmark -v
   ```
 - **Test Condition:** 4,000 measurement records across 4 channels enqueued in 40 consecutive 100-sample batches to `StorageWorker` with live SQLite WAL disk commits.
-- **Measured Metrics (Automated Test Assertions):**
-  - **Sustained Batch Persistence Throughput:** Measured $> 1,000\text{ samples/sec}$ (typical runs achieve $1,500\text{--}2,200\text{ samples/sec}$ on standard NVMe/SSD storage, exceeding the $400\text{ samples/sec}$ NFR-002 SLA by $> 250\%$).
+- **Measured Metrics (Automated Test SLA Criteria):**
+  - **Sustained Batch Persistence Throughput:** Asserted $> 1,000\text{ samples/sec}$ (exceeding the $400\text{ samples/sec}$ NFR-002 SLA by $> 250\%$).
   - **Measured Per-Batch Write Latency (Instrumentation via `worker.batch_latencies_ms`):**
-    - Mean Transaction Latency: $< 25.0\text{ ms}$ (measured typical: $1.5\text{--}4.5\text{ ms}$ per 100-sample commit).
-    - P95 Transaction Latency: $< 25.0\text{ ms}$ (measured typical: $3.0\text{--}8.0\text{ ms}$).
-  - **Measured Ingestion Heap Memory:** Peak allocation $< 50\text{ MB}$ measured via Python `tracemalloc`.
+    - Mean Transaction Latency: Asserted $< 25.0\text{ ms}$ per 100-sample commit.
+    - P95 Transaction Latency: Asserted $< 25.0\text{ ms}$ per 100-sample commit (Nearest-Rank percentile).
+  - **Measured Ingestion Heap Memory:** Peak allocation asserted $< 50\text{ MB}$ measured via Python `tracemalloc`.
   - **ACID Commitment Verification:** 100% of 4,000 records queried and verified post-flush with 0 write errors.
 
 #### Workstation Operational SLA Targets (Continuous Multi-Hour Run Targets)

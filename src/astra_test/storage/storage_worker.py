@@ -2,6 +2,7 @@
 
 import collections
 import logging
+import math
 import queue
 import threading
 import time
@@ -55,11 +56,20 @@ class StorageWorker:
 
     @property
     def p95_batch_latency_ms(self) -> float:
-        """95th percentile per-batch transaction write latency in milliseconds."""
+        """
+        95th percentile per-batch transaction write latency in milliseconds.
+        Uses the standard Nearest-Rank percentile convention:
+            rank = ceil(0.95 * N)
+            index = rank - 1 (0-based)
+        For N=40: rank = ceil(38.0) = 38 -> index 37 (the 38th of 40 values = exactly 95.0%).
+        For N=100: rank = ceil(95.0) = 95 -> index 94 (the 95th of 100 values = exactly 95.0%).
+        """
         if not self._batch_latencies_ms:
             return 0.0
         sorted_latencies = sorted(self._batch_latencies_ms)
-        idx = min(len(sorted_latencies) - 1, int(len(sorted_latencies) * 0.95))
+        n = len(sorted_latencies)
+        rank = math.ceil(0.95 * n)
+        idx = max(0, min(n - 1, rank - 1))
         return sorted_latencies[idx]
 
     @property
