@@ -107,6 +107,8 @@ class PDFReportGenerator:
     Guarantees reproducibility, trace integrity, and compliance with REQ-REP-001.
     """
 
+    DROPOUT_CYCLE_THRESHOLD: float = 3.0
+
     def __init__(self, repository: TelemetryRepository) -> None:
         self.repository = repository
 
@@ -114,6 +116,7 @@ class PDFReportGenerator:
         """
         Generates a comprehensive PDF report for the given run_id.
         Writes an immutable audit entry and persists the report manifest.
+        Prioritizes archived run configuration snapshot for alarm rules, with explicit fallback labeling.
         """
         run = self.repository.get_run(run_id)
         if not run:
@@ -122,26 +125,38 @@ class PDFReportGenerator:
         channels = self.repository.get_channels(run_id)
         events = self.repository.get_events_for_run(run_id)
 
-        # Retrieve active alarm rules
-        rules = self.repository.get_alarm_rules(active_only=True)
-        if not rules and run.config_snapshot_json:
+        # 1. Resolve historical alarm rules and provenance label
+        rules: list[AlarmRule] = []
+        rules_provenance: str = ""
+        is_fallback_rules: bool = False
+
+        if run.config_snapshot_json and run.config_snapshot_json.strip() not in ("", "{}"):
             try:
                 cfg_snap = json.loads(run.config_snapshot_json)
-                if "rules" in cfg_snap:
+                if isinstance(cfg_snap, dict) and "rules" in cfg_snap and cfg_snap["rules"]:
                     rules = [AlarmRule.model_validate(r) for r in cfg_snap["rules"]]
-            except Exception:
-                pass
-        if not rules:
-            rules = get_default_alarm_rules()
+                    rules_provenance = "ARCHIVED RUN CONFIGURATION SNAPSHOT (IMMUTABLE HISTORICAL RECORD)"
+            except Exception as e:
+                logger.warning("Could not deserialize rules from run config snapshot: %s", e)
 
-        # Retrieve raw records for each channel
+        if not rules:
+            is_fallback_rules = True
+            repo_rules = self.repository.get_alarm_rules(active_only=True)
+            if repo_rules:
+                rules = repo_rules
+                rules_provenance = "FALLBACK: CURRENT REPOSITORY RULES (NO HISTORICAL RUN SNAPSHOT STORED)"
+            else:
+                rules = get_default_alarm_rules()
+                rules_provenance = "FALLBACK: DEFAULT SYNTHETIC RULES (NO HISTORICAL SNAPSHOT OR REPOSITORY RULES STORED)"
+
+        # 2. Retrieve raw records for each channel
         records_by_channel: dict[str, list[MeasurementRecord]] = {}
         for ch in channels:
             records_by_channel[ch.channel_id] = self.repository.get_raw_measurements(run_id, ch.channel_id)
 
         total_records = sum(len(recs) for recs in records_by_channel.values())
 
-        # Retrieve or compute analysis summary
+        # 3. Retrieve or compute analysis summary
         summary = self.repository.get_analysis_summary(run_id)
         if not summary and total_records > 0:
             try:
@@ -150,10 +165,10 @@ class PDFReportGenerator:
                 logger.warning("Could not compute complete analysis summary for report: %s", e)
                 summary = None
 
-        # Resolve generation timestamp
+        # 4. Resolve generation timestamp
         gen_timestamp = config.generation_timestamp or datetime.now(timezone.utc)
 
-        # Resolve destination path
+        # 5. Resolve destination path
         if config.output_path:
             out_file = Path(config.output_path)
         else:
@@ -164,8 +179,13 @@ class PDFReportGenerator:
 
         out_file.parent.mkdir(parents=True, exist_ok=True)
 
-        # Calculate exact quality metrics
-        quality_metrics = self.compute_quality_metrics(records_by_channel, channels, run)
+        # 6. Calculate exact quality metrics with sampling-rate-based dropout criterion
+        quality_metrics = self.compute_quality_metrics(
+            records_by_channel=records_by_channel,
+            channels=channels,
+            run=run,
+            dropout_cycle_threshold=self.DROPOUT_CYCLE_THRESHOLD,
+        )
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             temp_path = Path(tmp_dir)
@@ -183,6 +203,8 @@ class PDFReportGenerator:
                 records_by_channel=records_by_channel,
                 events=events,
                 rules=rules,
+                rules_provenance=rules_provenance,
+                is_fallback_rules=is_fallback_rules,
                 summary=summary,
                 quality_metrics=quality_metrics,
                 config=config,
@@ -226,15 +248,25 @@ class PDFReportGenerator:
 
         return manifest
 
-    @staticmethod
+    @classmethod
     def compute_quality_metrics(
+        cls,
         records_by_channel: dict[str, list[MeasurementRecord]],
         channels: list[ChannelConfig],
         run: TestRunRecord | None = None,
+        dropout_cycle_threshold: float = 3.0,
     ) -> dict[str, Any]:
         """
         Computes exact data quality metrics per channel and aggregate for the run:
         missing-sample rate, duplicate count, out-of-order count, and dropout intervals.
+
+        Sampling-Rate-Based Dropout Criterion:
+        For channel with expected sampling rate fs (Hz), the nominal sample period is:
+            dt_nominal = 1.0 / fs
+        The dropout detection threshold is strictly sampling-rate dependent:
+            dt_dropout = dropout_cycle_threshold * dt_nominal = 3.0 / fs
+        Any inter-sample time gap dt > dt_dropout (or flagged with STALE_DROPOUT)
+        is recorded as a signal dropout interval. There is no artificial hardcoded floor.
         """
         metrics: dict[str, dict[str, Any]] = {}
         total_valid = 0
@@ -249,7 +281,7 @@ class PDFReportGenerator:
             n_total = len(recs)
 
             expected_dt = 1.0 / ch.expected_rate_hz if ch.expected_rate_hz > 0 else 0.02
-            dropout_thresh = max(1.5, 1.5 * expected_dt)
+            dropout_thresh = dropout_cycle_threshold * expected_dt
 
             missing_count = 0
             duplicate_count = 0
@@ -273,7 +305,7 @@ class PDFReportGenerator:
                 if curr.sequence_number < prev.sequence_number or curr.source_timestamp < prev.source_timestamp:
                     out_of_order_count += 1
 
-                # 4. Dropout interval
+                # 4. Sampling-rate-based dropout interval
                 dt = (curr.source_timestamp - prev.source_timestamp).total_seconds()
                 if dt > dropout_thresh or bool(curr.quality_status & QualityStatus.STALE_DROPOUT.value):
                     dropout_intervals.append((prev.source_timestamp, curr.source_timestamp, dt))
@@ -296,6 +328,8 @@ class PDFReportGenerator:
 
             metrics[ch.channel_id] = {
                 "channel_id": ch.channel_id,
+                "expected_rate_hz": ch.expected_rate_hz,
+                "dropout_threshold_s": dropout_thresh,
                 "total_samples": n_total,
                 "valid_samples": n_valid,
                 "missing_count": missing_count,
@@ -418,6 +452,8 @@ class PDFReportGenerator:
         records_by_channel: dict[str, list[MeasurementRecord]],
         events: list[EventRecord],
         rules: list[AlarmRule],
+        rules_provenance: str,
+        is_fallback_rules: bool,
         summary: RunAnalysisSummary | None,
         quality_metrics: dict[str, Any],
         config: ReportConfig,
@@ -442,10 +478,10 @@ class PDFReportGenerator:
             "DocSubTitle",
             parent=styles["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=9,
-            leading=12,
+            fontSize=8.5,
+            leading=11.5,
             textColor=colors.HexColor("#475569"),
-            spaceAfter=8,
+            spaceAfter=6,
         )
         h2_style = ParagraphStyle(
             "SectionH2",
@@ -469,24 +505,24 @@ class PDFReportGenerator:
             "TableHeader",
             parent=styles["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=7.2,
-            leading=9,
+            fontSize=6.8,
+            leading=8.5,
             textColor=colors.white,
         )
         td_style = ParagraphStyle(
             "TableCell",
             parent=styles["Normal"],
             fontName="Helvetica",
-            fontSize=7.0,
-            leading=9.0,
+            fontSize=6.8,
+            leading=8.8,
             textColor=colors.HexColor("#1e293b"),
         )
         banner_text_style = ParagraphStyle(
             "BannerText",
             parent=styles["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=8.5,
-            leading=11,
+            fontSize=8.0,
+            leading=10.5,
             textColor=colors.HexColor("#b45309"),
             alignment=1,  # Center
         )
@@ -618,9 +654,35 @@ class PDFReportGenerator:
         story.append(ch_table)
         story.append(Spacer(1, 8))
 
-        # 4. Active Advisory Alarm Rule Snapshot (REQ-REP-001 Sec. 2)
+        # 4. Active Advisory Alarm Rule Snapshot (REQ-REP-001 Sec. 2 & Historical Provenance)
         if config.include_rules and rules:
-            story.append(Paragraph("3. Active Advisory Alarm Rule Configuration Snapshot", h2_style))
+            story.append(Paragraph("3. Advisory Alarm Rule Configuration Snapshot", h2_style))
+            story.append(Paragraph(f"<b>Provenance:</b> {rules_provenance}", subtitle_style))
+
+            if is_fallback_rules:
+                fb_box = Table(
+                    [[
+                        Paragraph(
+                            "<b>EXPLICIT FALLBACK NOTICE:</b> No historical configuration snapshot was stored for this test run. "
+                            "Displaying active global repository rules. Future runs preserve historical snapshots automatically.",
+                            banner_text_style,
+                        )
+                    ]],
+                    colWidths=[printable_width],
+                )
+                fb_box.setStyle(
+                    TableStyle([
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fef3c7")),
+                        ("BOX", (0, 0), (-1, -1), 1.0, colors.HexColor("#f59e0b")),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                    ])
+                )
+                story.append(fb_box)
+                story.append(Spacer(1, 4))
+
             rule_table_data = [
                 [
                     Paragraph("<b>Rule ID</b>", th_style),
@@ -665,8 +727,13 @@ class PDFReportGenerator:
             story.append(rule_table)
             story.append(Spacer(1, 8))
 
-        # 5. Quality & Data Completeness Metrics (REQ-REP-001 Sec. 3)
+        # 5. Quality & Data Completeness Metrics (REQ-REP-001 Sec. 3 - Sampling-Rate Based Criterion)
         story.append(Paragraph("4. Telemetry Quality & Completeness Audit", h2_style))
+        story.append(Paragraph(
+            "<b>Dropout Criterion:</b> Sampling-rate dependent watchdog ($T_{\\text{dropout}} = 3.0 \\times \\Delta t_{\\text{nominal}} = 3.0 / f_s$). "
+            "Zero arbitrary floors.",
+            subtitle_style,
+        ))
         qc_table_data = [
             [
                 Paragraph("<b>Channel ID</b>", th_style),
@@ -799,9 +866,11 @@ class PDFReportGenerator:
                 story.append(Spacer(1, 6))
 
         # 8. Advisory Alarm & Event History (REQ-REP-001 Sec. 5)
+        # Separates active duration (detection-to-clear) and configured trigger persistence
         if config.include_events:
             story.append(Paragraph("7. Advisory Alarm & Anomaly Event History", h2_style))
             if events:
+                rules_by_id = {r.rule_id: r for r in rules}
                 evt_table_data = [
                     [
                         Paragraph("<b>Event ID</b>", th_style),
@@ -810,7 +879,8 @@ class PDFReportGenerator:
                         Paragraph("<b>Obs vs Limit</b>", th_style),
                         Paragraph("<b>Detected (UTC)</b>", th_style),
                         Paragraph("<b>Cleared (UTC)</b>", th_style),
-                        Paragraph("<b>Persist (s)</b>", th_style),
+                        Paragraph("<b>Active Duration</b>", th_style),
+                        Paragraph("<b>Trigger Persist</b>", th_style),
                         Paragraph("<b>Status</b>", th_style),
                         Paragraph("<b>Acknowledgement</b>", th_style),
                         Paragraph("<b>Review Details & Notes</b>", th_style),
@@ -822,21 +892,28 @@ class PDFReportGenerator:
                     det_str = ev.detected_timestamp.strftime("%H:%M:%S")
                     clr_str = ev.cleared_timestamp.strftime("%H:%M:%S") if ev.cleared_timestamp else "Active"
 
-                    # Calculate persistence duration
+                    # 1. Active duration (detection-to-clear time)
                     if ev.cleared_timestamp:
                         duration_s = (ev.cleared_timestamp - ev.detected_timestamp).total_seconds()
-                        dur_str = f"{duration_s:.2f}s"
+                        active_dur_str = f"{duration_s:.2f}s"
                     else:
-                        dur_str = "Active"
+                        active_dur_str = "Active"
 
-                    # Acknowledgement details
+                    # 2. Separately show configured trigger persistence from rule snapshot
+                    matched_rule = rules_by_id.get(ev.rule_id)
+                    if matched_rule and matched_rule.persistence_seconds is not None:
+                        trig_persist_str = f"{matched_rule.persistence_seconds:.2f}s"
+                    else:
+                        trig_persist_str = "-"
+
+                    # 3. Acknowledgement details
                     if ev.acknowledgement_actor:
                         ack_ts = ev.acknowledgement_timestamp.strftime("%H:%M:%S") if ev.acknowledgement_timestamp else ""
                         ack_str = f"{ev.acknowledgement_actor} ({ack_ts})"
                     else:
                         ack_str = "-"
 
-                    # Review details
+                    # 4. Review details
                     if ev.review_actor:
                         rev_ts = ev.review_timestamp.strftime("%H:%M:%S") if ev.review_timestamp else ""
                         rev_note = ev.review_note or ""
@@ -852,13 +929,14 @@ class PDFReportGenerator:
                             Paragraph(obs_lim, td_style),
                             Paragraph(det_str, td_style),
                             Paragraph(clr_str, td_style),
-                            Paragraph(dur_str, td_style),
+                            Paragraph(active_dur_str, td_style),
+                            Paragraph(trig_persist_str, td_style),
                             Paragraph(ev.lifecycle_status.value, td_style),
                             Paragraph(ack_str, td_style),
                             Paragraph(rev_str, td_style),
                         ]
                     )
-                evt_col_w = [55, 60, 35, 45, 40, 40, 40, 45, 65, 79]
+                evt_col_w = [52, 54, 30, 42, 38, 38, 42, 38, 40, 58, 72]
                 evt_table = Table(evt_table_data, colWidths=evt_col_w)
                 evt_table.setStyle(
                     TableStyle(

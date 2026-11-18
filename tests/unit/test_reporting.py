@@ -15,9 +15,11 @@ Verifies:
 - NFR-005: Auditability via immutable SQLite audit_log persistence.
 """
 
+import base64
 import csv
 import json
 import zipfile
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -40,6 +42,38 @@ from astra_test.storage.connection import DatabaseManager
 from astra_test.storage.repository import TelemetryRepository
 from astra_test.ui.views.report_worker import ReportWorker
 from astra_test.ui.views.reports_view import ReportsView
+
+
+def _extract_pdf_text(pdf_path: Path) -> str:
+    """Helper to extract decompressed text from PDF content streams."""
+    import re
+    content = pdf_path.read_bytes()
+    texts: list[str] = []
+    pos = 0
+    while True:
+        s = content.find(b"stream", pos)
+        if s == -1:
+            break
+        s_end = s + len(b"stream")
+        while content[s_end : s_end + 1] in (b"\r", b"\n"):
+            s_end += 1
+        e = content.find(b"endstream", s_end)
+        if e == -1:
+            break
+        raw_stream = content[s_end:e].strip()
+        pos = e + len(b"endstream")
+        try:
+            if raw_stream.endswith(b"~>"):
+                dec = zlib.decompress(base64.a85decode(raw_stream, adobe=True)).decode("latin1", errors="ignore")
+            else:
+                dec = zlib.decompress(raw_stream).decode("latin1", errors="ignore")
+            if "BT" in dec and "ET" in dec:
+                texts.append(dec)
+        except Exception:
+            pass
+    full_text = "\n".join(texts)
+    # Normalize wrapped table cell linebreaks: ') Tj T* (' -> ' '
+    return re.sub(r"\)\s*Tj\s+T\*\s*\(", " ", full_text)
 
 
 @pytest.fixture
@@ -270,11 +304,14 @@ def test_pdf_report_generation(repo: TelemetryRepository, populated_run: str, tm
     assert report_audits[0].object_id == manifest.sha256_checksum
 
 
-def test_pdf_report_quality_metrics_and_rule_snapshot_verification(repo: TelemetryRepository, populated_run: str):
+def test_pdf_report_quality_metrics_and_rule_snapshot_verification(
+    repo: TelemetryRepository, populated_run: str, tmp_path: Path
+):
     """
     CRITICAL ACCEPTANCE TEST:
     Verify that quality metrics (missing rate, duplicate count, out-of-order count, dropouts),
     active alarm rule snapshot, and event persistence/lifecycle metadata match the stored database records.
+    Also verifies that the generated PDF event table displays separated 'Active Duration' and 'Trigger Persist'.
     """
     channels = repo.get_channels(populated_run)
     run = repo.get_run(populated_run)
@@ -318,6 +355,29 @@ def test_pdf_report_quality_metrics_and_rule_snapshot_verification(repo: Telemet
     assert ev.acknowledgement_actor == "Operator Jawale"
     assert ev.review_actor == "Lead Analyst"
     assert "Transient synthetic pressure surge" in ev.review_note
+
+    # Generate PDF report and verify event table schema in rendered PDF
+    out_pdf = tmp_path / "evt_verification.pdf"
+    gen = PDFReportGenerator(repo)
+    gen.generate_report(
+        populated_run,
+        ReportConfig(
+            run_id=populated_run,
+            output_path=out_pdf,
+            include_events=True,
+            include_rules=True,
+        ),
+    )
+    assert out_pdf.exists()
+    pdf_text = _extract_pdf_text(out_pdf)
+
+    # REQ-REP-001 Sec 7: Explicit event table columns for active duration and trigger persistence
+    assert "Active Duration" in pdf_text
+    assert "Trigger Persist" in pdf_text
+    assert "5.25s" in pdf_text  # Active duration from detection-to-clear time
+    assert "0.10s" in pdf_text  # Trigger persist threshold from matched rule
+    assert "Operator Jawale" in pdf_text
+    assert "Lead Analyst" in pdf_text
 
 
 def test_pdf_report_explicit_reproducibility(repo: TelemetryRepository, populated_run: str, tmp_path: Path):
@@ -433,6 +493,315 @@ def test_pdf_report_optional_sections(repo: TelemetryRepository, populated_run: 
     assert out_pdf.exists()
     assert manifest.file_size_bytes > 2000
     assert out_pdf.read_bytes().startswith(b"%PDF-")
+
+
+def test_historical_rule_provenance_preserves_archived_snapshot_over_current_global_rules(
+    repo: TelemetryRepository, tmp_path: Path
+):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verify historical alarm rule provenance in PDF report generation:
+    1. If run has an archived rule snapshot in run.config_snapshot_json, the report MUST use
+       the archived snapshot rules and show 'ARCHIVED RUN CONFIGURATION SNAPSHOT (IMMUTABLE HISTORICAL RECORD)'.
+       Even if current global repository rules have changed drastically (e.g. modified threshold 9999.0),
+       the report MUST display the archived threshold (e.g. 4600.0) and archived persistence, not the global rules.
+    2. If run has NO archived snapshot (empty config_snapshot_json), the report MUST display
+       an explicit labeled fallback: 'FALLBACK: CURRENT REPOSITORY RULES (NO HISTORICAL RUN SNAPSHOT STORED)'
+       along with an explicit fallback notice banner.
+    """
+    archived_run_id = "RUN-HIST-SNAPSHOT-001"
+    now = datetime(2026, 11, 18, 10, 0, 0, tzinfo=timezone.utc)
+
+    # 1. Historical channel and rule snapshot saved in run.config_snapshot_json
+    archived_ch = ChannelConfig(
+        channel_id="CH-001",
+        label="Chamber Pressure",
+        quantity="Pressure",
+        raw_unit="V",
+        engineering_unit="kPa",
+        expected_rate_hz=50.0,
+        min_range=0.0,
+        max_range=6000.0,
+        sensor_id="SN-001",
+    )
+    archived_rule = AlarmRule(
+        rule_id="RULE-HIST-PRES",
+        rule_version="1.0.0",
+        channel_id="CH-001",
+        rule_type=AlarmRuleType.THRESHOLD_HIGH,
+        severity=EventSeverity.WARNING,
+        threshold_value=4600.0,
+        persistence_seconds=0.5,
+        hysteresis_value=50.0,
+        description="Historical Chamber Pressure High Warning",
+    )
+    snapshot_data = {
+        "rules": [archived_rule.model_dump(mode="json")],
+        "channels": [archived_ch.model_dump(mode="json")],
+        "snapshot_timestamp": now.isoformat(),
+    }
+    repo.create_run(
+        TestRunRecord(
+            run_id=archived_run_id,
+            name="Archived Snapshot Test Run",
+            operator="Historical Operator",
+            test_plan_version="1.0",
+            software_version="0.1.0",
+            config_snapshot_json=json.dumps(snapshot_data),
+            start_time=now,
+            status=RunState.COMPLETED,
+        )
+    )
+    repo.register_channels(archived_run_id, [archived_ch])
+
+    # 2. Register current global repository rule with drastically different parameters
+    repo.register_alarm_rule(
+        rule_id="RULE-HIST-PRES",
+        rule_version="2.0.0",
+        channel_id="CH-001",
+        rule_type="THRESHOLD_HIGH",
+        severity="CRITICAL",
+        threshold_value=9999.0,  # Drastically different global threshold
+        persistence_seconds=15.0,  # Drastically different global persistence
+        hysteresis_value=100.0,
+        description="Current Global Diverged Rule",
+    )
+
+    # 3. Add an event for this run that references RULE-HIST-PRES
+    evt = EventRecord(
+        event_id=f"{archived_run_id}_EVT_01",
+        run_id=archived_run_id,
+        channel_id="CH-001",
+        rule_id="RULE-HIST-PRES",
+        rule_version="1.0.0",
+        event_type="THRESHOLD_HIGH",
+        severity=EventSeverity.WARNING,
+        detected_timestamp=now,
+        cleared_timestamp=now + timedelta(seconds=2.0),
+        observed_value=4650.0,
+        configured_limit=4600.0,
+        lifecycle_status=EventLifecycleState.CLEARED,
+    )
+    repo.insert_event(evt)
+
+    generator = PDFReportGenerator(repo)
+
+    # 4. Generate report for archived run
+    out_pdf_archived = tmp_path / "archived_provenance_report.pdf"
+    generator.generate_report(
+        archived_run_id,
+        ReportConfig(
+            run_id=archived_run_id,
+            output_path=out_pdf_archived,
+            include_rules=True,
+            include_events=True,
+        ),
+    )
+    assert out_pdf_archived.exists()
+    pdf_text_archived = _extract_pdf_text(out_pdf_archived)
+
+    # Assert archived provenance label is present and fallback label is NOT present
+    assert "ARCHIVED RUN CONFIGURATION SNAPSHOT" in pdf_text_archived
+    assert "FALLBACK:" not in pdf_text_archived
+    assert "EXPLICIT FALLBACK NOTICE" not in pdf_text_archived
+
+    # Assert archived values are rendered, NOT global rules
+    assert "4600.0" in pdf_text_archived
+    assert "0.50s" in pdf_text_archived  # Archived trigger persist
+    assert "9999.0" not in pdf_text_archived
+    assert "15.00s" not in pdf_text_archived
+
+    # 4. Create a second run without an archived snapshot
+    fallback_run_id = "RUN-FALLBACK-002"
+    repo.create_run(
+        TestRunRecord(
+            run_id=fallback_run_id,
+            name="Fallback Test Run",
+            operator="Fallback Operator",
+            test_plan_version="1.0",
+            software_version="0.1.0",
+            config_snapshot_json="{}",  # Empty snapshot triggers fallback
+            start_time=now,
+            status=RunState.COMPLETED,
+        )
+    )
+
+    out_pdf_fallback = tmp_path / "fallback_provenance_report.pdf"
+    generator.generate_report(
+        fallback_run_id,
+        ReportConfig(
+            run_id=fallback_run_id,
+            output_path=out_pdf_fallback,
+            include_rules=True,
+            include_events=False,
+        ),
+    )
+    assert out_pdf_fallback.exists()
+    pdf_text_fallback = _extract_pdf_text(out_pdf_fallback)
+
+    # Assert fallback provenance label and fallback notice are rendered
+    assert "FALLBACK: CURRENT REPOSITORY RULES" in pdf_text_fallback
+    assert "EXPLICIT FALLBACK NOTICE" in pdf_text_fallback
+    assert "9999.0" in pdf_text_fallback  # Current global rule threshold displayed
+
+
+def test_sampling_rate_based_dropout_criterion(repo: TelemetryRepository):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verify that dropout detection uses a strictly sampling-rate-based criterion (3.0 * dt_nominal = 3.0 / fs),
+    with zero artificial 1.5-second hardcoded floor.
+    Tests representative sampling rates (50 Hz, 100 Hz, 10 Hz) with gaps both below and above boundary:
+    - 50 Hz (dt_nom = 20 ms, thresh = 60 ms): 40 ms gap -> no dropout; 70 ms gap -> 1 dropout.
+    - 100 Hz (dt_nom = 10 ms, thresh = 30 ms): 20 ms gap -> no dropout; 40 ms gap -> 1 dropout.
+    - 10 Hz (dt_nom = 100 ms, thresh = 300 ms): 200 ms gap -> no dropout; 400 ms gap -> 1 dropout.
+    """
+    run_id = "RUN-DROPOUT-CRITERION-001"
+    now = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+
+    # 1. 50 Hz Channel (dt_nom = 0.02s, threshold = 0.06s)
+    ch_50hz = ChannelConfig(
+        channel_id="CH-50HZ",
+        label="50Hz Test Channel",
+        quantity="Pressure",
+        raw_unit="V",
+        engineering_unit="kPa",
+        expected_rate_hz=50.0,
+        min_range=0.0,
+        max_range=100.0,
+        sensor_id="SN-50HZ",
+    )
+    # Gap 1: 40 ms (below 60 ms boundary -> 0 dropouts)
+    recs_50hz_sub = [
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-50HZ", sensor_id="SN-50HZ",
+            sequence_number=1, source_timestamp=now, receive_timestamp=now,
+            raw_value=1.0, raw_unit="V", engineering_value=10.0, engineering_unit="kPa",
+        ),
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-50HZ", sensor_id="SN-50HZ",
+            sequence_number=2, source_timestamp=now + timedelta(milliseconds=40),
+            receive_timestamp=now + timedelta(milliseconds=40),
+            raw_value=1.0, raw_unit="V", engineering_value=10.0, engineering_unit="kPa",
+        ),
+    ]
+    m_50hz_sub = PDFReportGenerator.compute_quality_metrics({"CH-50HZ": recs_50hz_sub}, [ch_50hz])
+    assert m_50hz_sub["channels"]["CH-50HZ"]["dropout_threshold_s"] == pytest.approx(0.06, abs=1e-4)
+    assert m_50hz_sub["channels"]["CH-50HZ"]["dropout_count"] == 0
+    assert m_50hz_sub["channels"]["CH-50HZ"]["dropout_duration_s"] == 0.0
+
+    # Gap 2: 70 ms (above 60 ms boundary -> 1 dropout)
+    recs_50hz_sup = [
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-50HZ", sensor_id="SN-50HZ",
+            sequence_number=1, source_timestamp=now, receive_timestamp=now,
+            raw_value=1.0, raw_unit="V", engineering_value=10.0, engineering_unit="kPa",
+        ),
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-50HZ", sensor_id="SN-50HZ",
+            sequence_number=2, source_timestamp=now + timedelta(milliseconds=70),
+            receive_timestamp=now + timedelta(milliseconds=70),
+            raw_value=1.0, raw_unit="V", engineering_value=10.0, engineering_unit="kPa",
+        ),
+    ]
+    m_50hz_sup = PDFReportGenerator.compute_quality_metrics({"CH-50HZ": recs_50hz_sup}, [ch_50hz])
+    assert m_50hz_sup["channels"]["CH-50HZ"]["dropout_count"] == 1
+    assert m_50hz_sup["channels"]["CH-50HZ"]["dropout_duration_s"] == pytest.approx(0.07, abs=1e-3)
+
+    # 2. 100 Hz Channel (dt_nom = 0.01s, threshold = 0.03s)
+    ch_100hz = ChannelConfig(
+        channel_id="CH-100HZ",
+        label="100Hz Test Channel",
+        quantity="Vibration",
+        raw_unit="V",
+        engineering_unit="g",
+        expected_rate_hz=100.0,
+        min_range=-50.0,
+        max_range=50.0,
+        sensor_id="SN-100HZ",
+    )
+    # Gap 1: 20 ms (below 30 ms boundary -> 0 dropouts)
+    recs_100hz_sub = [
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-100HZ", sensor_id="SN-100HZ",
+            sequence_number=1, source_timestamp=now, receive_timestamp=now,
+            raw_value=1.0, raw_unit="V", engineering_value=1.0, engineering_unit="g",
+        ),
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-100HZ", sensor_id="SN-100HZ",
+            sequence_number=2, source_timestamp=now + timedelta(milliseconds=20),
+            receive_timestamp=now + timedelta(milliseconds=20),
+            raw_value=1.0, raw_unit="V", engineering_value=1.0, engineering_unit="g",
+        ),
+    ]
+    m_100hz_sub = PDFReportGenerator.compute_quality_metrics({"CH-100HZ": recs_100hz_sub}, [ch_100hz])
+    assert m_100hz_sub["channels"]["CH-100HZ"]["dropout_threshold_s"] == pytest.approx(0.03, abs=1e-4)
+    assert m_100hz_sub["channels"]["CH-100HZ"]["dropout_count"] == 0
+
+    # Gap 2: 40 ms (above 30 ms boundary -> 1 dropout)
+    recs_100hz_sup = [
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-100HZ", sensor_id="SN-100HZ",
+            sequence_number=1, source_timestamp=now, receive_timestamp=now,
+            raw_value=1.0, raw_unit="V", engineering_value=1.0, engineering_unit="g",
+        ),
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-100HZ", sensor_id="SN-100HZ",
+            sequence_number=2, source_timestamp=now + timedelta(milliseconds=40),
+            receive_timestamp=now + timedelta(milliseconds=40),
+            raw_value=1.0, raw_unit="V", engineering_value=1.0, engineering_unit="g",
+        ),
+    ]
+    m_100hz_sup = PDFReportGenerator.compute_quality_metrics({"CH-100HZ": recs_100hz_sup}, [ch_100hz])
+    assert m_100hz_sup["channels"]["CH-100HZ"]["dropout_count"] == 1
+    assert m_100hz_sup["channels"]["CH-100HZ"]["dropout_duration_s"] == pytest.approx(0.04, abs=1e-3)
+
+    # 3. 10 Hz Channel (dt_nom = 0.1s, threshold = 0.3s)
+    ch_10hz = ChannelConfig(
+        channel_id="CH-10HZ",
+        label="10Hz Test Channel",
+        quantity="Temperature",
+        raw_unit="V",
+        engineering_unit="C",
+        expected_rate_hz=10.0,
+        min_range=0.0,
+        max_range=1000.0,
+        sensor_id="SN-10HZ",
+    )
+    # Gap 1: 200 ms (below 300 ms boundary -> 0 dropouts)
+    recs_10hz_sub = [
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-10HZ", sensor_id="SN-10HZ",
+            sequence_number=1, source_timestamp=now, receive_timestamp=now,
+            raw_value=1.0, raw_unit="V", engineering_value=25.0, engineering_unit="C",
+        ),
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-10HZ", sensor_id="SN-10HZ",
+            sequence_number=2, source_timestamp=now + timedelta(milliseconds=200),
+            receive_timestamp=now + timedelta(milliseconds=200),
+            raw_value=1.0, raw_unit="V", engineering_value=25.0, engineering_unit="C",
+        ),
+    ]
+    m_10hz_sub = PDFReportGenerator.compute_quality_metrics({"CH-10HZ": recs_10hz_sub}, [ch_10hz])
+    assert m_10hz_sub["channels"]["CH-10HZ"]["dropout_threshold_s"] == pytest.approx(0.3, abs=1e-4)
+    assert m_10hz_sub["channels"]["CH-10HZ"]["dropout_count"] == 0
+
+    # Gap 2: 400 ms (above 300 ms boundary -> 1 dropout)
+    recs_10hz_sup = [
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-10HZ", sensor_id="SN-10HZ",
+            sequence_number=1, source_timestamp=now, receive_timestamp=now,
+            raw_value=1.0, raw_unit="V", engineering_value=25.0, engineering_unit="C",
+        ),
+        MeasurementRecord(
+            run_id=run_id, channel_id="CH-10HZ", sensor_id="SN-10HZ",
+            sequence_number=2, source_timestamp=now + timedelta(milliseconds=400),
+            receive_timestamp=now + timedelta(milliseconds=400),
+            raw_value=1.0, raw_unit="V", engineering_value=25.0, engineering_unit="C",
+        ),
+    ]
+    m_10hz_sup = PDFReportGenerator.compute_quality_metrics({"CH-10HZ": recs_10hz_sup}, [ch_10hz])
+    assert m_10hz_sup["channels"]["CH-10HZ"]["dropout_count"] == 1
+    assert m_10hz_sup["channels"]["CH-10HZ"]["dropout_duration_s"] == pytest.approx(0.4, abs=1e-3)
 
 
 def test_csv_bundle_unrelated_run_audit_exclusion(repo: TelemetryRepository, populated_run: str, tmp_path: Path):

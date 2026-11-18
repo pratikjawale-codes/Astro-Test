@@ -1,5 +1,6 @@
 """Telemetry Coordinator bridging IngestionPipeline, SQLite, and Qt UI."""
 
+import json
 import logging
 import time
 from datetime import datetime, timezone
@@ -90,12 +91,22 @@ class TelemetryCoordinator(QObject):
             timestamp_str = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")[:-3]
             run_id = f"RUN-{timestamp_str}"
 
+        # Reset alarm engine and prepare historical configuration snapshot
+        self.alarm_engine.reset(run_id=run_id)
+        snapshot_dict = {
+            "channels": [ch.model_dump(mode="json") for ch in self.channels.values()],
+            "rules": [rule.model_dump(mode="json") for rule in self.alarm_engine.rules.values()],
+            "snapshot_timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        config_snapshot_json = json.dumps(snapshot_dict)
+
         self._active_run = TestRunRecord(
             run_id=run_id,
             name=run_name,
             operator=operator,
             status=RunState.CONFIGURED,
             start_time=datetime.now(timezone.utc),
+            config_snapshot_json=config_snapshot_json,
             is_synthetic=True,
         )
 
@@ -103,8 +114,7 @@ class TelemetryCoordinator(QObject):
         self.repository.create_run(self._active_run)
         self.repository.register_channels(run_id, list(self.channels.values()))
 
-        # Reset alarm engine and persist default rules for run
-        self.alarm_engine.reset(run_id=run_id)
+        # Persist default rules for run into repository
         for rule in self.alarm_engine.rules.values():
             try:
                 self.repository.register_alarm_rule(
