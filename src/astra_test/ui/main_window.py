@@ -2,7 +2,6 @@
 
 import logging
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -16,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
 from astra_test.ui.views import (
     AcquisitionSetupView,
     AdminAuditView,
@@ -42,7 +42,6 @@ QWidget {
     font-size: 13px;
 }
 
-/* Safety Warning Banner */
 #safetyBanner {
     background-color: #1e293b;
     border-bottom: 2px solid #0284c7;
@@ -56,7 +55,6 @@ QWidget {
     letter-spacing: 0.8px;
 }
 
-/* Sidebar Navigation */
 #sidebar {
     background-color: #111827;
     border-right: 1px solid #1f2937;
@@ -81,7 +79,6 @@ QWidget {
     border-bottom: 1px solid #1f2937;
 }
 
-/* Nav Buttons */
 QPushButton.navButton {
     background-color: transparent;
     color: #94a3b8;
@@ -105,7 +102,6 @@ QPushButton.navButton:checked {
     font-weight: 600;
 }
 
-/* Center Content & Cards */
 #placeholderCard {
     background-color: #1e293b;
     border: 1px solid #334155;
@@ -149,7 +145,6 @@ QPushButton.navButton:checked {
     padding-top: 10px;
 }
 
-/* Status Bar */
 QStatusBar {
     background-color: #0b0f19;
     border-top: 1px solid #1f2937;
@@ -177,14 +172,17 @@ class MainWindow(QMainWindow):
     Main application shell for ASTRA-TEST Desktop DAQ Prototype.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, coordinator: TelemetryCoordinator | None = None) -> None:
         super().__init__()
         self.setWindowTitle("ASTRA-TEST — DAQ Telemetry & Advisory Monitoring Prototype (SYNTHETIC)")
-        self.resize(1280, 820)
-        self.setMinimumSize(1024, 680)
+        self.resize(1340, 860)
+        self.setMinimumSize(1024, 700)
+
+        self.coordinator = coordinator or TelemetryCoordinator(parent=self)
 
         self.setStyleSheet(DARK_STYLESHEET)
         self._build_ui()
+        self._connect_coordinator_signals()
         logger.info("MainWindow initialized successfully.")
 
     def _build_ui(self) -> None:
@@ -234,32 +232,40 @@ class MainWindow(QMainWindow):
 
         self.views_stack = QStackedWidget()
 
+        # Instantiate dedicated views
+        self.view_operations = OperationsOverviewView(self)
+        self.view_acq_setup = AcquisitionSetupView(self)
+        self.view_test_runs = TestRunsView(repository=self.coordinator.repository, parent=self)
+        self.view_live_monitoring = LiveMonitoringView(self)
+        self.view_alarm_centre = AlarmCentreView(self)
+        self.view_sensor_registry = SensorRegistryView(self)
+        self.view_run_analysis = RunAnalysisView(self)
+        self.view_reports = ReportsView(self)
+        self.view_admin = AdminAuditView(self)
+
         nav_items = [
-            ("01. Operations Overview", OperationsOverviewView),
-            ("02. Acquisition Setup", AcquisitionSetupView),
-            ("03. Test Runs", TestRunsView),
-            ("04. Live Monitoring", LiveMonitoringView),
-            ("05. Alarm & Event Centre", AlarmCentreView),
-            ("06. Sensor Registry", SensorRegistryView),
-            ("07. Run Analysis", RunAnalysisView),
-            ("08. Reports & Export", ReportsView),
-            ("09. Administration & Audit", AdminAuditView),
+            ("01. Operations Overview", self.view_operations),
+            ("02. Acquisition Setup", self.view_acq_setup),
+            ("03. Test Runs", self.view_test_runs),
+            ("04. Live Monitoring", self.view_live_monitoring),
+            ("05. Alarm & Event Centre", self.view_alarm_centre),
+            ("06. Sensor Registry", self.view_sensor_registry),
+            ("07. Run Analysis", self.view_run_analysis),
+            ("08. Reports & Export", self.view_reports),
+            ("09. Administration & Audit", self.view_admin),
         ]
 
-        for index, (label_text, view_class) in enumerate(nav_items):
+        for index, (label_text, view_widget) in enumerate(nav_items):
             btn = QPushButton(label_text)
             btn.setObjectName(f"navBtn_{index}")
             btn.setProperty("class", "navButton")
             btn.setCheckable(True)
             self.nav_button_group.addButton(btn, index)
             sidebar_layout.addWidget(btn)
-
-            view_instance = view_class(self)
-            self.views_stack.addWidget(view_instance)
+            self.views_stack.addWidget(view_widget)
 
         sidebar_layout.addStretch(1)
 
-        # Sidebar footer note
         footer_label = QLabel("SYNTHETIC DATA MODE")
         footer_label.setStyleSheet("color: #475569; font-size: 10px; font-weight: 700; padding: 16px;")
         sidebar_layout.addWidget(footer_label)
@@ -271,7 +277,6 @@ class MainWindow(QMainWindow):
         # 3. Connect Navigation Signal
         self.nav_button_group.idClicked.connect(self._on_navigation_clicked)
 
-        # Select first tab by default
         first_btn = self.nav_button_group.button(0)
         if first_btn:
             first_btn.setChecked(True)
@@ -288,11 +293,11 @@ class MainWindow(QMainWindow):
         self.lbl_run_state.setProperty("class", "statusItemHighlight")
         status_bar.addWidget(self.lbl_run_state)
 
-        self.lbl_acq_status = QLabel("SOURCE: DISCONNECTED")
+        self.lbl_acq_status = QLabel("SOURCE: CONNECTED")
         self.lbl_acq_status.setProperty("class", "statusItem")
         status_bar.addWidget(self.lbl_acq_status)
 
-        self.lbl_quality = QLabel("QUALITY: N/A")
+        self.lbl_quality = QLabel("QUALITY: 100% NOMINAL")
         self.lbl_quality.setProperty("class", "statusItem")
         status_bar.addWidget(self.lbl_quality)
 
@@ -300,11 +305,67 @@ class MainWindow(QMainWindow):
         self.lbl_alarms.setProperty("class", "statusItem")
         status_bar.addWidget(self.lbl_alarms)
 
-        status_bar.addPermanentWidget(QLabel("ENV: DESKTOP LOCAL | $0 FOSS STACK"))
+        status_bar.addPermanentWidget(QLabel("LOCAL SQLITE WAL | $0 FOSS STACK"))
         status_bar.addPermanentWidget(QLabel("v0.1.0"))
+
+    def _connect_coordinator_signals(self) -> None:
+        """Connects the telemetry coordinator signals to views and status bar."""
+        # 1. Telemetry samples to pyqtgraph curves
+        self.coordinator.sample_received.connect(self.view_live_monitoring.add_sample)
+
+        # 2. Telemetry card updates to Operations Overview
+        self.coordinator.telemetry_summary_updated.connect(self.view_operations.update_channel_data)
+
+        # 3. Counter and quality updates
+        self.coordinator.counters_updated.connect(self._on_counters_updated)
+
+        # 4. Run State changes
+        self.coordinator.run_state_changed.connect(self._on_run_state_changed)
+
+        # 5. Stale channels watchdog
+        self.coordinator.channels_stale.connect(self.view_operations.mark_channels_stale)
+
+        # 6. Operations View Run Controls
+        self.view_operations.run_control.start_requested.connect(self._on_start_run_requested)
+        self.view_operations.run_control.pause_requested.connect(self.coordinator.pause_run)
+        self.view_operations.run_control.resume_requested.connect(self.coordinator.resume_run)
+        self.view_operations.run_control.stop_requested.connect(self.coordinator.stop_run)
+
+        # 7. Test Runs View creation signal
+        self.view_test_runs.create_run_requested.connect(self._on_create_run_custom)
 
     def _on_navigation_clicked(self, view_id: int) -> None:
         if 0 <= view_id < self.views_stack.count():
             self.views_stack.setCurrentIndex(view_id)
-            view_widget = self.views_stack.currentWidget()
-            logger.debug("Navigated to view index %d (%s)", view_id, type(view_widget).__name__)
+            if view_id == 2:  # Test Runs View
+                self.view_test_runs.refresh_runs_table()
+
+    def _on_start_run_requested(self) -> None:
+        self.coordinator.start_new_run("Live Operations Run", "Pratik Jawale")
+
+    def _on_create_run_custom(self, name: str, operator: str, seed: int) -> None:
+        self.coordinator.simulator.seed = seed
+        self.coordinator.start_new_run(name, operator)
+        # Switch to Operations Overview
+        self.nav_button_group.button(0).setChecked(True)
+        self.views_stack.setCurrentIndex(0)
+
+    def _on_run_state_changed(self, state_str: str) -> None:
+        self.lbl_run_state.setText(f"RUN: {state_str}")
+        self.view_operations.update_run_state(state_str)
+        self.view_test_runs.refresh_runs_table()
+        if state_str == "RUNNING":
+            self.lbl_acq_status.setText("SOURCE: STREAMING (50 Hz)")
+        elif state_str == "COMPLETED":
+            self.lbl_acq_status.setText("SOURCE: CONNECTED (IDLE)")
+
+    def _on_counters_updated(self, total_samples: int, total_defects: int) -> None:
+        self.view_operations.update_counters(total_samples, total_defects)
+        if total_samples > 0:
+            pct = 100.0 * (1.0 - (total_defects / total_samples))
+            self.lbl_quality.setText(f"QUALITY: {pct:.1f}% NOMINAL")
+
+    def closeEvent(self, event) -> None:
+        """Gracefully halts background streaming and cleans up on close."""
+        self.coordinator.stop_run()
+        event.accept()

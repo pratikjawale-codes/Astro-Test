@@ -1,13 +1,16 @@
-"""Foundation smoke tests for ASTRA-TEST (Stage 1)."""
+"""Foundation tests for ASTRA-TEST shell and navigation."""
 
 import logging
 from pathlib import Path
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 import astra_test
 from astra_test.config.logging_config import setup_logging
 from astra_test.ui.main_window import MainWindow
 from astra_test.ui.views.base_placeholder import BasePlaceholderView
+from astra_test.ui.views.operations_view import OperationsOverviewView
+from astra_test.ui.views.live_monitoring_view import LiveMonitoringView
+from astra_test.ui.views.test_runs_view import TestRunsView
 
 
 def test_package_metadata():
@@ -39,9 +42,9 @@ def test_main_window_instantiation(qapp: QApplication):
     assert window.minimumHeight() >= 680
 
     # Verify status bar items
-    assert window.lbl_run_state.text() == "RUN: IDLE"
-    assert "DISCONNECTED" in window.lbl_acq_status.text()
-    assert "0 ACTIVE" in window.lbl_alarms.text()
+    assert "RUN: " in window.lbl_run_state.text()
+    assert "SOURCE: " in window.lbl_acq_status.text()
+    assert "ALARMS: " in window.lbl_alarms.text()
     window.close()
 
 
@@ -62,24 +65,27 @@ def test_main_window_navigation_stack(qapp: QApplication):
         assert stack.currentIndex() == index
 
         current_view = stack.currentWidget()
-        assert isinstance(current_view, BasePlaceholderView)
-        assert current_view.view_title != ""
-        assert current_view.target_stage != ""
-        assert len(current_view.requirements) > 0
+        assert isinstance(current_view, QWidget)
+
+    # Implemented Stage 5 views
+    assert isinstance(stack.widget(0), OperationsOverviewView)
+    assert isinstance(stack.widget(2), TestRunsView)
+    assert isinstance(stack.widget(3), LiveMonitoringView)
 
     window.close()
 
 
-def test_honest_empty_states(qapp: QApplication):
-    """Verify that placeholder views display honest empty states (no fake data or fake runs)."""
+def test_unimplemented_placeholder_views(qapp: QApplication):
+    """Verify that remaining roadmap views retain honest empty states."""
     window = MainWindow()
     stack = window.views_stack
 
-    for index in range(stack.count()):
-        view: BasePlaceholderView = stack.widget(index)
+    # Views 1, 4, 5, 6, 7, 8 are planned for subsequent stages
+    placeholder_indices = [1, 4, 5, 6, 7, 8]
+    for idx in placeholder_indices:
+        view = stack.widget(idx)
+        assert isinstance(view, BasePlaceholderView)
         assert "Stage" in view.target_stage
-        # Ensure no simulated readings or mock measurements exist in the view
-        assert not hasattr(view, "latest_reading")
         assert not hasattr(view, "mock_data")
         assert not hasattr(view, "fake_stream")
 

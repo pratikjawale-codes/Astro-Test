@@ -1,15 +1,147 @@
-"""Live Monitoring View."""
+"""Live Telemetry Monitoring View featuring 4-channel pyqtgraph plots."""
 
-from PySide6.QtWidgets import QWidget
-from .base_placeholder import BasePlaceholderView
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from astra_test.ui.plots.live_plot_widget import LivePlotWidget
 
 
-class LiveMonitoringView(BasePlaceholderView):
+class LiveMonitoringView(QWidget):
+    """
+    Real-time multi-channel time-series monitoring dashboard powered by pyqtgraph.
+    Displays rolling time windows, crosshair readouts, and pause/inspection controls.
+    """
+
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(
-            view_title="Live Telemetry Monitoring",
-            description="High-speed real-time time-series trend plotting with pyqtgraph. Supports 4 streaming channels, cursor inspection, rolling windows, and raw vs. engineering unit toggles.",
-            target_stage="Stage 5 (Live Desktop Monitoring)",
-            requirements=["REQ-UI-002", "REQ-VAL-003", "REQ-VAL-004"],
-            parent=parent,
-        )
+        super().__init__(parent)
+        self.plot_widgets: dict[str, LivePlotWidget] = {}
+        self._is_paused = False
+
+        self._build_ui()
+
+        # 30 Hz plot redraw timer
+        self._plot_timer = QTimer(self)
+        self._plot_timer.timeout.connect(self._redraw_plots)
+        self._plot_timer.start(33)
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(10)
+
+        # Toolbar controls row
+        toolbar = QHBoxLayout()
+        toolbar.setContentsMargins(0, 0, 0, 0)
+
+        title_lbl = QLabel("LIVE TELEMETRY MONITORING")
+        title_lbl.setStyleSheet("color: #f8fafc; font-weight: 800; font-size: 15px; letter-spacing: 0.5px;")
+        toolbar.addWidget(title_lbl)
+
+        toolbar.addStretch(1)
+
+        # Time Window selector
+        toolbar.addWidget(QLabel("Time Window:"))
+        self.combo_window = QComboBox()
+        self.combo_window.addItems(["5 Seconds", "10 Seconds", "30 Seconds", "60 Seconds"])
+        self.combo_window.setCurrentIndex(1)  # 10s default
+        self.combo_window.currentIndexChanged.connect(self._on_window_changed)
+        toolbar.addWidget(self.combo_window)
+
+        # Pause / Inspect Toggle
+        self.btn_pause = QPushButton("PAUSE VIEW")
+        self.btn_pause.setCheckable(True)
+        self.btn_pause.setStyleSheet("""
+            QPushButton {
+                background-color: #1e293b;
+                color: #94a3b8;
+                border: 1px solid #334155;
+                border-radius: 4px;
+                padding: 5px 12px;
+                font-weight: 600;
+                font-size: 11px;
+            }
+            QPushButton:checked {
+                background-color: #d97706;
+                color: #ffffff;
+                border-color: #f59e0b;
+            }
+        """)
+        self.btn_pause.toggled.connect(self._on_pause_toggled)
+        toolbar.addWidget(self.btn_pause)
+
+        # Clear Plot Curves
+        btn_clear = QPushButton("CLEAR PLOTS")
+        btn_clear.setStyleSheet("""
+            background-color: #1e293b;
+            color: #94a3b8;
+            border: 1px solid #334155;
+            border-radius: 4px;
+            padding: 5px 12px;
+            font-weight: 600;
+            font-size: 11px;
+        """)
+        btn_clear.clicked.connect(self.clear_all_plots)
+        toolbar.addWidget(btn_clear)
+
+        layout.addLayout(toolbar)
+
+        # 2x2 Grid of Live Plots
+        grid = QGridLayout()
+        grid.setSpacing(10)
+
+        channels_info = [
+            ("CH-001", "Chamber Pressure", "kPa", "#38bdf8", 0, 0),
+            ("CH-002", "Feedline Temperature", "°C", "#f59e0b", 0, 1),
+            ("CH-003", "Turbopump Vibration", "m/s²", "#10b981", 1, 0),
+            ("CH-004", "Propellant Flow Rate", "L/min", "#c084fc", 1, 1),
+        ]
+
+        for cid, name, unit, color, row, col in channels_info:
+            plot_w = LivePlotWidget(
+                channel_id=cid,
+                title=name,
+                unit=unit,
+                curve_color=color,
+                parent=self,
+            )
+            self.plot_widgets[cid] = plot_w
+            grid.addWidget(plot_w, row, col)
+
+        layout.addLayout(grid, 1)
+
+    def add_sample(self, channel_id: str, t_offset_s: float, value: float) -> None:
+        """Adds a sample point to the target channel plot buffer."""
+        if channel_id in self.plot_widgets:
+            self.plot_widgets[channel_id].add_point(t_offset_s, value)
+
+    def _redraw_plots(self) -> None:
+        """Periodic 30 Hz timer slot to update pyqtgraph curves."""
+        if self._is_paused:
+            return
+        for widget in self.plot_widgets.values():
+            widget.update_plot()
+
+    def _on_window_changed(self, index: int) -> None:
+        durations = [5.0, 10.0, 30.0, 60.0]
+        dur = durations[index] if index < len(durations) else 10.0
+        for widget in self.plot_widgets.values():
+            widget.set_time_window(dur)
+
+    def _on_pause_toggled(self, checked: bool) -> None:
+        self._is_paused = checked
+        self.btn_pause.setText("RESUME VIEW" if checked else "PAUSE VIEW")
+        for widget in self.plot_widgets.values():
+            widget.set_paused(checked)
+
+    def clear_all_plots(self) -> None:
+        """Clears all curves in all plot widgets."""
+        for widget in self.plot_widgets.values():
+            widget.clear_plot()
