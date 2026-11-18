@@ -53,6 +53,58 @@ class SignalAnalyzer:
         invalid_count = total_count - len(valid_recs)
         return valid_recs, total_count, invalid_count
 
+    @staticmethod
+    def _prepare_uniform_signal(
+        valid_records: Sequence[MeasurementRecord],
+    ) -> tuple[np.ndarray, float]:
+        """
+        Prepares a uniformly sampled signal from valid records.
+        If quality filtering removed samples (causing time gaps or non-uniform intervals),
+        the signal is resampled onto a documented regular time grid using linear interpolation
+        spanning [t_start, t_end] at the nominal sampling rate fs = 1 / median(dt).
+        This prevents artificial spectral frequency shifting caused by missing/dropped samples.
+        Returns: (y_uniform, fs_nominal).
+        """
+        t0 = valid_records[0].source_timestamp
+        t_sources = np.array([(r.source_timestamp - t0).total_seconds() for r in valid_records], dtype=np.float64)
+        y_vals = np.array([r.engineering_value for r in valid_records], dtype=np.float64)
+
+        order = np.argsort(t_sources)
+        t_sources = t_sources[order]
+        y_vals = y_vals[order]
+
+        n_samples = len(y_vals)
+        duration_s = max(0.0, float(t_sources[-1] - t_sources[0]))
+
+        if n_samples < 2 or duration_s <= 0.0:
+            return y_vals, 50.0
+
+        dts = np.diff(t_sources)
+        dts_pos = dts[dts > 1e-7]
+        if len(dts_pos) > 0:
+            median_dt = float(np.median(dts_pos))
+        else:
+            median_dt = duration_s / max(1, n_samples - 1)
+
+        if median_dt <= 0.0:
+            median_dt = 0.02
+
+        fs_nominal = 1.0 / median_dt
+
+        # Check for gaps or non-uniform spacing (> 25% variation from median interval)
+        max_gap = float(np.max(dts)) if len(dts) > 0 else 0.0
+        min_gap = float(np.min(dts)) if len(dts) > 0 else 0.0
+
+        if max_gap > 1.25 * median_dt or min_gap < 0.75 * median_dt:
+            # Resample onto documented regular uniform time grid
+            n_grid = max(4, int(round(duration_s * fs_nominal)) + 1)
+            t_grid = np.linspace(t_sources[0], t_sources[-1], n_grid)
+            y_uniform = np.interp(t_grid, t_sources, y_vals)
+            fs_actual = float((n_grid - 1) / duration_s)
+            return y_uniform, fs_actual
+
+        return y_vals, fs_nominal
+
     @classmethod
     def compute_channel_statistics(
         cls,
@@ -178,12 +230,9 @@ class SignalAnalyzer:
         channel_id = valid_records[0].channel_id
         unit = valid_records[0].engineering_unit
 
-        y = np.array([r.engineering_value for r in valid_records], dtype=np.float64)
-        t_sources = [r.source_timestamp for r in valid_records]
+        # Prepare uniform signal (resampling onto documented uniform time grid if dropouts/missing samples exist)
+        y, fs = cls._prepare_uniform_signal(valid_records)
         n_samples = len(y)
-
-        duration_s = max(0.0, (t_sources[-1] - t_sources[0]).total_seconds())
-        fs = float((n_samples - 1) / duration_s) if duration_s > 0 else 50.0
 
         # Detrend constant (mean subtraction to suppress DC leakage into AC bins)
         if detrend:
@@ -259,12 +308,9 @@ class SignalAnalyzer:
         channel_id = valid_records[0].channel_id
         unit = valid_records[0].engineering_unit
 
-        y = np.array([r.engineering_value for r in valid_records], dtype=np.float64)
-        t_sources = [r.source_timestamp for r in valid_records]
+        # Prepare uniform signal (resampling onto documented uniform time grid if dropouts/missing samples exist)
+        y, fs = cls._prepare_uniform_signal(valid_records)
         n_samples = len(y)
-
-        duration_s = max(0.0, (t_sources[-1] - t_sources[0]).total_seconds())
-        fs = float((n_samples - 1) / duration_s) if duration_s > 0 else 50.0
 
         # Adapt segment length if fewer samples than requested nperseg
         actual_nperseg = min(nperseg, n_samples)
@@ -324,12 +370,12 @@ class SignalAnalyzer:
         records_a: Sequence[MeasurementRecord],
         records_b: Sequence[MeasurementRecord],
         filter_invalid: bool = True,
-    ) -> CrossChannelCorrelationResult:
+    ) -> CrossChannelCorrelationResult | None:
         """
         Computes the pairwise Pearson correlation coefficient between two synchronized channels:
         rho_xy = Cov(x, y) / (sigma_x * sigma_y)
         Aligns records by timestamp using a common regular resampling grid across their mutual time window.
-        Correctly supports channels with different sampling rates, jitter, or dropouts.
+        Returns None if either channel has fewer than 2 valid samples after filtering.
         """
         if not records_a or not records_b:
             raise ValueError("Both record sequences must be non-empty for cross-channel correlation.")
@@ -338,7 +384,16 @@ class SignalAnalyzer:
         valid_b, _, _ = cls._filter_records(records_b, filter_invalid=filter_invalid)
 
         if len(valid_a) < 2 or len(valid_b) < 2:
-            raise ValueError("At least 2 valid samples required in each channel for cross-correlation.")
+            channel_a = valid_a[0].channel_id if valid_a else (records_a[0].channel_id if records_a else "unknown")
+            channel_b = valid_b[0].channel_id if valid_b else (records_b[0].channel_id if records_b else "unknown")
+            logger.warning(
+                "Skipping cross-correlation between %s (%d valid) and %s (%d valid): minimum 2 valid samples required.",
+                channel_a,
+                len(valid_a),
+                channel_b,
+                len(valid_b),
+            )
+            return None
 
         channel_a = valid_a[0].channel_id
         channel_b = valid_b[0].channel_id
@@ -464,7 +519,14 @@ class SignalAnalyzer:
                 if recs_a and recs_b:
                     try:
                         corr = cls.compute_cross_correlation(recs_a, recs_b, filter_invalid=filter_invalid)
-                        correlations.append(corr)
+                        if corr is not None:
+                            correlations.append(corr)
+                        else:
+                            logger.info(
+                                "Skipping correlation pair %s vs %s: insufficient valid samples after quality filtering.",
+                                ca,
+                                cb,
+                            )
                     except ValueError as exc:
                         logger.debug("Cross-channel correlation skipped for %s vs %s: %s", ca, cb, exc)
 

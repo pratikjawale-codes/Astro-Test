@@ -633,13 +633,16 @@ def test_analysis_worker_thread_isolation_and_ui_responsiveness(qtbot, tmp_path:
     assert view.btn_analyze.isEnabled() is True
     view.run_analysis(sync=False)
 
-    # Verify button is disabled during background run
+    # Verify button is disabled during background run and worker resolved channels in background
     assert view.btn_analyze.isEnabled() is False
+    assert view._worker is not None
+    assert view._worker.channel_ids is None, "channel_ids must be None so channel lookup executes on worker thread"
 
-    with qtbot.waitSignal(view._worker.finished_analysis, timeout=5000):
+    with qtbot.waitSignal(view._worker.finished_analysis, timeout=5000) as async_blocker:
         pass
 
-    # Verify UI updated on Qt thread and button re-enabled
+    async_summary, async_records, _ = async_blocker.args
+    assert "CH-001" in async_records
     assert view.btn_analyze.isEnabled() is True
     assert "Analysis completed successfully" in view.lbl_status.text()
     assert view._current_summary is not None

@@ -434,15 +434,15 @@ class RunAnalysisView(QWidget):
         else:
             sample_limit = None
 
-        # Query channel list
-        channels = self.coordinator.repository.get_channels(run_id)
-        if not channels:
-            channels_map = self.coordinator.channels
-            channel_ids = list(channels_map.keys())
-        else:
-            channel_ids = [c.channel_id for c in channels]
-
         if sync:
+            # Query channel list on caller thread for synchronous test mode
+            channels = self.coordinator.repository.get_channels(run_id)
+            if not channels:
+                channels_map = getattr(self.coordinator, "channels", {})
+                channel_ids = list(channels_map.keys()) if channels_map else ["CH-001", "CH-002", "CH-003", "CH-004"]
+            else:
+                channel_ids = [c.channel_id for c in channels]
+
             records_by_channel = {}
             is_truncated = False
             for cid in channel_ids:
@@ -481,14 +481,14 @@ class RunAnalysisView(QWidget):
             self._on_analysis_finished(summary, records_by_channel, is_truncated)
             return summary
 
-        # Asynchronous background thread execution
+        # Asynchronous background thread execution: ZERO database I/O on UI thread
         self.btn_analyze.setEnabled(False)
         self.lbl_status.setText(f"Starting background analysis for {run_id}...")
 
         self._worker = AnalysisWorker(
             repository=self.coordinator.repository,
             run_id=run_id,
-            channel_ids=channel_ids,
+            channel_ids=None,
             nperseg=nperseg,
             window=window,
             overlap_ratio=overlap_ratio,

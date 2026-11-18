@@ -27,7 +27,7 @@ class AnalysisWorker(QThread):
         self,
         repository,
         run_id: str,
-        channel_ids: list[str],
+        channel_ids: list[str] | None = None,
         nperseg: int = 256,
         window: str = "hann",
         overlap_ratio: float = 0.5,
@@ -51,14 +51,24 @@ class AnalysisWorker(QThread):
         """Executes repository queries and mathematical signal analysis off the GUI thread."""
         try:
             self.started_analysis.emit(self.run_id)
-            self.progress.emit(f"Querying measurements for run {self.run_id}...", 10)
+            self.progress.emit(f"Querying channels and measurements for run {self.run_id}...", 5)
+
+            # 1. Resolve channel IDs off the GUI thread
+            if self.channel_ids is not None:
+                resolved_channel_ids = self.channel_ids
+            else:
+                channels = self.repository.get_channels(self.run_id)
+                if channels:
+                    resolved_channel_ids = [c.channel_id for c in channels]
+                else:
+                    resolved_channel_ids = ["CH-001", "CH-002", "CH-003", "CH-004"]
 
             records_by_channel: dict[str, list[MeasurementRecord]] = {}
-            total_channels = len(self.channel_ids)
+            total_channels = len(resolved_channel_ids)
             is_truncated = False
 
-            for idx, cid in enumerate(self.channel_ids):
-                pct = 15 + int((idx / max(1, total_channels)) * 40)
+            for idx, cid in enumerate(resolved_channel_ids):
+                pct = 10 + int((idx / max(1, total_channels)) * 50)
                 self.progress.emit(f"Loading raw records for channel {cid}...", pct)
 
                 recs = self.repository.get_raw_measurements(

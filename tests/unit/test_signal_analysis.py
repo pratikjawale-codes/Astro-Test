@@ -548,3 +548,105 @@ def test_quality_filtering_excludes_defective_samples():
     assert stats_unfiltered.invalid_sample_count == 0
     assert stats_unfiltered.mean > 1000.0
 
+
+def test_fft_and_welch_preserves_frequency_under_dropout_gap():
+    """
+    CRITICAL ACCEPTANCE TEST (Review Gap 1):
+    Verify that when quality filtering removes samples (e.g. a 1.0s dropout gap),
+    the uniform grid resampling prevents frequency shifting.
+    A 10.0 Hz signal must peak at 10.0 Hz, not shifted to ~7.5 Hz.
+    """
+    fs = 100.0
+    f0 = 10.0
+    duration = 4.0
+    n_total = int(fs * duration)
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+
+    records = []
+    for i in range(n_total):
+        t_sec = i / fs
+        ts = t0 + timedelta(seconds=t_sec)
+        val = 500.0 + 80.0 * math.sin(2.0 * math.pi * f0 * t_sec)
+
+        # Flag samples between 1.0s and 2.0s as dropouts (100 samples)
+        if 1.0 <= t_sec <= 2.0:
+            rec = MeasurementRecord(
+                run_id="RUN-GAP-TEST",
+                channel_id="CH-001",
+                sensor_id="PT-101",
+                sequence_number=i + 1,
+                source_timestamp=ts,
+                receive_timestamp=ts,
+                raw_value=val / 100.0,
+                raw_unit="V",
+                engineering_value=val,
+                engineering_unit="kPa",
+                quality_status=QualityStatus.STALE_DROPOUT,
+                calibration_version="1.0.0",
+                acquisition_source="SYNTHETIC",
+                schema_version="1.0.0",
+            )
+        else:
+            rec = _create_synthetic_record(val, i + 1, ts)
+        records.append(rec)
+
+    # 1. FFT Amplitude Spectrum
+    fft_res = SignalAnalyzer.compute_fft_amplitude_spectrum(records, filter_invalid=True)
+    # Peak must be strictly within frequency resolution of 10.0 Hz
+    assert abs(fft_res.peak_frequency_hz - f0) <= fft_res.frequency_resolution_hz
+    # Sampling rate must reflect the true ~100 Hz physical rate, not ~75 Hz
+    assert pytest.approx(fft_res.sampling_rate_hz, rel=0.05) == 100.0
+
+    # 2. Welch PSD
+    psd_res = SignalAnalyzer.compute_welch_psd(records, nperseg=128, filter_invalid=True)
+    assert abs(psd_res.peak_frequency_hz - f0) <= psd_res.frequency_resolution_hz
+    assert pytest.approx(psd_res.sampling_rate_hz, rel=0.05) == 100.0
+
+
+def test_correlation_skips_when_filtering_leaves_insufficient_samples():
+    """
+    CRITICAL ACCEPTANCE TEST (Review Gap 2):
+    Verify that compute_cross_correlation returns None when quality filtering
+    leaves fewer than two valid samples, and analyze_run safely skips the pair
+    without appending None to the correlations list.
+    """
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    # Channel A: 50 nominal valid samples
+    recs_a = [_create_synthetic_record(10.0 + i, i + 1, t0 + timedelta(seconds=i * 0.1), channel_id="CH-001") for i in range(50)]
+
+    # Channel B: 50 samples ALL flagged as OUT_OF_RANGE (0 valid samples remain)
+    recs_b_all_invalid = [
+        MeasurementRecord(
+            run_id="RUN-INSUFFICIENT-01",
+            channel_id="CH-002",
+            sensor_id="PT-102",
+            sequence_number=i + 1,
+            source_timestamp=t0 + timedelta(seconds=i * 0.1),
+            receive_timestamp=t0 + timedelta(seconds=i * 0.1),
+            raw_value=-999.0,
+            raw_unit="V",
+            engineering_value=-999.0,
+            engineering_unit="kPa",
+            quality_status=QualityStatus.OUT_OF_RANGE,
+            calibration_version="1.0.0",
+            acquisition_source="SYNTHETIC",
+            schema_version="1.0.0",
+        )
+        for i in range(50)
+    ]
+
+    # Direct compute_cross_correlation returns None safely
+    corr = SignalAnalyzer.compute_cross_correlation(recs_a, recs_b_all_invalid, filter_invalid=True)
+    assert corr is None
+
+    # analyze_run safely skips the pair without crashing or inserting None
+    summary = SignalAnalyzer.analyze_run(
+        {"CH-001": recs_a, "CH-002": recs_b_all_invalid},
+        run_id="RUN-INSUFFICIENT-01",
+        filter_invalid=True,
+    )
+    assert summary is not None
+    assert len(summary.correlations) == 0
+    assert None not in summary.correlations
+    assert "CH-001" in summary.channel_stats
+
