@@ -6,6 +6,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 from PySide6.QtCore import QCoreApplication, QThread
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication
 
 from astra_test.contracts.channel import get_default_synthetic_channels
@@ -14,6 +15,7 @@ from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.storage.connection import DatabaseManager
 from astra_test.storage.repository import TelemetryRepository
 from astra_test.storage.storage_worker import StorageWorker
+from astra_test.ui.main_window import MainWindow
 from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
 
 
@@ -356,3 +358,96 @@ def test_shutdown_persistence_failure_reporting(qapp: QApplication, tmp_path: Pa
         coordinator.storage_worker._flush_condition.notify_all()
 
     coordinator.close()
+
+
+def test_application_close_path_when_worker_stuck(qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    CRITICAL REGRESSION TEST:
+    Verify the full application-close path:
+    1. If StorageWorker is still alive and cannot terminate within timeout,
+       StorageWorker.stop() retains the thread handle (_thread is NOT None).
+    2. TelemetryCoordinator.close() detects the active worker, reports the failure,
+       and DOES NOT close the database connection while the worker may be using it.
+    3. MainWindow.closeEvent() detects failed shutdown and rejects the close (event.ignore()).
+    4. When the worker finishes, close succeeds and the database closes safely.
+    """
+    db_file = tmp_path / "app_close_stuck.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+    window = MainWindow(coordinator=coordinator)
+
+    run_id = coordinator.start_new_run(run_name="Close Test Run", operator="Engineer")
+
+    # Use events to deterministically hold the worker in the middle of a write operation
+    worker_entered_write = threading.Event()
+    release_worker = threading.Event()
+
+    original_insert = coordinator.repository.insert_raw_measurements_batch
+
+    def slow_insert(records):
+        worker_entered_write.set()
+        release_worker.wait(timeout=5.0)
+        return original_insert(records)
+
+    monkeypatch.setattr(coordinator.repository, "insert_raw_measurements_batch", slow_insert)
+
+    # Enqueue a batch so the worker enters slow_insert
+    now = datetime.now(timezone.utc)
+    batch = [
+        MeasurementRecord(
+            run_id=run_id,
+            channel_id="CH-001",
+            sensor_id="PT-SYNTH-01",
+            sequence_number=1,
+            source_timestamp=now,
+            receive_timestamp=now,
+            raw_value=5.0,
+            raw_unit="V",
+            engineering_value=100.0,
+            engineering_unit="bar",
+            quality_status=0,
+            calibration_version="CAL-V1",
+            acquisition_source="CLOSE_TEST",
+        )
+    ]
+    coordinator.storage_worker.enqueue_batch(batch)
+
+    # Wait until worker has entered slow_insert
+    assert worker_entered_write.wait(timeout=1.0) is True
+
+    # Monkeypatch coordinator.close to use a very short 0.05s timeout
+    original_close = coordinator.close
+    monkeypatch.setattr(coordinator, "close", lambda timeout=0.05: original_close(timeout=0.05))
+
+    # Trigger closeEvent on MainWindow while worker is held in slow_insert
+    event = QCloseEvent()
+    window.closeEvent(event)
+
+    # 1. MainWindow must ignore the close event
+    assert not event.isAccepted(), "MainWindow must reject close when background worker is still active"
+
+    # 2. StorageWorker must keep its thread handle while alive
+    assert coordinator.storage_worker.is_alive() is True
+    assert coordinator.storage_worker._thread is not None
+
+    # 3. DatabaseManager must NOT have closed its connection
+    # Query on connection succeeds without sqlite3.ProgrammingError (Cannot operate on closed database)
+    with coordinator.db_manager.cursor() as cur:
+        cur.execute("SELECT 1;")
+        assert cur.fetchone()[0] == 1
+
+    # 4. Error must be recorded and report that database was retained open
+    assert coordinator.last_shutdown_error is not None
+    assert "Database connection retained open" in coordinator.last_shutdown_error
+
+    # Release worker and restore normal close
+    release_worker.set()
+    monkeypatch.setattr(coordinator.repository, "insert_raw_measurements_batch", original_insert)
+    monkeypatch.setattr(coordinator, "close", original_close)
+
+    # Now close window cleanly (which triggers stop_run() and close() under unblocked worker)
+    clean_event = QCloseEvent()
+    window.closeEvent(clean_event)
+    assert clean_event.isAccepted(), "MainWindow must accept close after background worker completes"
+    assert coordinator.storage_worker.is_alive() is False
+    assert coordinator.storage_worker._thread is None
+    assert getattr(coordinator, "_is_closed", False) is True

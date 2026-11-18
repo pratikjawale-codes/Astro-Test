@@ -126,7 +126,7 @@ class TelemetryCoordinator(QObject):
         Reports persistence failures without blocking the GUI indefinitely.
         Returns True if run completed and persisted cleanly; False otherwise.
         """
-        if not self._active_run:
+        if not self._active_run or self._active_run.status == RunState.COMPLETED or getattr(self, "_is_closed", False):
             return True
 
         self._drain_timer.stop()
@@ -181,19 +181,46 @@ class TelemetryCoordinator(QObject):
         logger.info("Test run completed: %s (persistence_ok=%s)", self._active_run.run_id, persistence_ok)
         return persistence_ok
 
-    def close(self) -> None:
-        """Gracefully halts timers, acquisition pipeline, background storage worker, and DB."""
+    def close(self, timeout: float = 2.0) -> bool:
+        """
+        Gracefully halts timers, acquisition pipeline, background storage worker, and DB.
+        Propagates failed shutdown and preserves SQLite open if the worker is still active.
+        Returns True if shutdown was completely clean, False otherwise.
+        """
+        if getattr(self, "_is_closed", False):
+            return True
+
+        clean = True
         if self._drain_timer.isActive():
             self._drain_timer.stop()
         if self._watchdog_timer.isActive():
             self._watchdog_timer.stop()
         if hasattr(self, "pipeline"):
             self.pipeline.stop()
+
         if hasattr(self, "storage_worker"):
             self._flush_batch_to_storage()
-            self.storage_worker.stop(timeout=2.0)
+            worker_clean = self.storage_worker.stop(timeout=timeout)
+            if not worker_clean or self.storage_worker.is_alive():
+                clean = False
+                err_msg = (
+                    f"StorageWorker failed to terminate cleanly within {timeout:.1f}s "
+                    f"(alive={self.storage_worker.is_alive()}, pending={self.storage_worker.pending_count}). "
+                    "Database connection retained open to prevent corruption."
+                )
+                self.last_shutdown_error = err_msg
+                logger.error("Coordinator close failure: %s", err_msg)
+                self.persistence_error_occurred.emit(err_msg)
+
+        # DO NOT close database while storage worker may still be active
         if hasattr(self, "db_manager"):
-            self.db_manager.close()
+            if hasattr(self, "storage_worker") and self.storage_worker.is_alive():
+                logger.warning("DatabaseManager.close() skipped: StorageWorker is still running.")
+            else:
+                self._is_closed = True
+                self.db_manager.close()
+
+        return clean
 
     def _drain_telemetry_queue(self) -> None:
         """Drains validated samples from pipeline queue and updates UI & batch buffer."""

@@ -180,8 +180,18 @@ class StorageWorker:
         elif self._thread:
             self._thread.join(timeout=0.5)
 
-        clean = flushed and (self._thread is None or not self._thread.is_alive())
-        self._thread = None
+        is_thread_dead = (self._thread is None or not self._thread.is_alive())
+        clean = flushed and is_thread_dead
+
+        # Keep thread handle if still alive; only clear when thread has terminated
+        if is_thread_dead:
+            self._thread = None
+        else:
+            logger.warning(
+                "StorageWorker thread %s did not terminate within %.2fs timeout and remains active.",
+                self._worker_thread_id,
+                timeout,
+            )
         logger.info(
             "StorageWorker stopped. Clean=%s, Persisted=%d, Errors=%d, Overflows=%d",
             clean,

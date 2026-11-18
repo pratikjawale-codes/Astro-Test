@@ -367,6 +367,11 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Gracefully halts background streaming and cleans up on close."""
-        self.coordinator.stop_run()
-        self.coordinator.close()
-        event.accept()
+        stop_ok = self.coordinator.stop_run()
+        close_ok = self.coordinator.close()
+        if stop_ok and close_ok:
+            event.accept()
+        else:
+            logger.warning("Application close rejected: background persistence worker is still active.")
+            self.lbl_acq_status.setText("SHUTDOWN BLOCKED: Storage worker active")
+            event.ignore()
