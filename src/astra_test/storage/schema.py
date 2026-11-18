@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS channels (
 CREATE TABLE IF NOT EXISTS measurements_raw (
     run_id TEXT NOT NULL,
     channel_id TEXT NOT NULL,
+    sensor_id TEXT NOT NULL,
     sequence_number INTEGER NOT NULL,
     source_timestamp TEXT NOT NULL,
     receive_timestamp TEXT NOT NULL,

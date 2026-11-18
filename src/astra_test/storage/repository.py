@@ -245,6 +245,7 @@ class TelemetryRepository:
             (
                 r.run_id,
                 r.channel_id,
+                r.sensor_id,
                 r.sequence_number,
                 r.source_timestamp.isoformat(),
                 r.receive_timestamp.isoformat(),
@@ -264,10 +265,10 @@ class TelemetryRepository:
             cur.executemany(
                 """
                 INSERT INTO measurements_raw (
-                    run_id, channel_id, sequence_number, source_timestamp, receive_timestamp,
+                    run_id, channel_id, sensor_id, sequence_number, source_timestamp, receive_timestamp,
                     raw_value, raw_unit, engineering_value, engineering_unit,
                     quality_status, calibration_version, acquisition_source, schema_version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows,
             )
@@ -304,7 +305,7 @@ class TelemetryRepository:
             MeasurementRecord(
                 run_id=row["run_id"],
                 channel_id=row["channel_id"],
-                sensor_id="",  # Linked via channel
+                sensor_id=row["sensor_id"],
                 sequence_number=row["sequence_number"],
                 source_timestamp=datetime.fromisoformat(row["source_timestamp"]),
                 receive_timestamp=datetime.fromisoformat(row["receive_timestamp"]),

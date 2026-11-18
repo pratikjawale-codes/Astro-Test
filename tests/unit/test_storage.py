@@ -118,6 +118,62 @@ def test_batch_raw_measurements_insert(repo: TelemetryRepository):
     assert len(window_records) > 0
     assert window_records[0].source_timestamp >= mid_start
     assert window_records[-1].source_timestamp <= mid_end
+    assert window_records[0].sensor_id == "PT-SYNTH-01"
+
+
+def test_raw_record_14_field_fidelity(repo: TelemetryRepository):
+    """
+    CRITICAL REGRESSION TEST:
+    Verify that all 14 mandatory fields of MeasurementRecord (including sensor_id)
+    survive SQLite roundtrip persistence with 100% data fidelity.
+    """
+    run_id = "RUN-FIDELITY-01"
+    repo.create_run(TestRunRecord(run_id=run_id, name="Fidelity Test", operator="Engineer"))
+    repo.register_channels(run_id, list(get_default_synthetic_channels().values()))
+
+    src_time = datetime(2026, 11, 18, 12, 0, 0, 123456, tzinfo=timezone.utc)
+    rcv_time = datetime(2026, 11, 18, 12, 0, 0, 234567, tzinfo=timezone.utc)
+
+    original = MeasurementRecord(
+        run_id=run_id,
+        channel_id="CH-001",
+        sensor_id="PT-SYNTH-01",
+        sequence_number=100,
+        source_timestamp=src_time,
+        receive_timestamp=rcv_time,
+        raw_value=4.8765,
+        raw_unit="V",
+        engineering_value=4876.5,
+        engineering_unit="kPa",
+        quality_status=0,
+        calibration_version="CAL-SYNTH-V2.1",
+        acquisition_source="SIMULATOR_DETERMINISTIC",
+        schema_version="1.0.0",
+    )
+
+    repo.insert_raw_measurements_batch([original])
+    reloaded_list = repo.get_raw_measurements(run_id=run_id, channel_id="CH-001")
+    assert len(reloaded_list) == 1
+    reloaded = reloaded_list[0]
+
+    # Verify all 14 fields individually
+    assert reloaded.run_id == original.run_id
+    assert reloaded.channel_id == original.channel_id
+    assert reloaded.sensor_id == original.sensor_id
+    assert reloaded.sequence_number == original.sequence_number
+    assert reloaded.source_timestamp == original.source_timestamp
+    assert reloaded.receive_timestamp == original.receive_timestamp
+    assert reloaded.raw_value == pytest.approx(original.raw_value)
+    assert reloaded.raw_unit == original.raw_unit
+    assert reloaded.engineering_value == pytest.approx(original.engineering_value)
+    assert reloaded.engineering_unit == original.engineering_unit
+    assert reloaded.quality_status == original.quality_status
+    assert reloaded.calibration_version == original.calibration_version
+    assert reloaded.acquisition_source == original.acquisition_source
+    assert reloaded.schema_version == original.schema_version
+
+    # Model equality verification
+    assert reloaded == original
 
 
 def test_raw_data_append_only_triggers(repo: TelemetryRepository):

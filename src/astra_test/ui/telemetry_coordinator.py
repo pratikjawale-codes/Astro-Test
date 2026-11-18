@@ -14,6 +14,7 @@ from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.simulator.deterministic_simulator import DeterministicSimulator
 from astra_test.storage.connection import DatabaseManager
 from astra_test.storage.repository import TelemetryRepository
+from astra_test.storage.storage_worker import StorageWorker
 
 logger = logging.getLogger("astra_test.ui.coordinator")
 
@@ -40,6 +41,8 @@ class TelemetryCoordinator(QObject):
         self.channels = get_default_synthetic_channels()
         self.db_manager = DatabaseManager(db_path=db_path)
         self.repository = TelemetryRepository(self.db_manager)
+        self.storage_worker = StorageWorker(self.repository)
+        self.storage_worker.start()
 
         self._active_run: TestRunRecord | None = None
         self._start_perf_time: float | None = None
@@ -83,7 +86,8 @@ class TelemetryCoordinator(QObject):
         self.repository.create_run(self._active_run)
         self.repository.register_channels(run_id, list(self.channels.values()))
 
-        # Start acquisition pipeline
+        # Start background storage and acquisition pipeline
+        self.storage_worker.start()
         self.simulator.run_id = run_id
         self._start_perf_time = time.perf_counter()
         self.pipeline.start()
@@ -123,8 +127,9 @@ class TelemetryCoordinator(QObject):
         self._watchdog_timer.stop()
         self.pipeline.stop()
 
-        # Flush any remaining samples to database
+        # Flush any remaining samples to background worker and await write completion
         self._flush_batch_to_storage()
+        self.storage_worker.flush(timeout=5.0)
 
         end_time = datetime.now(timezone.utc)
         self.repository.update_run_status(self._active_run.run_id, RunState.COMPLETED, end_time=end_time)
@@ -139,6 +144,20 @@ class TelemetryCoordinator(QObject):
         self._active_run = self._active_run.model_copy(update={"status": RunState.COMPLETED, "end_time": end_time})
         self.run_state_changed.emit(RunState.COMPLETED.value)
         logger.info("Test run completed: %s", self._active_run.run_id)
+
+    def close(self) -> None:
+        """Gracefully halts timers, acquisition pipeline, background storage worker, and DB."""
+        if self._drain_timer.isActive():
+            self._drain_timer.stop()
+        if self._watchdog_timer.isActive():
+            self._watchdog_timer.stop()
+        if hasattr(self, "pipeline"):
+            self.pipeline.stop()
+        if hasattr(self, "storage_worker"):
+            self._flush_batch_to_storage()
+            self.storage_worker.stop()
+        if hasattr(self, "db_manager"):
+            self.db_manager.close()
 
     def _drain_telemetry_queue(self) -> None:
         """Drains validated samples from pipeline queue and updates UI & batch buffer."""
@@ -178,19 +197,16 @@ class TelemetryCoordinator(QObject):
             self.pipeline.validator.total_defective,
         )
 
-        # Batch write to SQLite if buffer reaches threshold
+        # Batch write to background worker if buffer reaches threshold
         if len(self._sample_batch_buffer) >= 50:
             self._flush_batch_to_storage()
 
     def _flush_batch_to_storage(self) -> None:
-        """Writes buffered samples to SQLite repository."""
+        """Dispatches buffered samples to background StorageWorker."""
         if not self._sample_batch_buffer:
             return
-        try:
-            self.repository.insert_raw_measurements_batch(self._sample_batch_buffer)
-            self._sample_batch_buffer.clear()
-        except Exception as exc:
-            logger.error("Failed to commit telemetry batch to SQLite: %s", exc)
+        self.storage_worker.enqueue_batch(self._sample_batch_buffer)
+        self._sample_batch_buffer.clear()
 
     def _check_staleness(self) -> None:
         """Watchdog check for stale/disconnected channels."""

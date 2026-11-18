@@ -368,4 +368,5 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         """Gracefully halts background streaming and cleans up on close."""
         self.coordinator.stop_run()
+        self.coordinator.close()
         event.accept()
