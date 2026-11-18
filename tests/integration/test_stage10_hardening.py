@@ -86,46 +86,140 @@ def _generate_test_batch(
 def test_sqlite_crash_resilience_and_wal_integrity(tmp_path: Path):
     """
     CRITICAL ACCEPTANCE TEST (Stage 10):
-    Verify that an abrupt connection drop during active WAL operations does not corrupt
-    the database, and reopening the database performs clean recovery and passes PRAGMA integrity_check.
+    Verify that an abrupt process crash during active WAL activity does not corrupt the
+    database, and reopening the database executes clean WAL recovery, preserves 100% of
+    acknowledged commits, rolls back uncommitted in-flight writes, and passes PRAGMA integrity_check.
     """
-    db_file = tmp_path / "crash_test.db"
-    mgr1 = DatabaseManager(db_path=db_file)
-    repo1 = TelemetryRepository(db_manager=mgr1)
+    import os
+    import subprocess
+    import sys
 
-    run_id = "RUN-CRASH-001"
-    repo1.create_run(TestRunRecord(run_id=run_id, name="Crash Recovery Test", operator="Lead Engineer"))
-    channels = list(get_default_synthetic_channels().values())
-    repo1.register_channels(run_id, channels)
+    db_file = tmp_path / "subprocess_crash_test.db"
+    signal_file = tmp_path / "crash_ready.txt"
 
-    # Insert committed batches
-    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
-    batch = _generate_test_batch(run_id, "CH-001", 0, 500, t0)
-    repo1.insert_raw_measurements_batch(batch)
+    # Root and src directories for child process environment
+    root_dir = Path(__file__).resolve().parent.parent.parent
+    src_dir = root_dir / "src"
 
-    # Verify initial integrity
-    assert mgr1.check_integrity() is True
+    # Worker script executed in a separate OS process
+    worker_code = f"""
+import sys
+import time
+from pathlib import Path
+from datetime import datetime, timezone, timedelta
 
-    # Abruptly close the underlying sqlite connection without executing a WAL truncate
-    mgr1.connection.close()
+src_path = r"{src_dir}"
+if src_path not in sys.path:
+    sys.path.insert(0, src_path)
 
-    # Reopen with a fresh DatabaseManager
-    mgr2 = DatabaseManager(db_path=db_file)
-    repo2 = TelemetryRepository(db_manager=mgr2)
+from astra_test.contracts.run import TestRunRecord, RunState
+from astra_test.contracts.channel import get_default_synthetic_channels
+from astra_test.contracts.measurement import MeasurementRecord
+from astra_test.contracts.quality_status import QualityStatus
+from astra_test.storage.connection import DatabaseManager
+from astra_test.storage.repository import TelemetryRepository
 
-    # Verify integrity after simulated abrupt restart
-    assert mgr2.check_integrity() is True
+db = DatabaseManager(db_path=r"{db_file}")
+repo = TelemetryRepository(db_manager=db)
 
-    # Verify that all 500 records are preserved with 100% fidelity
-    reopened_count = repo2.get_sample_count(run_id)
-    assert reopened_count == 500
+run_id = "RUN-CRASH-001"
+repo.create_run(TestRunRecord(run_id=run_id, name="Crash Recovery Test", operator="Lead Engineer", is_synthetic=True))
+channels = list(get_default_synthetic_channels().values())
+repo.register_channels(run_id, channels)
 
-    fetched = repo2.get_raw_measurements(run_id, "CH-001", limit=10)
-    assert len(fetched) == 10
+# Write 5 acknowledged committed batches (500 records total)
+t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+for b in range(5):
+    batch = [
+        MeasurementRecord(
+            run_id=run_id,
+            channel_id="CH-001",
+            sensor_id="PT-SYNTH-01",
+            sequence_number=b * 100 + i,
+            source_timestamp=t0 + timedelta(milliseconds=(b * 100 + i) * 10),
+            receive_timestamp=t0 + timedelta(milliseconds=(b * 100 + i) * 10 + 1),
+            raw_value=5.0,
+            raw_unit="V",
+            engineering_value=5000.0 + (b * 100 + i) * 0.1,
+            engineering_unit="kPa",
+            quality_status=QualityStatus.GOOD.value,
+            calibration_version="1.0.0",
+            acquisition_source="SIMULATOR",
+        )
+        for i in range(100)
+    ]
+    repo.insert_raw_measurements_batch(batch)
+
+# Signal parent that exactly 500 committed records are safely written to SQLite WAL
+Path(r"{signal_file}").write_text("ACK_COMMITTED_500", encoding="utf-8")
+
+# Enter an active uncommitted write loop in WAL mode to guarantee the process is killed mid-transaction
+with db.transaction() as cur:
+    for uncommitted_seq in range(500, 50000):
+        cur.execute(
+            '''
+            INSERT INTO measurements_raw (
+                run_id, channel_id, sensor_id, sequence_number,
+                source_timestamp, receive_timestamp, raw_value, raw_unit,
+                engineering_value, engineering_unit, quality_status,
+                calibration_version, acquisition_source, schema_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''',
+            (
+                run_id, "CH-001", "PT-SYNTH-01", uncommitted_seq,
+                t0.isoformat(), t0.isoformat(), 5.0, "V",
+                9999.0, "kPa", 0, "1.0.0", "SIMULATOR", "1.5.0"
+            )
+        )
+        time.sleep(0.0005)
+"""
+    script_path = tmp_path / "crash_worker_process.py"
+    script_path.write_text(worker_code, encoding="utf-8")
+
+    env = dict(os.environ, PYTHONPATH=str(src_dir))
+    proc = subprocess.Popen([sys.executable, str(script_path)], env=env)
+
+    # Wait for the child process to confirm 500 acknowledged commits
+    ready = False
+    for _ in range(60):
+        if signal_file.exists() and signal_file.read_text(encoding="utf-8").strip() == "ACK_COMMITTED_500":
+            ready = True
+            break
+        time.sleep(0.1)
+
+    assert ready, "Subprocess failed to initialize or signal acknowledged commits"
+
+    # Give child a moment to enter the active uncommitted write loop
+    time.sleep(0.05)
+
+    # Abruptly kill child process with SIGKILL / TerminateProcess (simulating hard crash)
+    proc.kill()
+    proc.wait()
+    assert proc.returncode != 0, f"Process should have terminated abnormally, returned {proc.returncode}"
+
+    # Reopen database with fresh DatabaseManager
+    mgr_recovered = DatabaseManager(db_path=db_file)
+    repo_recovered = TelemetryRepository(db_manager=mgr_recovered)
+
+    # 1. PRAGMA integrity_check must return "ok"
+    assert mgr_recovered.check_integrity() is True
+
+    # 2. Exactly the 500 acknowledged committed records must be intact
+    sample_count = repo_recovered.get_sample_count("RUN-CRASH-001")
+    assert sample_count == 500, f"Expected 500 acknowledged records, but found {sample_count}"
+
+    # 3. Uncommitted in-flight inserts must have been rolled back by WAL recovery
+    fetched = repo_recovered.get_raw_measurements("RUN-CRASH-001", "CH-001")
+    assert len(fetched) == 500
     assert fetched[0].sequence_number == 0
-    assert fetched[0].engineering_value == 5000.0
+    assert fetched[-1].sequence_number == 499
 
-    mgr2.close()
+    # 4. Database accepts subsequent transactions cleanly post-recovery
+    post_crash_batch = _generate_test_batch("RUN-CRASH-001", "CH-001", 500, 20, datetime.now(timezone.utc))
+    repo_recovered.insert_raw_measurements_batch(post_crash_batch)
+    assert repo_recovered.get_sample_count("RUN-CRASH-001") == 520
+
+    mgr_recovered.close()
 
 
 # ============================================================================
@@ -230,14 +324,17 @@ def test_high_throughput_storage_sla_benchmark(tmp_path: Path):
     """
     CRITICAL BENCHMARK (OD-007 / NFR-002):
     Verify that SQLite batch persistence achieves sustained throughput exceeding
-    1,000 samples/sec (4x requirement of 400 samples/sec) with average batch write latency < 25ms.
+    1,000 samples/sec (2.5x the 400 samples/sec requirement) with measured
+    per-batch transaction write latency < 25.0 ms (both mean and P95).
     """
+    import tracemalloc
+
     db_file = tmp_path / "benchmark_test.db"
     mgr = DatabaseManager(db_path=db_file)
     repo = TelemetryRepository(db_manager=mgr)
 
     run_id = "RUN-BENCHMARK-001"
-    repo.create_run(TestRunRecord(run_id=run_id, name="Throughput Benchmark", operator="Performance Tester"))
+    repo.create_run(TestRunRecord(run_id=run_id, name="Throughput Benchmark", operator="Performance Tester", is_synthetic=True))
     channels = list(get_default_synthetic_channels().values())
     repo.register_channels(run_id, channels)
 
@@ -249,7 +346,8 @@ def test_high_throughput_storage_sla_benchmark(tmp_path: Path):
     num_batches = total_samples // batch_size
     t0 = datetime.now(timezone.utc)
 
-    start_perf = time.perf_counter()
+    tracemalloc.start()
+    t_start = time.perf_counter()
 
     for i in range(num_batches):
         ch_id = f"CH-00{(i % 4) + 1}"
@@ -257,15 +355,38 @@ def test_high_throughput_storage_sla_benchmark(tmp_path: Path):
         worker.enqueue_batch(batch)
 
     worker.flush(timeout=10.0)
-    elapsed = time.perf_counter() - start_perf
+    total_elapsed = time.perf_counter() - t_start
+    _, peak_mem_bytes = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
     worker.stop()
 
-    samples_per_sec = total_samples / elapsed
-    avg_batch_latency_ms = (elapsed / num_batches) * 1000.0
+    # Empirical measured metrics:
+    throughput_samples_per_sec = total_samples / total_elapsed
+    measured_latencies = worker.batch_latencies_ms
+    assert len(measured_latencies) == num_batches, (
+        f"Expected {num_batches} measured latencies, got {len(measured_latencies)}"
+    )
 
-    # Assert SLA criteria: throughput > 1,000 samples/sec, batch latency < 50ms
-    assert samples_per_sec > 1000.0, f"Throughput {samples_per_sec:.1f} samples/sec must exceed 1,000 samples/sec"
-    assert avg_batch_latency_ms < 50.0, f"Average batch latency {avg_batch_latency_ms:.2f}ms must be under 50ms"
+    mean_batch_latency_ms = worker.mean_batch_latency_ms
+    p95_batch_latency_ms = worker.p95_batch_latency_ms
+    peak_mem_mb = peak_mem_bytes / (1024 * 1024)
+
+    # Assert SLA criteria:
+    # 1. Throughput exceeds 1,000 samples/sec (target requirement: 400 samples/sec)
+    assert throughput_samples_per_sec > 1000.0, (
+        f"Throughput {throughput_samples_per_sec:.1f} samples/sec must exceed 1,000 samples/sec"
+    )
+    # 2. Measured per-batch write latency is < 25.0 ms (both mean and P95)
+    assert mean_batch_latency_ms < 25.0, (
+        f"Measured mean batch transaction latency {mean_batch_latency_ms:.2f}ms must be under 25.0ms"
+    )
+    assert p95_batch_latency_ms < 25.0, (
+        f"Measured P95 batch transaction latency {p95_batch_latency_ms:.2f}ms must be under 25.0ms"
+    )
+    # 3. Peak memory for batch ingestion is constrained (< 50 MB)
+    assert peak_mem_mb < 50.0, f"Peak memory {peak_mem_mb:.2f}MB exceeds 50MB"
+
+    # 4. Total samples verified
     assert repo.get_sample_count(run_id) == total_samples
 
     mgr.close()

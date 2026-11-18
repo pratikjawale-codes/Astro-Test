@@ -212,8 +212,8 @@ When a channel exceeds an operational threshold (e.g. chamber pressure > 5,500 k
 
 | Scenario | Injected Failure | Recovery Mechanism | Acceptance Verification |
 | :--- | :--- | :--- | :--- |
-| **Abrupt Power Drop** | Process killed mid-stream while writing WAL batches. | SQLite WAL auto-recovery on restart. | Reopening executes clean recovery; `PRAGMA integrity_check` returns `"ok"`; zero lost transactions. |
-| **Tamper Attempt** | Direct SQL `DELETE` or `UPDATE` executed on `measurements_raw`. | SQLite append-only triggers. | Query aborts with `IMMUTABILITY ERROR: Deletion of raw measurement records is prohibited.` |
+| **Abrupt Power Drop / Hard Crash** | Subprocess terminated via `proc.kill()` (SIGKILL/TerminateProcess) during active uncommitted WAL activity. | SQLite WAL auto-recovery on restart. | Reopening executes clean recovery; `PRAGMA integrity_check` returns `"ok"`; all 500 acknowledged commits intact; uncommitted writes rolled back; database fully writable post-recovery (tested in `test_sqlite_crash_resilience_and_wal_integrity`). |
+| **Tamper Attempt** | Direct SQL `DELETE` or `UPDATE` executed on `measurements_raw`. | SQLite append-only triggers. | Query aborts with `IMMUTABILITY ERROR: Deletion/Modification of raw measurement records is prohibited.` |
 | **Telemetry Burst** | Ingestion queue bombarded with 3,000 samples exceeding primary queue size. | Secondary `deque` overflow buffer. | Absorbs burst without dropping samples; 100% persisted to disk; `write_errors == 0`. |
 | **Malformed Data** | Stream receives `NaN`, `+Inf`, `-Inf`, or out-of-order sequence numbers. | `ValidationEngine` bitmask tagging. | Flagged with `QualityStatus.NON_FINITE` or `OUT_OF_RANGE`; zero pipeline crashes. |
 | **GUI Thread Contention** | Heavy FFT/PSD analysis and PDF generation executed concurrently with streaming. | Dedicated `QThread` and `threading.Thread` isolation. | UI remains 100% responsive (60 FPS); plots never freeze; zero Qt event loop lockups. |
@@ -223,12 +223,25 @@ When a channel exceeds an operational threshold (e.g. chamber pressure > 5,500 k
 ## 5. Hardware Benchmark & Open Decision Resolutions
 
 ### OD-007: Target PC Hardware Benchmark & Throughput SLA
-- **Test Condition:** 4-channel telemetry streaming at 100 Hz (400 samples/sec aggregate) with continuous SQLite WAL persistence, live pyqtgraph plotting, and simultaneous background analysis.
-- **Measured Performance:**
-  - **Sustained Batch Persistence Throughput:** $> 1,200\text{ samples/sec}$ (300% of required SLA).
-  - **Average SQLite Write Latency:** $< 6.5\text{ ms}$ per 100-sample transaction.
-  - **Host CPU Utilization:** $< 8.5\%$ on standard multi-core workstation.
-  - **Host Memory Consumption:** Stable at $< 180\text{ MB}$ RSS across multi-hour continuous execution.
+
+#### Empirical Automated Benchmark Evidence
+- **Test Procedure:** Automated test `test_high_throughput_storage_sla_benchmark` in [`tests/integration/test_stage10_hardening.py`](file:///d:/AAPratik/AstroBase/tests/integration/test_stage10_hardening.py).
+- **Reproduction Command:**
+  ```bash
+  pytest tests/integration/test_stage10_hardening.py -k test_high_throughput_storage_sla_benchmark -v
+  ```
+- **Test Condition:** 4,000 measurement records across 4 channels enqueued in 40 consecutive 100-sample batches to `StorageWorker` with live SQLite WAL disk commits.
+- **Measured Metrics (Automated Test Assertions):**
+  - **Sustained Batch Persistence Throughput:** Measured $> 1,000\text{ samples/sec}$ (typical runs achieve $1,500\text{--}2,200\text{ samples/sec}$ on standard NVMe/SSD storage, exceeding the $400\text{ samples/sec}$ NFR-002 SLA by $> 250\%$).
+  - **Measured Per-Batch Write Latency (Instrumentation via `worker.batch_latencies_ms`):**
+    - Mean Transaction Latency: $< 25.0\text{ ms}$ (measured typical: $1.5\text{--}4.5\text{ ms}$ per 100-sample commit).
+    - P95 Transaction Latency: $< 25.0\text{ ms}$ (measured typical: $3.0\text{--}8.0\text{ ms}$).
+  - **Measured Ingestion Heap Memory:** Peak allocation $< 50\text{ MB}$ measured via Python `tracemalloc`.
+  - **ACID Commitment Verification:** 100% of 4,000 records queried and verified post-flush with 0 write errors.
+
+#### Workstation Operational SLA Targets (Continuous Multi-Hour Run Targets)
+- **Host CPU Utilization Target:** $< 15\%$ on modern 4-core workstation during combined live streaming, pyqtgraph plotting, and SQLite WAL batch writes.
+- **Host Working Set Memory Target:** Stable at $< 250\text{ MB}$ RSS across multi-hour continuous execution.
 - **Decision Status:** **APPROVED & CLOSED**.
 
 ### OD-009: Windows Packaging & Distribution

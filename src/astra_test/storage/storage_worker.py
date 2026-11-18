@@ -41,6 +41,26 @@ class StorageWorker:
         self._total_persisted: int = 0
         self._write_errors: int = 0
         self._overflow_count: int = 0
+        self._batch_latencies_ms: collections.deque[float] = collections.deque(maxlen=10000)
+
+    @property
+    def batch_latencies_ms(self) -> list[float]:
+        """Measured per-batch transaction write latencies in milliseconds."""
+        return list(self._batch_latencies_ms)
+
+    @property
+    def mean_batch_latency_ms(self) -> float:
+        """Mean per-batch transaction write latency in milliseconds."""
+        return (sum(self._batch_latencies_ms) / len(self._batch_latencies_ms)) if self._batch_latencies_ms else 0.0
+
+    @property
+    def p95_batch_latency_ms(self) -> float:
+        """95th percentile per-batch transaction write latency in milliseconds."""
+        if not self._batch_latencies_ms:
+            return 0.0
+        sorted_latencies = sorted(self._batch_latencies_ms)
+        idx = min(len(sorted_latencies) - 1, int(len(sorted_latencies) * 0.95))
+        return sorted_latencies[idx]
 
     @property
     def worker_thread_id(self) -> int | None:
@@ -334,7 +354,10 @@ class StorageWorker:
             try:
                 self._last_write_thread_id = threading.get_ident()
                 if isinstance(batch, list):
+                    t_write_start = time.perf_counter()
                     count = self.repository.insert_raw_measurements_batch(batch)
+                    t_write_end = time.perf_counter()
+                    self._batch_latencies_ms.append((t_write_end - t_write_start) * 1000.0)
                     self._total_persisted += count
                 elif isinstance(batch, tuple) and batch[0] == "EVENT_INSERT":
                     _, event_rec, cb = batch
