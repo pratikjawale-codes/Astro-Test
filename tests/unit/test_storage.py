@@ -47,6 +47,7 @@ def test_database_initialization_and_wal(tmp_path: Path):
     assert "1.1.0" in versions
     assert "1.2.0" in versions
     assert "1.3.0" in versions
+    assert "1.4.0" in versions
 
     mgr.close()
 
@@ -1147,4 +1148,102 @@ def test_analysis_results_persistence(repo: TelemetryRepository):
     assert loaded.spectral_results["CH-001"].peak_frequency_hz == 10.0
     assert len(loaded.correlations) == 1
     assert loaded.correlations[0].correlation_coefficient == 0.885
+
+
+def test_derived_measurements_query(repo: TelemetryRepository):
+    """Verify storing and querying derived measurements."""
+    run_id = "RUN-DERIVED-TEST"
+    run = TestRunRecord(
+        run_id=run_id,
+        name="Derived Test",
+        operator="Analyst",
+        test_plan_version="1.0",
+        software_version="0.1.0",
+        config_snapshot_json="{}",
+    )
+    repo.create_run(run)
+    repo.register_channels(run_id, list(get_default_synthetic_channels().values()))
+
+    # Raw measurement prerequisite
+    now = datetime.now(timezone.utc)
+    raw = MeasurementRecord(
+        run_id=run_id,
+        channel_id="CH-001",
+        sensor_id="PT-SYNTH-01",
+        sequence_number=1,
+        source_timestamp=now,
+        receive_timestamp=now,
+        raw_value=4.5,
+        raw_unit="V",
+        engineering_value=4500.0,
+        engineering_unit="kPa",
+    )
+    repo.insert_raw_measurements_batch([raw])
+
+    derived = DerivedMeasurementRecord(
+        run_id=run_id,
+        channel_id="CH-001",
+        sequence_number=1,
+        timestamp=now,
+        derived_value=4498.5,
+        derived_unit="kPa",
+        transform_id="BUTTERWORTH_LOWPASS_10HZ",
+        processing_version="1.0.0",
+    )
+    count = repo.insert_derived_measurements_batch([derived])
+    assert count == 1
+
+    fetched = repo.get_derived_measurements(run_id)
+    assert len(fetched) == 1
+    assert fetched[0].derived_value == 4498.5
+    assert fetched[0].transform_id == "BUTTERWORTH_LOWPASS_10HZ"
+
+    # Channel filter
+    fetched_ch = repo.get_derived_measurements(run_id, channel_id="CH-001")
+    assert len(fetched_ch) == 1
+    fetched_empty = repo.get_derived_measurements(run_id, channel_id="CH-002")
+    assert len(fetched_empty) == 0
+
+
+def test_reports_manifest_persistence(repo: TelemetryRepository):
+    """Verify storing and querying ReportManifest records."""
+    from astra_test.contracts.report import ReportManifest
+
+    run_id = "RUN-REPORT-TEST"
+    run = TestRunRecord(
+        run_id=run_id,
+        name="Report Test",
+        operator="Lead Engineer",
+        test_plan_version="1.0",
+        software_version="0.1.0",
+        config_snapshot_json="{}",
+    )
+    repo.create_run(run)
+
+    manifest = ReportManifest(
+        run_id=run_id,
+        file_path="/reports/run_report.pdf",
+        file_type="PDF_REPORT",
+        file_size_bytes=1048576,
+        sha256_checksum="abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+        generated_timestamp=datetime.now(timezone.utc),
+        operator="Lead Engineer",
+        software_version="0.1.0",
+        total_records=1000,
+        is_synthetic=True,
+    )
+
+    row_id = repo.save_report_manifest(manifest)
+    assert row_id > 0
+
+    reports = repo.get_reports_for_run(run_id)
+    assert len(reports) == 1
+    assert reports[0].file_path == "/reports/run_report.pdf"
+    assert reports[0].sha256_checksum == manifest.sha256_checksum
+    assert reports[0].total_records == 1000
+    assert reports[0].is_synthetic is True
+
+    all_reports = repo.get_all_reports()
+    assert len(all_reports) >= 1
+
 

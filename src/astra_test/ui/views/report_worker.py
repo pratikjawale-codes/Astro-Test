@@ -1,0 +1,67 @@
+"""Background worker thread for non-blocking report generation and export (Stage 8).
+
+Implements NFR-003 (UI Responsiveness): executes PDF generation and CSV bundle exports
+on a dedicated QThread so the PySide6 UI thread never blocks during rendering, disk I/O, or SQLite queries.
+"""
+
+import logging
+from PySide6.QtCore import QThread, Signal
+
+from astra_test.contracts.report import ReportConfig, ReportManifest
+from astra_test.reporting.csv_exporter import CSVBundleExporter
+from astra_test.reporting.pdf_generator import PDFReportGenerator
+from astra_test.storage.repository import TelemetryRepository
+
+logger = logging.getLogger("astra_test.ui.report_worker")
+
+
+class ReportWorker(QThread):
+    """
+    Dedicated QThread worker for compiling PDF reports and exporting CSV bundles.
+    """
+    progress_updated = Signal(int, str)
+    report_generated = Signal(ReportManifest)
+    error_occurred = Signal(str)
+
+    def __init__(
+        self,
+        repository: TelemetryRepository,
+        config: ReportConfig,
+        task_type: str = "PDF",  # "PDF" or "CSV"
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.repository = repository
+        self.config = config
+        self.task_type = task_type.upper()
+
+    def run(self) -> None:
+        """Executes the export task in the background thread."""
+        try:
+            self.progress_updated.emit(15, f"Initializing {self.task_type} export pipeline...")
+
+            if self.task_type == "PDF":
+                self.progress_updated.emit(30, "Querying telemetry time-series, channel snapshot, and events...")
+                generator = PDFReportGenerator(self.repository)
+
+                self.progress_updated.emit(60, "Rendering publication-quality charts and ReportLab tables...")
+                manifest = generator.generate_report(self.config.run_id, self.config)
+
+                self.progress_updated.emit(95, "Hashing artifact and committing immutable audit entry...")
+            elif self.task_type == "CSV":
+                self.progress_updated.emit(30, "Extracting measurements, channels, derived records, and events...")
+                exporter = CSVBundleExporter(self.repository)
+
+                self.progress_updated.emit(70, "Formatting CSV datasets and packaging bundle archive...")
+                manifest = exporter.export_bundle(self.config.run_id, self.config)
+
+                self.progress_updated.emit(95, "Computing SHA-256 manifest and recording audit entry...")
+            else:
+                raise ValueError(f"Unsupported report task type: '{self.task_type}'")
+
+            self.progress_updated.emit(100, f"{self.task_type} artifact successfully created.")
+            self.report_generated.emit(manifest)
+
+        except Exception as exc:
+            logger.exception("Report worker failed for run '%s'", self.config.run_id)
+            self.error_occurred.emit(str(exc))

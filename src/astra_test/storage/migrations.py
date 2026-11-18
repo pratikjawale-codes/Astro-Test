@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("astra_test.storage.migrations")
 
-SCHEMA_VERSION = "1.3.0"
+SCHEMA_VERSION = "1.4.0"
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
@@ -79,7 +79,51 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.3.0")
         logger.info("Applied migration v1.3.0 (table_created=%s)", migrated)
 
+    # 5. Migration v1.4.0: Add reports table for Stage 8 Reports & Export Engine
+    if "1.4.0" not in applied_versions:
+        migrated = _migrate_v1_3_0_to_v1_4_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.4.0", now_utc, "Add reports table for tracking generated PDF reports and CSV bundles"),
+        )
+        conn.commit()
+        applied.append("1.4.0")
+        logger.info("Applied migration v1.4.0 (table_created=%s)", migrated)
+
     return applied
+
+
+def _migrate_v1_3_0_to_v1_4_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates schema to v1.4.0 by ensuring reports table and indices exist.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS reports (
+            report_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            file_type TEXT NOT NULL,
+            file_size_bytes INTEGER NOT NULL,
+            sha256_checksum TEXT NOT NULL,
+            generated_timestamp TEXT NOT NULL,
+            operator TEXT NOT NULL,
+            software_version TEXT NOT NULL DEFAULT '0.1.0',
+            total_records INTEGER NOT NULL DEFAULT 0,
+            is_synthetic INTEGER NOT NULL DEFAULT 1,
+            FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_reports_run 
+        ON reports(run_id, generated_timestamp);
+        """
+    )
+    conn.commit()
+    return True
 
 
 def _migrate_v1_2_0_to_v1_3_0(conn: sqlite3.Connection) -> bool:

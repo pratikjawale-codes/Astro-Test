@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRA-TEST."""
 
-SCHEMA_VERSION = "1.3.0"
+SCHEMA_VERSION = "1.4.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -218,4 +218,23 @@ CREATE TABLE IF NOT EXISTS analysis_results (
 
 CREATE INDEX IF NOT EXISTS idx_analysis_run 
 ON analysis_results(run_id, analyzed_timestamp);
+
+-- 13. Reports and Export Bundles
+CREATE TABLE IF NOT EXISTS reports (
+    report_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    file_path TEXT NOT NULL,
+    file_type TEXT NOT NULL,
+    file_size_bytes INTEGER NOT NULL,
+    sha256_checksum TEXT NOT NULL,
+    generated_timestamp TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    software_version TEXT NOT NULL DEFAULT '0.1.0',
+    total_records INTEGER NOT NULL DEFAULT 0,
+    is_synthetic INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_reports_run 
+ON reports(run_id, generated_timestamp);
 """

@@ -341,6 +341,9 @@ class MainWindow(QMainWindow):
         # 9. Run Analysis View binding
         self.view_run_analysis.set_coordinator(self.coordinator)
 
+        # 10. Reports & Export View binding (Stage 8)
+        self.view_reports.set_coordinator(self.coordinator)
+
     def _on_navigation_clicked(self, view_id: int) -> None:
         if 0 <= view_id < self.views_stack.count():
             self.views_stack.setCurrentIndex(view_id)
@@ -348,6 +351,9 @@ class MainWindow(QMainWindow):
                 self.view_test_runs.refresh_runs_table()
             elif view_id == 6:  # Run Analysis View
                 self.view_run_analysis.refresh_runs_list()
+            elif view_id == 7:  # Reports & Export View
+                self.view_reports.refresh_runs_list()
+                self.view_reports.refresh_history_table()
 
     def _on_start_run_requested(self) -> None:
         self.coordinator.start_new_run("Live Operations Run", "Pratik Jawale")
@@ -363,6 +369,7 @@ class MainWindow(QMainWindow):
         self.lbl_run_state.setText(f"RUN: {state_str}")
         self.view_operations.update_run_state(state_str)
         self.view_test_runs.refresh_runs_table()
+        self.view_reports.refresh_runs_list()
         if state_str == "RUNNING":
             self.lbl_acq_status.setText("SOURCE: STREAMING (50 Hz)")
         elif state_str == "COMPLETED":

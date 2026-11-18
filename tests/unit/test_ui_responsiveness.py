@@ -700,3 +700,56 @@ def test_repository_full_run_fetch_and_truncation(tmp_path: Path):
     assert len(trunc_recs) == 5000
 
     mgr.close()
+
+
+def test_report_generation_ui_thread_isolation(qapp: QApplication, tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST (Stage 8 / NFR-003):
+    Verify that ReportWorker executes strictly on a dedicated background thread,
+    completely separate from the UI thread, ensuring zero GUI blocking during
+    report compiling, chart rendering, and SQLite persistence.
+    """
+    db_file = tmp_path / "report_thread_test.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+
+    run_id = "RUN-REPORT-THREAD-01"
+    repo.create_run(TestRunRecord(run_id=run_id, name="Report Thread Test", operator="Engineer"))
+    channels = list(get_default_synthetic_channels().values())
+    repo.register_channels(run_id, channels)
+
+    from astra_test.contracts.report import ReportConfig
+    from astra_test.ui.views.report_worker import ReportWorker
+
+    out_pdf = tmp_path / "thread_test_report.pdf"
+    config = ReportConfig(run_id=run_id, output_path=out_pdf)
+
+    worker = ReportWorker(repository=repo, config=config, task_type="PDF")
+
+    main_thread_id = threading.get_ident()
+    worker_thread_ids: list[int] = []
+
+    def on_progress(percent: int, msg: str):
+        # Progress callback executes on main thread via Qt queued connection
+        assert threading.get_ident() == main_thread_id
+
+    # Monkeypatch worker.run to capture thread id while running
+    original_run = worker.run
+    def instrumented_run():
+        worker_thread_ids.append(threading.get_ident())
+        original_run()
+
+    worker.run = instrumented_run
+    worker.progress_updated.connect(on_progress)
+
+    worker.start()
+    assert worker.wait(10000)
+    QCoreApplication.processEvents()
+
+    assert len(worker_thread_ids) == 1
+    assert worker_thread_ids[0] != main_thread_thread_id if False else worker_thread_ids[0] != main_thread_id, (
+        "ReportWorker must execute on a dedicated background thread"
+    )
+    assert out_pdf.exists()
+    mgr.close()
+

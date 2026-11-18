@@ -11,6 +11,7 @@ from astra_test.ui.views.base_placeholder import BasePlaceholderView
 from astra_test.ui.views.alarm_centre_view import AlarmCentreView
 from astra_test.ui.views.operations_view import OperationsOverviewView
 from astra_test.ui.views.live_monitoring_view import LiveMonitoringView
+from astra_test.ui.views.reports_view import ReportsView
 from astra_test.ui.views.run_analysis_view import RunAnalysisView
 from astra_test.ui.views.test_runs_view import TestRunsView
 
@@ -69,12 +70,13 @@ def test_main_window_navigation_stack(qapp: QApplication):
         current_view = stack.currentWidget()
         assert isinstance(current_view, QWidget)
 
-    # Implemented Stage 5/6/7 views
+    # Implemented Stage 5/6/7/8 views
     assert isinstance(stack.widget(0), OperationsOverviewView)
     assert isinstance(stack.widget(2), TestRunsView)
     assert isinstance(stack.widget(3), LiveMonitoringView)
     assert isinstance(stack.widget(4), AlarmCentreView)
     assert isinstance(stack.widget(6), RunAnalysisView)
+    assert isinstance(stack.widget(7), ReportsView)
 
     window.close()
 
@@ -84,8 +86,8 @@ def test_unimplemented_placeholder_views(qapp: QApplication):
     window = MainWindow()
     stack = window.views_stack
 
-    # Views 1, 5, 7, 8 are planned for subsequent stages
-    placeholder_indices = [1, 5, 7, 8]
+    # Views 1, 5, 8 are planned for subsequent stages
+    placeholder_indices = [1, 5, 8]
     for idx in placeholder_indices:
         view = stack.widget(idx)
         assert isinstance(view, BasePlaceholderView)

@@ -16,6 +16,7 @@ from .analysis import (
     CrossChannelCorrelationResult,
     RunAnalysisSummary,
 )
+from .report import ReportConfig, ReportManifest
 
 __all__ = [
     "QualityStatus",
@@ -40,4 +41,6 @@ __all__ = [
     "FFTAnalysisResult",
     "CrossChannelCorrelationResult",
     "RunAnalysisSummary",
+    "ReportConfig",
+    "ReportManifest",
 ]

@@ -10,6 +10,7 @@ from astra_test.contracts.analysis import RunAnalysisSummary
 from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
 from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
+from astra_test.contracts.report import ReportManifest
 from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.storage.connection import DatabaseManager
 
@@ -369,6 +370,39 @@ class TelemetryRepository:
             )
         return len(rows)
 
+    def get_derived_measurements(
+        self,
+        run_id: str,
+        channel_id: str | None = None,
+    ) -> list[DerivedMeasurementRecord]:
+        """Retrieves derived measurements for a run and optional channel."""
+        query = "SELECT * FROM measurements_derived WHERE run_id = ?"
+        params: list[str] = [run_id]
+
+        if channel_id:
+            query += " AND channel_id = ?"
+            params.append(channel_id)
+
+        query += " ORDER BY sequence_number ASC"
+
+        with self.db.cursor() as cursor:
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
+
+        return [
+            DerivedMeasurementRecord(
+                run_id=row["run_id"],
+                channel_id=row["channel_id"],
+                sequence_number=row["sequence_number"],
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+                derived_value=row["derived_value"],
+                derived_unit=row["derived_unit"],
+                transform_id=row["transform_id"],
+                processing_version=row["processing_version"],
+            )
+            for row in rows
+        ]
+
     # -------------------------------------------------------------------------
     # 5. Advisory Alarm Rules & Events
     # -------------------------------------------------------------------------
@@ -657,3 +691,79 @@ class TelemetryRepository:
             return None
 
         return RunAnalysisSummary.model_validate_json(row["summary_json"])
+
+    # -------------------------------------------------------------------------
+    # 8. Technical Reports & Export Bundles (Stage 8)
+    # -------------------------------------------------------------------------
+    def save_report_manifest(self, manifest: ReportManifest) -> int:
+        """Stores a generated report or export bundle manifest in the reports table."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO reports (
+                    run_id, file_path, file_type, file_size_bytes, sha256_checksum,
+                    generated_timestamp, operator, software_version, total_records, is_synthetic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    manifest.run_id,
+                    manifest.file_path,
+                    manifest.file_type,
+                    manifest.file_size_bytes,
+                    manifest.sha256_checksum,
+                    manifest.generated_timestamp.isoformat(),
+                    manifest.operator,
+                    manifest.software_version,
+                    manifest.total_records,
+                    1 if manifest.is_synthetic else 0,
+                ),
+            )
+            return cur.lastrowid or 0
+
+    def get_reports_for_run(self, run_id: str) -> list[ReportManifest]:
+        """Retrieves all generated reports and export manifests for a test run."""
+        with self.db.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM reports WHERE run_id = ? ORDER BY generated_timestamp DESC",
+                (run_id,),
+            )
+            rows = cur.fetchall()
+
+        return [
+            ReportManifest(
+                run_id=row["run_id"],
+                file_path=row["file_path"],
+                file_type=row["file_type"],
+                file_size_bytes=row["file_size_bytes"],
+                sha256_checksum=row["sha256_checksum"],
+                generated_timestamp=datetime.fromisoformat(row["generated_timestamp"]),
+                operator=row["operator"],
+                software_version=row["software_version"],
+                total_records=row["total_records"],
+                is_synthetic=bool(row["is_synthetic"]),
+            )
+            for row in rows
+        ]
+
+    def get_all_reports(self, limit: int = 100) -> list[ReportManifest]:
+        """Retrieves all generated reports and export manifests ordered by generation timestamp descending."""
+        with self.db.cursor() as cur:
+            cur.execute("SELECT * FROM reports ORDER BY generated_timestamp DESC LIMIT ?", (limit,))
+            rows = cur.fetchall()
+
+        return [
+            ReportManifest(
+                run_id=row["run_id"],
+                file_path=row["file_path"],
+                file_type=row["file_type"],
+                file_size_bytes=row["file_size_bytes"],
+                sha256_checksum=row["sha256_checksum"],
+                generated_timestamp=datetime.fromisoformat(row["generated_timestamp"]),
+                operator=row["operator"],
+                software_version=row["software_version"],
+                total_records=row["total_records"],
+                is_synthetic=bool(row["is_synthetic"]),
+            )
+            for row in rows
+        ]
+

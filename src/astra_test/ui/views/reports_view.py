@@ -1,15 +1,478 @@
-"""Reports & Run Comparison View."""
+"""Technical Reporting & Export Engine View (Stage 8).
 
-from PySide6.QtWidgets import QWidget
-from .base_placeholder import BasePlaceholderView
+Implements REQ-REP-001 (Publication-ready PDF test reports with ReportLab)
+and REQ-REP-002 (Standardized CSV bundles with 100% schema fidelity).
+Enforces NFR-003 (UI Responsiveness) via asynchronous ReportWorker.
+"""
+
+import logging
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from astra_test.contracts.report import ReportConfig, ReportManifest
+from astra_test.ui.views.report_worker import ReportWorker
+
+logger = logging.getLogger("astra_test.ui.reports_view")
 
 
-class ReportsView(BasePlaceholderView):
+class ReportsView(QWidget):
+    """
+    Dedicated view for configuring, generating, and auditing engineering PDF reports
+    and standardized CSV telemetry bundle exports.
+    """
+    __test__ = False  # Prevent pytest from treating this class as a test suite
+
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(
-            view_title="Reports & Run Comparison",
-            description="Generate publication-ready PDF engineering test reports with ReportLab and export complete raw/derived telemetry datasets to CSV with full metadata provenance.",
-            target_stage="Stage 8 (Engineering Reporting)",
-            requirements=["REQ-REP-001", "REQ-REP-002"],
-            parent=parent,
+        super().__init__(parent)
+        self.coordinator = None
+        self._worker: ReportWorker | None = None
+
+        self._build_ui()
+
+    def set_coordinator(self, coordinator) -> None:
+        """Binds the telemetry coordinator and refreshes available runs and report history."""
+        self.coordinator = coordinator
+        self.refresh_runs_list()
+        self.refresh_history_table()
+
+    def refresh_runs_list(self) -> None:
+        """Refreshes the test run dropdown selector from the database."""
+        if not self.coordinator or not self.coordinator.repository:
+            return
+
+        current_selected = self.cb_run.currentText().split(" (")[0] if self.cb_run.count() > 0 else ""
+        self.cb_run.blockSignals(True)
+        self.cb_run.clear()
+
+        try:
+            runs = self.coordinator.repository.list_runs()
+            for r in runs:
+                label = f"{r.run_id} ({r.name} — {r.status.value})"
+                self.cb_run.addItem(label, r.run_id)
+
+            # Re-select previous if still present
+            if current_selected:
+                for idx in range(self.cb_run.count()):
+                    if self.cb_run.itemData(idx) == current_selected:
+                        self.cb_run.setCurrentIndex(idx)
+                        break
+        except Exception as e:
+            logger.error("Failed to refresh runs list in ReportsView: %s", e)
+        finally:
+            self.cb_run.blockSignals(False)
+
+    def refresh_history_table(self) -> None:
+        """Loads all persisted reports and export bundles into the history table."""
+        if not self.coordinator or not self.coordinator.repository:
+            return
+
+        try:
+            reports = self.coordinator.repository.get_all_reports(limit=100)
+            self.tbl_history.setRowCount(len(reports))
+
+            for row_idx, rpt in enumerate(reports):
+                # 1. Generated Timestamp
+                ts_str = rpt.generated_timestamp.strftime("%Y-%m-%d %H:%M:%S UTC")
+                item_ts = QTableWidgetItem(ts_str)
+                item_ts.setTextAlignment(Qt.AlignCenter)
+                self.tbl_history.setItem(row_idx, 0, item_ts)
+
+                # 2. Run ID
+                item_run = QTableWidgetItem(rpt.run_id)
+                item_run.setTextAlignment(Qt.AlignCenter)
+                self.tbl_history.setItem(row_idx, 1, item_run)
+
+                # 3. Artifact Type
+                type_display = "PDF REPORT" if rpt.file_type == "PDF_REPORT" else "CSV BUNDLE"
+                item_type = QTableWidgetItem(type_display)
+                item_type.setTextAlignment(Qt.AlignCenter)
+                self.tbl_history.setItem(row_idx, 2, item_type)
+
+                # 4. Size (KB)
+                size_kb = f"{rpt.file_size_bytes / 1024.0:.1f} KB"
+                item_size = QTableWidgetItem(size_kb)
+                item_size.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.tbl_history.setItem(row_idx, 3, item_size)
+
+                # 5. SHA-256 Checksum (truncated preview with full tooltip)
+                hash_preview = f"{rpt.sha256_checksum[:12]}..." if len(rpt.sha256_checksum) > 16 else rpt.sha256_checksum
+                item_hash = QTableWidgetItem(hash_preview)
+                item_hash.setToolTip(rpt.sha256_checksum)
+                item_hash.setTextAlignment(Qt.AlignCenter)
+                self.tbl_history.setItem(row_idx, 4, item_hash)
+
+                # 6. Action: Open File Button
+                btn_open = QPushButton("Open File")
+                btn_open.setStyleSheet("""
+                    QPushButton {
+                        background-color: #0284c7; color: white; border: none; border-radius: 3px;
+                        padding: 3px 8px; font-weight: 600; font-size: 10px;
+                    }
+                    QPushButton:hover { background-color: #0369a1; }
+                """)
+                file_path = rpt.file_path
+                btn_open.clicked.connect(lambda checked=False, p=file_path: self._open_file(p))
+
+                cell_widget = QWidget()
+                cell_layout = QHBoxLayout(cell_widget)
+                cell_layout.setContentsMargins(4, 2, 4, 2)
+                cell_layout.setAlignment(Qt.AlignCenter)
+                cell_layout.addWidget(btn_open)
+                self.tbl_history.setCellWidget(row_idx, 5, cell_widget)
+
+        except Exception as e:
+            logger.error("Failed to load reports history: %s", e)
+
+    def _build_ui(self) -> None:
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(16, 12, 16, 12)
+        main_layout.setSpacing(12)
+
+        # 1. Header Toolbar
+        header_frame = QFrame()
+        header_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 8px 12px;")
+        h_layout = QHBoxLayout(header_frame)
+        h_layout.setContentsMargins(0, 0, 0, 0)
+
+        title_vbox = QVBoxLayout()
+        title_vbox.setSpacing(2)
+        lbl_title = QLabel("08. ENGINEERING REPORTS & DATA EXPORT ENGINE")
+        lbl_title.setStyleSheet("color: #f8fafc; font-size: 15px; font-weight: 700; letter-spacing: 0.5px;")
+        lbl_subtitle = QLabel("Generate publication-ready PDF engineering test reports with ReportLab and export complete raw/derived telemetry datasets to CSV with full provenance.")
+        lbl_subtitle.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        title_vbox.addWidget(lbl_title)
+        title_vbox.addWidget(lbl_subtitle)
+        h_layout.addLayout(title_vbox, 1)
+
+        badge_synthetic = QLabel("SYNTHETIC BENCHMARK • REPRODUCIBLE ARTIFACTS")
+        badge_synthetic.setStyleSheet("background-color: #0f172a; border: 1px solid #0284c7; color: #38bdf8; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;")
+        h_layout.addWidget(badge_synthetic)
+        main_layout.addWidget(header_frame)
+
+        # 2. Main Body Splitter: Configuration Card (Top) and Artifact History (Bottom)
+        splitter = QSplitter(Qt.Vertical)
+        splitter.setStyleSheet("QSplitter::handle { background-color: #334155; height: 2px; }")
+
+        # Top Widget: Configuration Form
+        config_card = QFrame()
+        config_card.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px;")
+        config_layout = QVBoxLayout(config_card)
+        config_layout.setContentsMargins(8, 8, 8, 8)
+        config_layout.setSpacing(10)
+
+        card_title = QLabel("REPORT CONFIGURATION & EXPORT PARAMETERS")
+        card_title.setStyleSheet("color: #f8fafc; font-size: 13px; font-weight: 700;")
+        config_layout.addWidget(card_title)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(10)
+
+        # Row 0: Target Test Run
+        grid.addWidget(QLabel("Target Test Run:"), 0, 0)
+        self.cb_run = QComboBox()
+        self.cb_run.setMinimumWidth(320)
+        self.cb_run.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 5px 8px; font-weight: 600;")
+        grid.addWidget(self.cb_run, 0, 1)
+
+        # Row 0: Operator
+        grid.addWidget(QLabel("Operator / Author:"), 0, 2)
+        self.txt_operator = QLineEdit("Pratik Jawale")
+        self.txt_operator.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 5px 8px;")
+        grid.addWidget(self.txt_operator, 0, 3)
+
+        # Row 1: Document Title
+        grid.addWidget(QLabel("Report Title:"), 1, 0)
+        self.txt_title = QLineEdit("ASTRA-TEST Telemetry & Advisory Monitoring Report")
+        self.txt_title.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 5px 8px;")
+        grid.addWidget(self.txt_title, 1, 1, 1, 3)
+
+        # Row 2: Custom Destination (Optional)
+        grid.addWidget(QLabel("Custom Target Path:"), 2, 0)
+        path_layout = QHBoxLayout()
+        self.txt_custom_path = QLineEdit()
+        self.txt_custom_path.setPlaceholderText("Default: reports/<run_id>/ or exports/<run_id>/")
+        self.txt_custom_path.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 5px 8px;")
+        path_layout.addWidget(self.txt_custom_path, 1)
+
+        self.btn_browse = QPushButton("Browse...")
+        self.btn_browse.setStyleSheet("""
+            QPushButton {
+                background-color: #334155; color: #f8fafc; border: none; border-radius: 4px; padding: 5px 12px; font-weight: 600;
+            }
+            QPushButton:hover { background-color: #475569; }
+        """)
+        self.btn_browse.clicked.connect(self._browse_custom_path)
+        path_layout.addWidget(self.btn_browse)
+        grid.addLayout(path_layout, 2, 1, 1, 3)
+
+        # Row 3: Section Options Checkboxes
+        opts_layout = QHBoxLayout()
+        opts_layout.setSpacing(20)
+        self.chk_plots = QCheckBox("Include Signal Trend & Spectral Plots")
+        self.chk_plots.setChecked(True)
+        self.chk_plots.setStyleSheet("color: #f1f5f9; font-weight: 500;")
+        opts_layout.addWidget(self.chk_plots)
+
+        self.chk_events = QCheckBox("Include Advisory Alarm & Event History")
+        self.chk_events.setChecked(True)
+        self.chk_events.setStyleSheet("color: #f1f5f9; font-weight: 500;")
+        opts_layout.addWidget(self.chk_events)
+
+        self.chk_stats = QCheckBox("Include Signal Summary Statistics")
+        self.chk_stats.setChecked(True)
+        self.chk_stats.setStyleSheet("color: #f1f5f9; font-weight: 500;")
+        opts_layout.addWidget(self.chk_stats)
+
+        opts_layout.addStretch()
+        grid.addLayout(opts_layout, 3, 1, 1, 3)
+
+        config_layout.addLayout(grid)
+
+        # Action Buttons Row
+        actions_layout = QHBoxLayout()
+        actions_layout.setSpacing(12)
+
+        self.btn_generate_pdf = QPushButton("GENERATE PDF REPORT")
+        self.btn_generate_pdf.setStyleSheet("""
+            QPushButton {
+                background-color: #0284c7; color: white; border: none; border-radius: 4px;
+                padding: 8px 18px; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;
+            }
+            QPushButton:hover { background-color: #0369a1; }
+            QPushButton:disabled { background-color: #334155; color: #64748b; }
+        """)
+        self.btn_generate_pdf.clicked.connect(self._on_generate_pdf_clicked)
+        actions_layout.addWidget(self.btn_generate_pdf)
+
+        self.btn_export_csv = QPushButton("EXPORT CSV BUNDLE (.ZIP)")
+        self.btn_export_csv.setStyleSheet("""
+            QPushButton {
+                background-color: #059669; color: white; border: none; border-radius: 4px;
+                padding: 8px 18px; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;
+            }
+            QPushButton:hover { background-color: #047857; }
+            QPushButton:disabled { background-color: #334155; color: #64748b; }
+        """)
+        self.btn_export_csv.clicked.connect(self._on_export_csv_clicked)
+        actions_layout.addWidget(self.btn_export_csv)
+
+        actions_layout.addStretch()
+        config_layout.addLayout(actions_layout)
+
+        # Progress & Status Display
+        progress_layout = QHBoxLayout()
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setFixedHeight(8)
+        self.progress_bar.setStyleSheet("""
+            QProgressBar {
+                background-color: #0f172a; border: 1px solid #334155; border-radius: 4px;
+            }
+            QProgressBar::chunk {
+                background-color: #38bdf8; border-radius: 3px;
+            }
+        """)
+        self.progress_bar.setVisible(False)
+        progress_layout.addWidget(self.progress_bar, 1)
+
+        self.lbl_status = QLabel("Ready to generate reports or export datasets.")
+        self.lbl_status.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 600;")
+        progress_layout.addWidget(self.lbl_status)
+        config_layout.addLayout(progress_layout)
+
+        splitter.addWidget(config_card)
+
+        # Bottom Widget: Report & Export History Table
+        history_card = QFrame()
+        history_card.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px;")
+        history_layout = QVBoxLayout(history_card)
+        history_layout.setContentsMargins(8, 8, 8, 8)
+        history_layout.setSpacing(8)
+
+        tbl_title_row = QHBoxLayout()
+        tbl_title = QLabel("GENERATED ARTIFACTS & CRYPTOGRAPHIC AUDIT LOG")
+        tbl_title.setStyleSheet("color: #f8fafc; font-size: 13px; font-weight: 700;")
+        tbl_title_row.addWidget(tbl_title)
+        tbl_title_row.addStretch()
+
+        btn_refresh_history = QPushButton("Refresh History")
+        btn_refresh_history.setStyleSheet("""
+            QPushButton {
+                background-color: #334155; color: #f8fafc; border: none; border-radius: 3px;
+                padding: 4px 10px; font-weight: 600; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #475569; }
+        """)
+        btn_refresh_history.clicked.connect(self.refresh_history_table)
+        tbl_title_row.addWidget(btn_refresh_history)
+        history_layout.addLayout(tbl_title_row)
+
+        self.tbl_history = QTableWidget(0, 6)
+        self.tbl_history.setHorizontalHeaderLabels([
+            "Generated (UTC)", "Run ID", "Artifact Type", "File Size", "SHA-256 Digest", "Actions"
+        ])
+        self.tbl_history.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.tbl_history.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.tbl_history.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.tbl_history.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.tbl_history.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
+        self.tbl_history.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        self.tbl_history.setStyleSheet("""
+            QTableWidget {
+                background-color: #0f172a;
+                border: 1px solid #334155;
+                gridline-color: #1e293b;
+                color: #f1f5f9;
+                font-size: 11px;
+            }
+            QHeaderView::section {
+                background-color: #1e293b;
+                color: #94a3b8;
+                padding: 6px;
+                font-weight: 700;
+                border: 1px solid #334155;
+            }
+        """)
+        history_layout.addWidget(self.tbl_history)
+
+        splitter.addWidget(history_card)
+        splitter.setSizes([320, 280])
+
+        main_layout.addWidget(splitter, 1)
+
+    def _browse_custom_path(self) -> None:
+        """Opens a file dialog to choose a custom save destination."""
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Choose Output Destination",
+            str(Path.cwd()),
+            "PDF Documents (*.pdf);;ZIP Archives (*.zip);;All Files (*)",
         )
+        if file_path:
+            self.txt_custom_path.setText(file_path)
+
+    def _on_generate_pdf_clicked(self) -> None:
+        """Triggered when Generate PDF Report is clicked."""
+        self._start_export_task(task_type="PDF")
+
+    def _on_export_csv_clicked(self) -> None:
+        """Triggered when Export CSV Bundle is clicked."""
+        self._start_export_task(task_type="CSV")
+
+    def _start_export_task(self, task_type: str) -> None:
+        if not self.coordinator or not self.coordinator.repository:
+            QMessageBox.warning(self, "No Database Connection", "Telemetry coordinator / repository is not connected.")
+            return
+
+        run_id = self.cb_run.currentData()
+        if not run_id:
+            QMessageBox.warning(self, "No Run Selected", "Please select a test run to generate reports or export data.")
+            return
+
+        operator = self.txt_operator.text().strip() or "Test Operator"
+        title = self.txt_title.text().strip() or "ASTRA-TEST Telemetry Report"
+        custom_path_str = self.txt_custom_path.text().strip()
+        custom_path = Path(custom_path_str) if custom_path_str else None
+
+        config = ReportConfig(
+            run_id=run_id,
+            operator=operator,
+            title=title,
+            include_plots=self.chk_plots.isChecked(),
+            include_events=self.chk_events.isChecked(),
+            include_stats=self.chk_stats.isChecked(),
+            output_path=custom_path,
+        )
+
+        # Disable UI buttons during generation
+        self.btn_generate_pdf.setEnabled(False)
+        self.btn_export_csv.setEnabled(False)
+        self.progress_bar.setVisible(True)
+        self.progress_bar.setValue(5)
+        self.lbl_status.setText(f"Starting {task_type} export pipeline...")
+
+        # Launch dedicated worker thread (NFR-003)
+        self._worker = ReportWorker(
+            repository=self.coordinator.repository,
+            config=config,
+            task_type=task_type,
+            parent=self,
+        )
+        self._worker.progress_updated.connect(self._on_worker_progress)
+        self._worker.report_generated.connect(self._on_report_generated)
+        self._worker.error_occurred.connect(self._on_worker_error)
+        self._worker.start()
+
+    def _on_worker_progress(self, percent: int, msg: str) -> None:
+        self.progress_bar.setValue(percent)
+        self.lbl_status.setText(msg)
+
+    def _on_report_generated(self, manifest: ReportManifest) -> None:
+        self.btn_generate_pdf.setEnabled(True)
+        self.btn_export_csv.setEnabled(True)
+        self.progress_bar.setValue(100)
+        self.lbl_status.setText(f"Artifact created: {Path(manifest.file_path).name} (SHA-256: {manifest.sha256_checksum[:8]}...)")
+        self.refresh_history_table()
+
+        if not getattr(self, "_suppress_dialogs_for_test", False):
+            QMessageBox.information(
+                self,
+                "Artifact Successfully Generated",
+                f"Type: {manifest.file_type}\n"
+                f"File: {manifest.file_path}\n"
+                f"Size: {manifest.file_size_bytes / 1024.0:.1f} KB\n"
+                f"SHA-256: {manifest.sha256_checksum}\n"
+                f"Run ID: {manifest.run_id}\n\n"
+                f"The artifact was recorded in the database and immutable audit log.",
+            )
+
+    def _on_worker_error(self, error_msg: str) -> None:
+        self.btn_generate_pdf.setEnabled(True)
+        self.btn_export_csv.setEnabled(True)
+        self.progress_bar.setVisible(False)
+        self.lbl_status.setText(f"Export failed: {error_msg}")
+        if not getattr(self, "_suppress_dialogs_for_test", False):
+            QMessageBox.critical(self, "Export Failed", f"An error occurred while compiling artifact:\n\n{error_msg}")
+
+    def _open_file(self, file_path: str) -> None:
+        """Opens the generated artifact or its containing directory."""
+        path = Path(file_path)
+        if not path.exists():
+            QMessageBox.warning(self, "File Not Found", f"The artifact at {file_path} does not exist on disk.")
+            return
+
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(path))
+            else:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        except Exception as e:
+            logger.error("Could not open file %s: %s", file_path, e)
+            QMessageBox.warning(self, "Open Failed", f"Could not launch file:\n{e}")
