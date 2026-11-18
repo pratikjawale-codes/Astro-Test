@@ -107,15 +107,7 @@ AstroBase/
 │       ├── reporting/         # PDF generator & CSV bundle exporter
 │       └── ui/                # PySide6 main window & views
 └── tests/
-    └── unit/                  # 122 comprehensive unit tests
-```
-│       ├── storage/           # SQLite repository & migrations
-│       ├── analytics/         # SciPy statistics & spectral PSD
-│       ├── reporting/         # PDF and CSV export generators
-│       └── ui/                # PySide6 desktop views and components
-│           ├── main_window.py # Main application window
-│           └── views/         # Dedicated navigation view pages
-└── tests/
     ├── conftest.py            # Shared test fixtures (pytest-qt)
-    └── unit/                  # Unit and foundation smoke tests
+    ├── unit/                  # Comprehensive unit tests (137 tests)
+    └── integration/           # Stage 10 hardening & full demo lifecycle tests (8 tests)
 ```
