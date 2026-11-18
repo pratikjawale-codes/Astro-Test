@@ -52,25 +52,30 @@ The entire application runs locally on your PC with zero licensing or subscripti
 
 ---
 
-## 4. Setup & Launch Instructions (Windows PowerShell)
+## 4. Setup & Launch Instructions
 
-### Prerequisites
-* Windows 10 or 11
-* `uv` package manager (installed at `C:\Users\Asus\.local\bin\uv.exe` or on PATH)
-
-### Quick Start
-Open PowerShell and navigate to the project directory:
-
+### Option A: Standard Python & Virtual Environment (Recommended for Review/Assessment)
 ```powershell
-Set-Location "D:\AAPratik\AstroBase"
+# 1. Install dependencies
+pip install -r requirements.txt
 
-# Launch the desktop application
-uv run astra-test
+# 2. Launch the desktop application directly from the root directory
+python main.py
+# (or: python app.py)
+
+# 3. Run full automated test suite
+pytest
 ```
 
-### Running Automated Tests
+### Option B: Using `uv` Fast Package Manager
 ```powershell
-# Run all unit tests headlessly
+# 1. Launch directly via root entry point
+uv run python main.py
+
+# 2. Or via registered CLI command
+uv run astra-test
+
+# 3. Run full automated test suite
 uv run pytest
 ```
 
@@ -79,18 +84,17 @@ uv run pytest
 ## 5. Repository Layout
 
 ```
-D:\AAPratik\AstroBase/
+AstroBase/
+├── main.py                    # Direct root application launcher
+├── app.py                     # Convenience root launcher alias
+├── requirements.txt           # Standard pip dependency manifest
 ├── pyproject.toml             # Project dependencies and tool configurations
 ├── README.md                  # Project overview and instructions
 ├── .gitignore                 # Version control exclusions
-├── docs/                      # Complete Stage 0 specifications
-│   ├── requirements/          # SRS and Data Contracts
-│   ├── architecture/          # System Architecture and SQLite Schema
-│   ├── test-plans/            # Test Strategy and Acceptance Gates
-│   └── decisions/             # Open Decisions and Risk Register
+├── docs/                      # Complete specifications
 ├── src/
 │   └── astra_test/            # Primary application source
-│       ├── app.py             # Application entry point
+│       ├── app.py             # Package application bootstrap
 │       ├── config/            # Logging and constants
 │       ├── contracts/         # Measurement and event data contracts
 │       ├── simulator/         # 4-channel deterministic synthetic generator
@@ -98,6 +102,13 @@ D:\AAPratik\AstroBase/
 │       ├── validation/        # Ingestion validation & quality bitmasks
 │       ├── processing/        # Calibration transforms & digital filters
 │       ├── alarms/            # Advisory rules & event lifecycle
+│       ├── storage/           # SQLite connection & telemetry repository
+│       ├── analytics/         # SignalAnalyzer & AnomalyDetector engines
+│       ├── reporting/         # PDF generator & CSV bundle exporter
+│       └── ui/                # PySide6 main window & views
+└── tests/
+    └── unit/                  # 122 comprehensive unit tests
+```
 │       ├── storage/           # SQLite repository & migrations
 │       ├── analytics/         # SciPy statistics & spectral PSD
 │       ├── reporting/         # PDF and CSV export generators
