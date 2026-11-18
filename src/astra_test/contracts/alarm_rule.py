@@ -161,4 +161,42 @@ def get_default_alarm_rules() -> list[AlarmRule]:
             hysteresis_value=1.0,
             description="Propellant Flow Rate High Warning (45 L/min)",
         ),
+
+        # Synthetic Channel Dropout Watchdog Rules (1.5s timeout)
+        AlarmRule(
+            rule_id="RULE-CH001-DROPOUT",
+            channel_id="CH-001",
+            rule_type=AlarmRuleType.DROPOUT,
+            severity=EventSeverity.WARNING,
+            threshold_value=1.5,
+            persistence_seconds=0.0,
+            description="Chamber Pressure Stale Channel Dropout Warning (1.5s timeout)",
+        ),
+        AlarmRule(
+            rule_id="RULE-CH002-DROPOUT",
+            channel_id="CH-002",
+            rule_type=AlarmRuleType.DROPOUT,
+            severity=EventSeverity.WARNING,
+            threshold_value=1.5,
+            persistence_seconds=0.0,
+            description="Feedline Temperature Stale Channel Dropout Warning (1.5s timeout)",
+        ),
+        AlarmRule(
+            rule_id="RULE-CH003-DROPOUT",
+            channel_id="CH-003",
+            rule_type=AlarmRuleType.DROPOUT,
+            severity=EventSeverity.WARNING,
+            threshold_value=1.5,
+            persistence_seconds=0.0,
+            description="Turbopump Vibration Stale Channel Dropout Warning (1.5s timeout)",
+        ),
+        AlarmRule(
+            rule_id="RULE-CH004-DROPOUT",
+            channel_id="CH-004",
+            rule_type=AlarmRuleType.DROPOUT,
+            severity=EventSeverity.WARNING,
+            threshold_value=1.5,
+            persistence_seconds=0.0,
+            description="Propellant Flow Rate Stale Channel Dropout Warning (1.5s timeout)",
+        ),
     ]

@@ -413,8 +413,9 @@ class TelemetryRepository:
                     event_id, run_id, channel_id, rule_id, rule_version, event_type,
                     severity, detected_timestamp, cleared_timestamp, observed_value,
                     configured_limit, lifecycle_status, acknowledgement_actor,
-                    acknowledgement_timestamp, review_note, schema_version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    acknowledgement_timestamp, review_actor, review_timestamp,
+                    review_note, schema_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     event.event_id,
@@ -431,6 +432,8 @@ class TelemetryRepository:
                     event.lifecycle_status.value,
                     event.acknowledgement_actor,
                     event.acknowledgement_timestamp.isoformat() if event.acknowledgement_timestamp else None,
+                    event.review_actor,
+                    event.review_timestamp.isoformat() if event.review_timestamp else None,
                     event.review_note,
                     event.schema_version,
                 ),
@@ -442,6 +445,8 @@ class TelemetryRepository:
         new_status: EventLifecycleState,
         actor: str | None = None,
         timestamp: datetime | None = None,
+        review_actor: str | None = None,
+        review_timestamp: datetime | None = None,
         review_note: str | None = None,
     ) -> None:
         """Updates event lifecycle status (ACKNOWLEDGED, CLEARED, REVIEWED)."""
@@ -464,10 +469,42 @@ class TelemetryRepository:
                     (new_status.value, ts_str, event_id),
                 )
             elif new_status == EventLifecycleState.REVIEWED:
+                rev_actor = review_actor or actor
+                rev_ts = review_timestamp.isoformat() if review_timestamp else ts_str
                 cur.execute(
-                    "UPDATE events SET lifecycle_status = ?, review_note = ? WHERE event_id = ?",
-                    (new_status.value, review_note, event_id),
+                    """
+                    UPDATE events SET 
+                        lifecycle_status = ?,
+                        review_actor = ?,
+                        review_timestamp = ?,
+                        review_note = ?
+                    WHERE event_id = ?
+                    """,
+                    (new_status.value, rev_actor, rev_ts, review_note, event_id),
                 )
+
+    def _row_to_event(self, row) -> EventRecord:
+        """Helper deserializing a database row to an EventRecord."""
+        return EventRecord(
+            event_id=row["event_id"],
+            run_id=row["run_id"],
+            channel_id=row["channel_id"],
+            rule_id=row["rule_id"],
+            rule_version=row["rule_version"],
+            event_type=row["event_type"],
+            severity=EventSeverity(row["severity"]),
+            detected_timestamp=datetime.fromisoformat(row["detected_timestamp"]),
+            cleared_timestamp=datetime.fromisoformat(row["cleared_timestamp"]) if row["cleared_timestamp"] else None,
+            observed_value=row["observed_value"],
+            configured_limit=row["configured_limit"],
+            lifecycle_status=EventLifecycleState(row["lifecycle_status"]),
+            acknowledgement_actor=row["acknowledgement_actor"],
+            acknowledgement_timestamp=datetime.fromisoformat(row["acknowledgement_timestamp"]) if row["acknowledgement_timestamp"] else None,
+            review_actor=row["review_actor"] if "review_actor" in row.keys() else None,
+            review_timestamp=datetime.fromisoformat(row["review_timestamp"]) if "review_timestamp" in row.keys() and row["review_timestamp"] else None,
+            review_note=row["review_note"],
+            schema_version=row["schema_version"],
+        )
 
     def get_events_for_run(self, run_id: str) -> list[EventRecord]:
         """Retrieves all advisory events for a test run."""
@@ -475,27 +512,15 @@ class TelemetryRepository:
             cursor.execute("SELECT * FROM events WHERE run_id = ? ORDER BY detected_timestamp ASC", (run_id,))
             rows = cursor.fetchall()
 
-        return [
-            EventRecord(
-                event_id=row["event_id"],
-                run_id=row["run_id"],
-                channel_id=row["channel_id"],
-                rule_id=row["rule_id"],
-                rule_version=row["rule_version"],
-                event_type=row["event_type"],
-                severity=EventSeverity(row["severity"]),
-                detected_timestamp=datetime.fromisoformat(row["detected_timestamp"]),
-                cleared_timestamp=datetime.fromisoformat(row["cleared_timestamp"]) if row["cleared_timestamp"] else None,
-                observed_value=row["observed_value"],
-                configured_limit=row["configured_limit"],
-                lifecycle_status=EventLifecycleState(row["lifecycle_status"]),
-                acknowledgement_actor=row["acknowledgement_actor"],
-                acknowledgement_timestamp=datetime.fromisoformat(row["acknowledgement_timestamp"]) if row["acknowledgement_timestamp"] else None,
-                review_note=row["review_note"],
-                schema_version=row["schema_version"],
-            )
-            for row in rows
-        ]
+        return [self._row_to_event(row) for row in rows]
+
+    def get_all_events(self, limit: int = 5000) -> list[EventRecord]:
+        """Retrieves all advisory events across all runs, ordered by detected_timestamp DESC."""
+        with self.db.cursor() as cursor:
+            cursor.execute("SELECT * FROM events ORDER BY detected_timestamp DESC LIMIT ?", (limit,))
+            rows = cursor.fetchall()
+
+        return [self._row_to_event(row) for row in rows]
 
     # -------------------------------------------------------------------------
     # 6. Annotations & Audit Log

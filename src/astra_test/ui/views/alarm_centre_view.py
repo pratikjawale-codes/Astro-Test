@@ -1,7 +1,6 @@
 """Advisory Alarm & Event Management Centre View."""
 
 import csv
-import io
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +33,7 @@ class AlarmCentreView(QWidget):
     """
     Advisory Alarm and Event Management Center.
     Enforces the 4-stage lifecycle: ACTIVE -> ACKNOWLEDGED -> CLEARED -> REVIEWED.
+    Reloads persisted event history from SQLite across runs and restarts.
     SAFETY MANDATE: Strictly advisory monitoring. Zero hardware actuation or shutdown authority.
     """
     __test__ = False  # Prevent pytest from collecting this class as a test
@@ -46,7 +46,7 @@ class AlarmCentreView(QWidget):
         self._build_ui()
 
     def set_coordinator(self, coordinator) -> None:
-        """Binds the telemetry coordinator and wires real-time event signals."""
+        """Binds the telemetry coordinator, wires real-time signals, and reloads persisted events."""
         self.coordinator = coordinator
         coordinator.alarm_triggered.connect(self._on_alarm_event_updated)
         coordinator.alarm_cleared.connect(self._on_alarm_event_updated)
@@ -54,20 +54,66 @@ class AlarmCentreView(QWidget):
         coordinator.alarm_reviewed.connect(self._on_alarm_event_updated)
         coordinator.alarm_summary_updated.connect(self._on_summary_updated)
         coordinator.run_state_changed.connect(self._on_run_state_changed)
+        coordinator.persistence_error_occurred.connect(self._on_persistence_error)
 
-        # Initial populate from engine
-        if hasattr(coordinator, "alarm_engine"):
-            for evt in coordinator.alarm_engine.all_events:
-                self._events_by_id[evt.event_id] = evt
+        # Reload persisted history and run list from SQLite
+        self.refresh_runs_list()
+        self.load_persisted_events()
+
+    def refresh_runs_list(self) -> None:
+        """Refreshes run selector dropdown with all test runs found in SQLite repository."""
+        current = self.cb_run.currentText()
+        self.cb_run.blockSignals(True)
+        self.cb_run.clear()
+        self.cb_run.addItem("ALL RUNS")
+
+        if self.coordinator and hasattr(self.coordinator, "repository"):
+            try:
+                runs = self.coordinator.repository.list_runs()
+                for r in runs:
+                    self.cb_run.addItem(r.run_id)
+            except Exception as exc:
+                logger.warning("Failed to query runs list from repository: %s", exc)
+
+        idx = self.cb_run.findText(current)
+        if idx >= 0:
+            self.cb_run.setCurrentIndex(idx)
+        else:
+            self.cb_run.setCurrentIndex(0)
+        self.cb_run.blockSignals(False)
+
+    def load_persisted_events(self, run_id: str | None = None) -> None:
+        """
+        Loads persisted advisory events from SQLite.
+        If run_id is provided (and != 'ALL RUNS'), filters for that run.
+        """
+        if not self.coordinator or not hasattr(self.coordinator, "repository"):
+            return
+
+        target_run = None
+        if run_id and run_id != "ALL RUNS":
+            target_run = run_id
+        elif self.cb_run.currentText() != "ALL RUNS":
+            target_run = self.cb_run.currentText()
+
+        try:
+            if target_run:
+                events = self.coordinator.repository.get_events_for_run(target_run)
+            else:
+                events = self.coordinator.repository.get_all_events()
+
+            self._events_by_id = {e.event_id: e for e in events}
+
+            # Overlay any in-memory active engine events
+            if hasattr(self.coordinator, "alarm_engine"):
+                for evt in self.coordinator.alarm_engine.all_events:
+                    if not target_run or evt.run_id == target_run:
+                        self._events_by_id[evt.event_id] = evt
+
             self._apply_filters()
-            self._on_summary_updated({
-                "active_count": len(coordinator.alarm_engine.active_events),
-                "critical_count": coordinator.alarm_engine.active_critical_count,
-                "warning_count": coordinator.alarm_engine.active_warning_count,
-                "acknowledged_count": len(coordinator.alarm_engine.acknowledged_events),
-                "cleared_count": len(coordinator.alarm_engine.cleared_events),
-                "total_events": len(coordinator.alarm_engine.all_events),
-            })
+            self._recalculate_metrics()
+        except Exception as exc:
+            logger.error("Failed to load persisted events from repository: %s", exc)
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -84,7 +130,7 @@ class AlarmCentreView(QWidget):
         title_vbox.setSpacing(2)
         lbl_title = QLabel("ADVISORY ALARM & EVENT MANAGEMENT CENTRE")
         lbl_title.setStyleSheet("color: #f8fafc; font-size: 15px; font-weight: 700; letter-spacing: 0.5px;")
-        lbl_subtitle = QLabel("Deterministic limit, rate-of-change, and signal dropout alarms • Rigorous 4-stage lifecycle")
+        lbl_subtitle = QLabel("Deterministic limit, rate-of-change, and signal dropout alarms • Auditable SQLite history")
         lbl_subtitle.setStyleSheet("color: #94a3b8; font-size: 11px;")
         title_vbox.addWidget(lbl_title)
         title_vbox.addWidget(lbl_subtitle)
@@ -118,6 +164,14 @@ class AlarmCentreView(QWidget):
         tb_layout = QHBoxLayout(toolbar_frame)
         tb_layout.setContentsMargins(0, 0, 0, 0)
         tb_layout.setSpacing(8)
+
+        # Run Selector Filter
+        tb_layout.addWidget(QLabel("Run:"))
+        self.cb_run = QComboBox()
+        self.cb_run.addItem("ALL RUNS")
+        self.cb_run.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.cb_run.currentTextChanged.connect(self._on_run_filter_changed)
+        tb_layout.addWidget(self.cb_run)
 
         # Severity Filter
         tb_layout.addWidget(QLabel("Severity:"))
@@ -171,7 +225,7 @@ class AlarmCentreView(QWidget):
 
         # 4. Interactive Events Table
         self.table = QTableWidget()
-        self.table.setColumnCount(11)
+        self.table.setColumnCount(12)
         self.table.setHorizontalHeaderLabels([
             "Event ID",
             "Severity",
@@ -183,7 +237,8 @@ class AlarmCentreView(QWidget):
             "Status",
             "Cleared (UTC)",
             "Ack Operator",
-            "Review Notes",
+            "Reviewer",
+            "Review Remarks",
         ])
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -258,6 +313,10 @@ class AlarmCentreView(QWidget):
         card.lbl_val = lbl_val  # Store reference for live updates
         return card
 
+    def _on_run_filter_changed(self, run_text: str) -> None:
+        """Invoked when user changes the Run selector dropdown."""
+        self.load_persisted_events(run_text)
+
     def _on_summary_updated(self, summary: dict) -> None:
         """Updates top metric cards with latest counts."""
         active = summary.get("active_count", 0)
@@ -272,27 +331,51 @@ class AlarmCentreView(QWidget):
         self.card_acked.lbl_val.setText(str(acked))
         self.card_cleared.lbl_val.setText(str(cleared))
 
+    def _recalculate_metrics(self) -> None:
+        """Recalculates top metric cards based on currently loaded events in view."""
+        active = sum(1 for e in self._events_by_id.values() if e.lifecycle_status in (EventLifecycleState.ACTIVE, EventLifecycleState.ACKNOWLEDGED))
+        crit = sum(1 for e in self._events_by_id.values() if e.severity == EventSeverity.CRITICAL and e.lifecycle_status in (EventLifecycleState.ACTIVE, EventLifecycleState.ACKNOWLEDGED))
+        warn = sum(1 for e in self._events_by_id.values() if e.severity == EventSeverity.WARNING and e.lifecycle_status in (EventLifecycleState.ACTIVE, EventLifecycleState.ACKNOWLEDGED))
+        acked = sum(1 for e in self._events_by_id.values() if e.lifecycle_status == EventLifecycleState.ACKNOWLEDGED)
+        cleared = sum(1 for e in self._events_by_id.values() if e.lifecycle_status in (EventLifecycleState.CLEARED, EventLifecycleState.REVIEWED))
+
+        self.card_active.lbl_val.setText(str(active))
+        self.card_crit.lbl_val.setText(str(crit))
+        self.card_warn.lbl_val.setText(str(warn))
+        self.card_acked.lbl_val.setText(str(acked))
+        self.card_cleared.lbl_val.setText(str(cleared))
+
     def _on_alarm_event_updated(self, event: EventRecord) -> None:
         """Handles incoming triggered, cleared, acknowledged, or reviewed events."""
         self._events_by_id[event.event_id] = event
         self._apply_filters()
+        self._recalculate_metrics()
+
+    def _on_persistence_error(self, err_msg: str) -> None:
+        """Displays persistence errors from background storage worker."""
+        logger.error("Alarm persistence error reported: %s", err_msg)
+        self.txt_detail.setPlainText(f"[PERSISTENCE ERROR ALERT]\n{err_msg}\nStatus not confirmed in database.")
 
     def _on_run_state_changed(self, state: str) -> None:
-        """Clears or refreshes view when run state changes."""
-        if state == "RUNNING" and self.coordinator:
-            # Refresh from coordinator engine
-            self._events_by_id = {e.event_id: e for e in self.coordinator.alarm_engine.all_events}
-            self._apply_filters()
+        """Refreshes run dropdown and event list on test run state change."""
+        self.refresh_runs_list()
+        if state == "RUNNING":
+            if self.coordinator and self.coordinator._active_run:
+                self.cb_run.setCurrentText(self.coordinator._active_run.run_id)
+            self.load_persisted_events()
 
     def _apply_filters(self) -> None:
         """Filters cached events and populates the table."""
         sev_filter = self.cb_severity.currentText()
         status_filter = self.cb_status.currentText()
         chan_filter = self.cb_channel.currentText()
+        run_filter = self.cb_run.currentText()
         search_filter = self.txt_search.text().strip().lower()
 
         filtered: list[EventRecord] = []
         for evt in self._events_by_id.values():
+            if run_filter != "ALL RUNS" and evt.run_id != run_filter:
+                continue
             if sev_filter != "ALL" and evt.severity.value != sev_filter:
                 continue
             if status_filter != "ALL" and evt.lifecycle_status.value != status_filter:
@@ -300,7 +383,7 @@ class AlarmCentreView(QWidget):
             if chan_filter != "ALL" and evt.channel_id != chan_filter:
                 continue
             if search_filter:
-                match_str = f"{evt.event_id} {evt.rule_id} {evt.channel_id or ''} {evt.acknowledgement_actor or ''} {evt.review_note or ''}".lower()
+                match_str = f"{evt.event_id} {evt.rule_id} {evt.channel_id or ''} {evt.acknowledgement_actor or ''} {evt.review_actor or ''} {evt.review_note or ''}".lower()
                 if search_filter not in match_str:
                     continue
             filtered.append(evt)
@@ -382,9 +465,15 @@ class AlarmCentreView(QWidget):
         ack_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.table.setItem(row, 9, ack_item)
 
-        # 10: Review Notes
+        # 10: Reviewer
+        rev_actor = evt.review_actor or "--"
+        rev_item = QTableWidgetItem(rev_actor)
+        rev_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.table.setItem(row, 10, rev_item)
+
+        # 11: Review Remarks
         notes_item = QTableWidgetItem(evt.review_note or "--")
-        self.table.setItem(row, 10, notes_item)
+        self.table.setItem(row, 11, notes_item)
 
     def _on_row_selected(self) -> None:
         selected_rows = self.table.selectedIndexes()
@@ -398,11 +487,12 @@ class AlarmCentreView(QWidget):
             if evt:
                 text = (
                     f"EVENT ID: {evt.event_id} | STATUS: {evt.lifecycle_status.value} | SEVERITY: {evt.severity.value}\n"
-                    f"Channel: {evt.channel_id or 'SYSTEM'} | Rule: {evt.rule_id} (v{evt.rule_version}) | Type: {evt.event_type}\n"
+                    f"Run ID: {evt.run_id} | Channel: {evt.channel_id or 'SYSTEM'} | Rule: {evt.rule_id} (v{evt.rule_version}) | Type: {evt.event_type}\n"
                     f"Triggered: {evt.detected_timestamp.isoformat()} (Observed: {evt.observed_value:.2f}, Limit: {evt.configured_limit:.2f})\n"
                     f"Cleared: {evt.cleared_timestamp.isoformat() if evt.cleared_timestamp else 'STILL ACTIVE'}\n"
                     f"Acknowledgement: {f'by {evt.acknowledgement_actor} at {evt.acknowledgement_timestamp.isoformat()}' if evt.acknowledgement_actor else 'NONE'}\n"
-                    f"Review Remarks: {evt.review_note or 'PENDING POST-TEST REVIEW'}"
+                    f"Analytical Review: {f'by {evt.review_actor} at {evt.review_timestamp.isoformat()}' if evt.review_actor else 'PENDING'}\n"
+                    f"Remarks: {evt.review_note or 'NONE'}"
                 )
                 self.txt_detail.setPlainText(text)
 
@@ -425,14 +515,14 @@ class AlarmCentreView(QWidget):
             raise RuntimeError("Coordinator not bound.")
         return self.coordinator.acknowledge_alarm(evt.event_id, actor)
 
-    def review_selected_with_note(self, note: str) -> EventRecord | None:
+    def review_selected_with_note(self, note: str, actor: str = "Lead Analyst") -> EventRecord | None:
         """Programmatic helper to review selected event (used by UI and test suite)."""
         evt = self._get_selected_event()
         if not evt:
             return None
         if not self.coordinator:
             raise RuntimeError("Coordinator not bound.")
-        return self.coordinator.review_alarm(evt.event_id, note)
+        return self.coordinator.review_alarm(evt.event_id, note, actor=actor)
 
     def _on_acknowledge_clicked(self) -> None:
         evt = self._get_selected_event()
@@ -475,15 +565,25 @@ class AlarmCentreView(QWidget):
             )
             return
 
-        note, ok = QInputDialog.getMultiLineText(
+        actor, ok1 = QInputDialog.getText(
             self,
             "Engineering Post-Test Review",
+            "Enter Reviewing Engineer ID / Name:",
+            QLineEdit.EchoMode.Normal,
+            "Lead Propulsion Engineer",
+        )
+        if not ok1 or not actor.strip():
+            return
+
+        note, ok2 = QInputDialog.getMultiLineText(
+            self,
+            "Engineering Post-Test Review Remarks",
             f"Enter analytical remarks for {evt.event_id}:",
             "Root-cause analysis verified: nominal thermal expansion spike during transient.",
         )
-        if ok and note.strip():
+        if ok2 and note.strip():
             try:
-                self.review_selected_with_note(note.strip())
+                self.review_selected_with_note(note.strip(), actor=actor.strip())
             except Exception as exc:
                 QMessageBox.critical(self, "Review Error", str(exc))
 
@@ -523,6 +623,8 @@ class AlarmCentreView(QWidget):
                 "lifecycle_status",
                 "acknowledgement_actor",
                 "acknowledgement_timestamp",
+                "review_actor",
+                "review_timestamp",
                 "review_note",
             ])
             for e in events:
@@ -541,6 +643,8 @@ class AlarmCentreView(QWidget):
                     e.lifecycle_status.value,
                     e.acknowledgement_actor or "",
                     e.acknowledgement_timestamp.isoformat() if e.acknowledgement_timestamp else "",
+                    e.review_actor or "",
+                    e.review_timestamp.isoformat() if e.review_timestamp else "",
                     e.review_note or "",
                 ])
         logger.info("Exported %d event records to %s", len(events), file_path)

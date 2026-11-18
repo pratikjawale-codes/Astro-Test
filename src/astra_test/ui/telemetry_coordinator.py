@@ -82,10 +82,12 @@ class TelemetryCoordinator(QObject):
         self,
         run_name: str = "Synthetic Test Run",
         operator: str = "Test Operator",
+        run_id: str | None = None,
     ) -> str:
         """Initializes and starts a new test run."""
-        timestamp_str = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-        run_id = f"RUN-{timestamp_str}"
+        if not run_id:
+            timestamp_str = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")[:-3]
+            run_id = f"RUN-{timestamp_str}"
 
         self._active_run = TestRunRecord(
             run_id=run_id,
@@ -101,7 +103,7 @@ class TelemetryCoordinator(QObject):
         self.repository.register_channels(run_id, list(self.channels.values()))
 
         # Reset alarm engine and persist default rules for run
-        self.alarm_engine.reset()
+        self.alarm_engine.reset(run_id=run_id)
         for rule in self.alarm_engine.rules.values():
             try:
                 self.repository.register_alarm_rule(
@@ -287,22 +289,20 @@ class TelemetryCoordinator(QObject):
             trig_events, clear_events = self.alarm_engine.evaluate_measurement(rec)
             for evt in trig_events:
                 any_alarm_change = True
-                try:
-                    self.repository.insert_event(evt)
-                except Exception as exc:
-                    logger.error("Failed to persist triggered event %s: %s", evt.event_id, exc)
+                self.storage_worker.enqueue_event_insert(
+                    evt,
+                    on_complete=self._make_event_persistence_callback(evt.event_id),
+                )
                 self.alarm_triggered.emit(evt)
 
             for evt in clear_events:
                 any_alarm_change = True
-                try:
-                    self.repository.update_event_lifecycle(
-                        event_id=evt.event_id,
-                        new_status=EventLifecycleState.CLEARED,
-                        timestamp=evt.cleared_timestamp,
-                    )
-                except Exception as exc:
-                    logger.error("Failed to persist cleared event %s: %s", evt.event_id, exc)
+                self.storage_worker.enqueue_event_update(
+                    event_id=evt.event_id,
+                    new_status=EventLifecycleState.CLEARED,
+                    timestamp=evt.cleared_timestamp,
+                    on_complete=self._make_event_persistence_callback(evt.event_id),
+                )
                 self.alarm_cleared.emit(evt)
 
         if any_alarm_change:
@@ -345,28 +345,25 @@ class TelemetryCoordinator(QObject):
             self.channels_stale.emit(stale_channels)
 
         now = datetime.now(timezone.utc)
-        drop_trig, drop_clear = self.alarm_engine.evaluate_dropout(current_time=now, timeout_seconds=1.5)
+        active_run_id = self._active_run.run_id if self._active_run else None
+        drop_trig, drop_clear = self.alarm_engine.evaluate_dropout(current_time=now, run_id=active_run_id)
         any_drop_change = False
         for evt in drop_trig:
             any_drop_change = True
-            if self._active_run:
-                evt = evt.model_copy(update={"run_id": self._active_run.run_id})
-            try:
-                self.repository.insert_event(evt)
-            except Exception as exc:
-                logger.error("Failed to persist dropout event %s: %s", evt.event_id, exc)
+            self.storage_worker.enqueue_event_insert(
+                evt,
+                on_complete=self._make_event_persistence_callback(evt.event_id),
+            )
             self.alarm_triggered.emit(evt)
 
         for evt in drop_clear:
             any_drop_change = True
-            try:
-                self.repository.update_event_lifecycle(
-                    event_id=evt.event_id,
-                    new_status=EventLifecycleState.CLEARED,
-                    timestamp=evt.cleared_timestamp,
-                )
-            except Exception as exc:
-                logger.error("Failed to persist cleared dropout event %s: %s", evt.event_id, exc)
+            self.storage_worker.enqueue_event_update(
+                event_id=evt.event_id,
+                new_status=EventLifecycleState.CLEARED,
+                timestamp=evt.cleared_timestamp,
+                on_complete=self._make_event_persistence_callback(evt.event_id),
+            )
             self.alarm_cleared.emit(evt)
 
         if any_drop_change:
@@ -375,39 +372,54 @@ class TelemetryCoordinator(QObject):
     def acknowledge_alarm(self, event_id: str, actor: str) -> EventRecord:
         """
         Acknowledges an active event.
-        Updates state in alarm engine and persists acknowledgement to SQLite.
+        Updates state in alarm engine and dispatches persistence to background StorageWorker.
         """
         updated = self.alarm_engine.acknowledge_event(event_id, actor)
-        try:
-            self.repository.update_event_lifecycle(
-                event_id=updated.event_id,
-                new_status=EventLifecycleState.ACKNOWLEDGED,
-                actor=updated.acknowledgement_actor,
-                timestamp=updated.acknowledgement_timestamp,
-            )
-        except Exception as exc:
-            logger.error("Failed to update acknowledgement in repository: %s", exc)
+        success = self.storage_worker.enqueue_event_update(
+            event_id=updated.event_id,
+            new_status=EventLifecycleState.ACKNOWLEDGED,
+            actor=updated.acknowledgement_actor,
+            timestamp=updated.acknowledgement_timestamp,
+            on_complete=self._make_event_persistence_callback(event_id),
+        )
+        if not success:
+            err = f"Storage worker failed to enqueue acknowledgement for {event_id}"
+            logger.error(err)
+            self.persistence_error_occurred.emit(err)
         self.alarm_acknowledged.emit(updated)
         self._emit_alarm_summary()
         return updated
 
-    def review_alarm(self, event_id: str, review_note: str) -> EventRecord:
+    def review_alarm(self, event_id: str, review_note: str, actor: str = "Lead Analyst") -> EventRecord:
         """
         Post-run analytical review of a normalized/cleared event.
-        Updates state in alarm engine and persists review note to SQLite.
+        Updates state in alarm engine and dispatches persistence to background StorageWorker.
         """
-        updated = self.alarm_engine.review_event(event_id, review_note)
-        try:
-            self.repository.update_event_lifecycle(
-                event_id=updated.event_id,
-                new_status=EventLifecycleState.REVIEWED,
-                review_note=updated.review_note,
-            )
-        except Exception as exc:
-            logger.error("Failed to update review note in repository: %s", exc)
+        updated = self.alarm_engine.review_event(event_id, review_note, actor=actor)
+        success = self.storage_worker.enqueue_event_update(
+            event_id=updated.event_id,
+            new_status=EventLifecycleState.REVIEWED,
+            review_actor=updated.review_actor,
+            review_timestamp=updated.review_timestamp,
+            review_note=updated.review_note,
+            on_complete=self._make_event_persistence_callback(event_id),
+        )
+        if not success:
+            err = f"Storage worker failed to enqueue review for {event_id}"
+            logger.error(err)
+            self.persistence_error_occurred.emit(err)
         self.alarm_reviewed.emit(updated)
         self._emit_alarm_summary()
         return updated
+
+    def _make_event_persistence_callback(self, event_id: str):
+        """Creates an error callback notifying the UI if background SQLite persistence fails."""
+        def _cb(success: bool, error_msg: str | None):
+            if not success:
+                err = f"Storage persistence failed for event {event_id}: {error_msg}"
+                logger.error(err)
+                self.persistence_error_occurred.emit(err)
+        return _cb
 
     def _emit_alarm_summary(self) -> None:
         """Calculates and emits real-time alarm counts."""

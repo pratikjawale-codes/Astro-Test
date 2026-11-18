@@ -48,5 +48,7 @@ class EventRecord(BaseModel):
     lifecycle_status: EventLifecycleState = Field(default=EventLifecycleState.ACTIVE)
     acknowledgement_actor: str | None = Field(default=None, description="Operator who acknowledged event")
     acknowledgement_timestamp: datetime | None = Field(default=None, description="UTC timestamp of acknowledgement")
+    review_actor: str | None = Field(default=None, description="Reviewing engineer who conducted post-test review")
+    review_timestamp: datetime | None = Field(default=None, description="UTC timestamp of analytical review")
     review_note: str | None = Field(default=None, description="Post-test engineering evaluation notes")
-    schema_version: str = Field(default="1.0.0")
+    schema_version: str = Field(default="1.2.0")

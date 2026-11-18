@@ -285,14 +285,92 @@ def test_event_lifecycle_full_workflow():
     with pytest.raises(ValueError, match="Invalid lifecycle transition"):
         engine.acknowledge_event(event_id=event_id, actor="Pratik Jawale")
 
-    # Review requires non-empty remarks
+    # Review requires non-empty remarks and non-empty reviewer
     with pytest.raises(ValueError, match="remarks are mandatory"):
-        engine.review_event(event_id, "   ")
+        engine.review_event(event_id, "   ", actor="Analyst")
+
+    with pytest.raises(ValueError, match="identification is mandatory"):
+        engine.review_event(event_id, "Valid remarks", actor="   ")
 
     # Stage 4: Reviewed by engineer
+    rev_ts = t0 + timedelta(seconds=5)
     ev_rev = engine.review_event(
         event_id=event_id,
         review_note="Verified transient pressure excursion during ignition startup; acceptable per Test Plan Sec 4.",
+        actor="Chief Propulsion Analyst",
+        timestamp=rev_ts,
     )
     assert ev_rev.lifecycle_status == EventLifecycleState.REVIEWED
+    assert ev_rev.review_actor == "Chief Propulsion Analyst"
+    assert ev_rev.review_timestamp == rev_ts
     assert "ignition startup" in ev_rev.review_note
+
+
+def test_dropout_alarm_and_immediate_recovery():
+    """Verify DROPOUT rule triggers after rule threshold timeout and recovers on next sample."""
+    rule = AlarmRule(
+        rule_id="TEST-CH001-DROPOUT",
+        channel_id="CH-001",
+        rule_type=AlarmRuleType.DROPOUT,
+        severity=EventSeverity.WARNING,
+        threshold_value=1.0,  # 1.0s timeout
+        persistence_seconds=0.0,
+    )
+    engine = AlarmEngine(rules=[rule], run_id="RUN-DROPOUT-01")
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+
+    # 1. First sample received at t0
+    engine.evaluate_measurement(make_sample("CH-001", 1, 5000.0, t0, run_id="RUN-DROPOUT-01"))
+
+    # 2. Check at t0 + 0.5s (below 1.0s timeout)
+    trig, clr = engine.evaluate_dropout(current_time=t0 + timedelta(seconds=0.5))
+    assert len(trig) == 0 and len(clr) == 0
+
+    # 3. Check at t0 + 1.2s (exceeded 1.0s timeout -> Dropout!)
+    trig, clr = engine.evaluate_dropout(current_time=t0 + timedelta(seconds=1.2))
+    assert len(trig) == 1
+    dropout_evt = trig[0]
+    assert dropout_evt.lifecycle_status == EventLifecycleState.ACTIVE
+    assert dropout_evt.channel_id == "CH-001"
+    assert dropout_evt.run_id == "RUN-DROPOUT-01"
+    assert dropout_evt.event_id.startswith("EVT-RUN-DROPOUT-01-CH-001-DROPOUT-")
+    assert dropout_evt.configured_limit == 1.0
+    assert dropout_evt.observed_value >= 1.2
+
+    # 4. Stream resumes: new measurement arrives at t0 + 1.5s -> Immediate Recovery!
+    trig2, clr2 = engine.evaluate_measurement(make_sample("CH-001", 2, 5010.0, t0 + timedelta(seconds=1.5), run_id="RUN-DROPOUT-01"))
+    assert len(clr2) == 1
+    assert clr2[0].lifecycle_status == EventLifecycleState.CLEARED
+    assert clr2[0].event_id == dropout_evt.event_id
+    assert len(engine.active_events) == 0
+
+
+def test_event_id_uniqueness_across_consecutive_runs():
+    """Verify event IDs contain run_id and do not collide across consecutive runs."""
+    rule = AlarmRule(
+        rule_id="TEST-HIGH",
+        channel_id="CH-001",
+        rule_type=AlarmRuleType.THRESHOLD_HIGH,
+        severity=EventSeverity.CRITICAL,
+        threshold_value=8000.0,
+        persistence_seconds=0.0,
+    )
+    engine = AlarmEngine(rules=[rule])
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+
+    # Run 1
+    engine.reset(run_id="RUN-SESSION-001")
+    trig1, _ = engine.evaluate_measurement(make_sample("CH-001", 1, 8500.0, t0, run_id="RUN-SESSION-001"))
+    assert len(trig1) == 1
+    id1 = trig1[0].event_id
+    assert "RUN-SESSION-001" in id1
+
+    # Run 2
+    engine.reset(run_id="RUN-SESSION-002")
+    trig2, _ = engine.evaluate_measurement(make_sample("CH-001", 1, 8500.0, t0, run_id="RUN-SESSION-002"))
+    assert len(trig2) == 1
+    id2 = trig2[0].event_id
+    assert "RUN-SESSION-002" in id2
+
+    # Event IDs must be strictly distinct
+    assert id1 != id2

@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRA-TEST."""
 
-SCHEMA_VERSION = "1.1.0"
+SCHEMA_VERSION = "1.2.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -163,8 +163,10 @@ CREATE TABLE IF NOT EXISTS events (
     lifecycle_status TEXT NOT NULL CHECK(lifecycle_status IN ('ACTIVE', 'ACKNOWLEDGED', 'CLEARED', 'REVIEWED')),
     acknowledgement_actor TEXT,
     acknowledgement_timestamp TEXT,
+    review_actor TEXT,
+    review_timestamp TEXT,
     review_note TEXT,
-    schema_version TEXT NOT NULL DEFAULT '1.1.0',
+    schema_version TEXT NOT NULL DEFAULT '1.2.0',
     FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE,
     FOREIGN KEY (rule_id) REFERENCES alarm_rules(rule_id) ON DELETE RESTRICT
 );

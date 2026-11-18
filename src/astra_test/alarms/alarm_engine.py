@@ -33,17 +33,22 @@ class AlarmEngine:
     or shutdown authority and serve solely for situational awareness and post-test analytics.
     """
 
-    def __init__(self, rules: Sequence[AlarmRule] | None = None) -> None:
+    def __init__(self, rules: Sequence[AlarmRule] | None = None, run_id: str | None = None) -> None:
         self._rules: dict[str, AlarmRule] = {}
         self._rule_states: dict[str, _RuleEvaluationState] = {}
         self._events_by_id: dict[str, EventRecord] = {}
         self._event_history: list[EventRecord] = []
         self._event_counter: int = 0
+        self._current_run_id: str | None = run_id
         self._last_channel_timestamps: dict[str, datetime] = {}
 
         if rules:
             for r in rules:
                 self.register_rule(r)
+
+    def set_active_run(self, run_id: str) -> None:
+        """Sets the active run ID for subsequent event generation."""
+        self._current_run_id = run_id
 
     @property
     def rules(self) -> dict[str, AlarmRule]:
@@ -111,7 +116,23 @@ class AlarmEngine:
         newly_triggered: list[EventRecord] = []
         newly_cleared: list[EventRecord] = []
 
+        self._current_run_id = rec.run_id
         self._last_channel_timestamps[rec.channel_id] = rec.source_timestamp
+
+        # Immediate recovery: Clear any active DROPOUT alarms on this channel upon sample arrival
+        for state in self._rule_states.values():
+            if state.rule.rule_type == AlarmRuleType.DROPOUT and state.rule.channel_id == rec.channel_id:
+                if state.active_event is not None:
+                    cleared_event = state.active_event.model_copy(
+                        update={
+                            "lifecycle_status": EventLifecycleState.CLEARED,
+                            "cleared_timestamp": rec.source_timestamp,
+                        }
+                    )
+                    self._events_by_id[cleared_event.event_id] = cleared_event
+                    newly_cleared.append(cleared_event)
+                    state.active_event = None
+                    logger.info("Advisory Dropout Alarm Cleared [%s] on %s", cleared_event.event_id, rec.channel_id)
 
         for state in self._rule_states.values():
             rule = state.rule
@@ -139,7 +160,7 @@ class AlarmEngine:
                 if duration_s >= rule.persistence_seconds and state.active_event is None:
                     # Condition sustained >= persistence time: Trigger Alarm!
                     self._event_counter += 1
-                    event_id = f"EVT-{rule.channel_id or 'SYS'}-{self._event_counter:04d}"
+                    event_id = f"EVT-{rec.run_id}-{rule.channel_id or 'SYS'}-{self._event_counter:04d}"
 
                     event = EventRecord(
                         event_id=event_id,
@@ -231,10 +252,19 @@ class AlarmEngine:
 
         return False
 
-    def evaluate_dropout(self, current_time: datetime, timeout_seconds: float = 1.0) -> tuple[list[EventRecord], list[EventRecord]]:
-        """Evaluates if any monitored channel has dropped out without receiving samples."""
+    def evaluate_dropout(
+        self,
+        current_time: datetime,
+        run_id: str | None = None,
+        default_timeout_seconds: float = 1.5,
+    ) -> tuple[list[EventRecord], list[EventRecord]]:
+        """
+        Evaluates if any monitored channel has dropped out without receiving samples.
+        Uses each rule's configured threshold_value as its timeout threshold.
+        """
         newly_triggered: list[EventRecord] = []
         newly_cleared: list[EventRecord] = []
+        active_run = run_id or self._current_run_id or "RUN-UNKNOWN"
 
         for state in self._rule_states.values():
             rule = state.rule
@@ -246,13 +276,15 @@ class AlarmEngine:
                 continue
 
             elapsed_s = (current_time - last_ts).total_seconds()
-            if elapsed_s >= timeout_seconds:
+            rule_timeout = rule.threshold_value if rule.threshold_value > 0 else default_timeout_seconds
+
+            if elapsed_s >= rule_timeout:
                 if state.active_event is None:
                     self._event_counter += 1
-                    event_id = f"EVT-{rule.channel_id}-DROPOUT-{self._event_counter:04d}"
+                    event_id = f"EVT-{active_run}-{rule.channel_id}-DROPOUT-{self._event_counter:04d}"
                     event = EventRecord(
                         event_id=event_id,
-                        run_id="ACTIVE_RUN",
+                        run_id=active_run,
                         channel_id=rule.channel_id,
                         rule_id=rule.rule_id,
                         rule_version=rule.rule_version,
@@ -260,7 +292,7 @@ class AlarmEngine:
                         severity=rule.severity,
                         detected_timestamp=current_time,
                         observed_value=elapsed_s,
-                        configured_limit=timeout_seconds,
+                        configured_limit=rule_timeout,
                         lifecycle_status=EventLifecycleState.ACTIVE,
                     )
                     state.active_event = event
@@ -326,10 +358,12 @@ class AlarmEngine:
         self,
         event_id: str,
         review_note: str,
+        actor: str = "Lead Analyst",
+        timestamp: datetime | None = None,
     ) -> EventRecord:
         """
         Post-run engineering review of a normalized/cleared event.
-        Validates transition (CLEARED -> REVIEWED) and requires non-empty analytical remarks.
+        Validates transition (CLEARED -> REVIEWED) and requires non-empty reviewer identity and analytical remarks.
         """
         event = self._events_by_id.get(event_id)
         if not event:
@@ -340,23 +374,36 @@ class AlarmEngine:
                 f"Invalid lifecycle transition: Cannot transition from {event.lifecycle_status.value} to REVIEWED (must be CLEARED)"
             )
 
+        if not actor or not actor.strip():
+            raise ValueError("Reviewing engineer identification is mandatory before marking an event REVIEWED.")
+
         if not review_note or not review_note.strip():
             raise ValueError("Analytical review remarks are mandatory before marking an event REVIEWED.")
 
+        rev_ts = timestamp or datetime.now(timezone.utc)
         updated_event = event.model_copy(
             update={
                 "lifecycle_status": EventLifecycleState.REVIEWED,
+                "review_actor": actor.strip(),
+                "review_timestamp": rev_ts,
                 "review_note": review_note.strip(),
             }
         )
         self._events_by_id[event_id] = updated_event
-        logger.info("Advisory Event Marked REVIEWED [%s]", event_id)
+        logger.info("Advisory Event Marked REVIEWED [%s] by Reviewer '%s'", event_id, actor)
         return updated_event
 
-    def reset(self) -> None:
+    def reset(self, run_id: str | None = None) -> None:
         """Resets engine state and clears active event trackers for a new test run."""
         self._events_by_id.clear()
         self._event_history.clear()
+        self._event_counter = 0
+        self._current_run_id = run_id
+        self._last_channel_timestamps.clear()
+        for state in self._rule_states.values():
+            state.condition_first_detected = None
+            state.active_event = None
+            state.sample_window.clear()
         self._event_counter = 0
         self._last_channel_timestamps.clear()
         for state in self._rule_states.values():

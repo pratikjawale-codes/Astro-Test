@@ -5,8 +5,10 @@ import logging
 import queue
 import threading
 import time
-from typing import Sequence
+from datetime import datetime
+from typing import Any, Callable, Sequence
 
+from astra_test.contracts.event import EventLifecycleState, EventRecord
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.storage.repository import TelemetryRepository
 
@@ -24,8 +26,8 @@ class StorageWorker:
     def __init__(self, repository: TelemetryRepository, max_queue_size: int = 10000) -> None:
         self.repository = repository
         self._max_queue_size = max_queue_size
-        self._queue: queue.Queue[list[MeasurementRecord] | None] = queue.Queue(maxsize=max_queue_size)
-        self._overflow_buffer: collections.deque[list[MeasurementRecord]] = collections.deque()
+        self._queue: queue.Queue[Any] = queue.Queue(maxsize=max_queue_size)
+        self._overflow_buffer: collections.deque[Any] = collections.deque()
         self._overflow_lock = threading.Lock()
 
         self._flush_condition = threading.Condition(threading.Lock())
@@ -125,6 +127,72 @@ class StorageWorker:
                 self._queue.qsize(),
                 len(records_to_write),
             )
+            return True
+
+    def enqueue_event_insert(
+        self,
+        event: EventRecord,
+        on_complete: Callable[[bool, str | None], None] | None = None,
+    ) -> bool:
+        """
+        Enqueues an advisory event insert for background persistence off the GUI thread.
+        Preserves ordering relative to measurement batches and event lifecycle updates.
+        """
+        if not self.is_alive():
+            self.start()
+
+        item = ("EVENT_INSERT", event, on_complete)
+        with self._flush_condition:
+            self._pending_batches += 1
+
+        try:
+            self._queue.put(item, block=False)
+            return True
+        except queue.Full:
+            with self._overflow_lock:
+                self._overflow_buffer.append(item)
+                self._overflow_count += 1
+            logger.warning("StorageWorker queue saturated. Absorbed event insert %s into overflow buffer.", event.event_id)
+            return True
+
+    def enqueue_event_update(
+        self,
+        event_id: str,
+        new_status: EventLifecycleState,
+        actor: str | None = None,
+        timestamp: datetime | None = None,
+        review_actor: str | None = None,
+        review_timestamp: datetime | None = None,
+        review_note: str | None = None,
+        on_complete: Callable[[bool, str | None], None] | None = None,
+    ) -> bool:
+        """
+        Enqueues an advisory event lifecycle status update for background persistence off the GUI thread.
+        """
+        if not self.is_alive():
+            self.start()
+
+        kwargs = {
+            "event_id": event_id,
+            "new_status": new_status,
+            "actor": actor,
+            "timestamp": timestamp,
+            "review_actor": review_actor,
+            "review_timestamp": review_timestamp,
+            "review_note": review_note,
+        }
+        item = ("EVENT_UPDATE", kwargs, on_complete)
+        with self._flush_condition:
+            self._pending_batches += 1
+
+        try:
+            self._queue.put(item, block=False)
+            return True
+        except queue.Full:
+            with self._overflow_lock:
+                self._overflow_buffer.append(item)
+                self._overflow_count += 1
+            logger.warning("StorageWorker queue saturated. Absorbed event update %s into overflow buffer.", event_id)
             return True
 
     def flush(self, timeout: float | None = 5.0) -> bool:
@@ -232,14 +300,37 @@ class StorageWorker:
                     self._queue.task_done()
                 break
 
-            # 3. Write batch to SQLite
+            # 3. Write item to SQLite off GUI thread
             try:
                 self._last_write_thread_id = threading.get_ident()
-                count = self.repository.insert_raw_measurements_batch(batch)
-                self._total_persisted += count
+                if isinstance(batch, list):
+                    count = self.repository.insert_raw_measurements_batch(batch)
+                    self._total_persisted += count
+                elif isinstance(batch, tuple) and batch[0] == "EVENT_INSERT":
+                    _, event_rec, cb = batch
+                    try:
+                        self.repository.insert_event(event_rec)
+                        if cb:
+                            cb(True, None)
+                    except Exception as exc:
+                        self._write_errors += 1
+                        logger.error("Error inserting event %s in StorageWorker: %s", event_rec.event_id, exc)
+                        if cb:
+                            cb(False, str(exc))
+                elif isinstance(batch, tuple) and batch[0] == "EVENT_UPDATE":
+                    _, update_kwargs, cb = batch
+                    try:
+                        self.repository.update_event_lifecycle(**update_kwargs)
+                        if cb:
+                            cb(True, None)
+                    except Exception as exc:
+                        self._write_errors += 1
+                        logger.error("Error updating event %s in StorageWorker: %s", update_kwargs.get("event_id"), exc)
+                        if cb:
+                            cb(False, str(exc))
             except Exception as exc:
                 self._write_errors += 1
-                logger.error("Error inserting measurement batch in StorageWorker: %s", exc)
+                logger.error("StorageWorker unhandled execution error: %s", exc)
             finally:
                 if is_from_queue:
                     self._queue.task_done()

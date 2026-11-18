@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("astra_test.storage.migrations")
 
-SCHEMA_VERSION = "1.1.0"
+SCHEMA_VERSION = "1.2.0"
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
@@ -55,7 +55,47 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.1.0")
         logger.info("Applied migration v1.1.0 (table_migrated=%s)", migrated)
 
+    # 3. Migration v1.2.0: Add review_actor and review_timestamp to events table
+    if "1.2.0" not in applied_versions:
+        migrated = _migrate_v1_1_0_to_v1_2_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.2.0", now_utc, "Add review_actor and review_timestamp columns to events table"),
+        )
+        conn.commit()
+        applied.append("1.2.0")
+        logger.info("Applied migration v1.2.0 (table_migrated=%s)", migrated)
+
     return applied
+
+
+def _migrate_v1_1_0_to_v1_2_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates events table from v1.1.0 to v1.2.0:
+    Adds review_actor and review_timestamp columns to preserve complete lifecycle metadata.
+    """
+    cur = conn.cursor()
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='events'")
+    if not cur.fetchone():
+        cur.close()
+        return False
+
+    cur.execute("PRAGMA table_info(events)")
+    existing_cols = {row[1] for row in cur.fetchall()}
+    cur.close()
+
+    migrated = False
+    if "review_actor" not in existing_cols:
+        conn.execute("ALTER TABLE events ADD COLUMN review_actor TEXT;")
+        migrated = True
+    if "review_timestamp" not in existing_cols:
+        conn.execute("ALTER TABLE events ADD COLUMN review_timestamp TEXT;")
+        migrated = True
+
+    if migrated:
+        conn.commit()
+    return migrated
 
 
 def _migrate_v1_0_0_to_v1_1_0(conn: sqlite3.Connection) -> bool:

@@ -44,6 +44,7 @@ def test_database_initialization_and_wal(tmp_path: Path):
     versions = [r[0] for r in cur.fetchall()]
     assert "1.0.0" in versions
     assert "1.1.0" in versions
+    assert "1.2.0" in versions
 
     mgr.close()
 
@@ -642,5 +643,150 @@ def test_database_migration_v1_0_0_to_v1_1_0_backfill_and_fidelity(tmp_path: Pat
     with pytest.raises(sqlite3.IntegrityError, match="IMMUTABILITY ERROR: Deletion"):
         with mgr.transaction() as cur:
             cur.execute("DELETE FROM measurements_raw WHERE run_id = ?", (run_id,))
+
+    mgr.close()
+
+
+def test_schema_migration_v1_1_0_to_v1_2_0_events(tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verify that an existing v1.1.0 database safely migrates to v1.2.0:
+    1. Preserves existing event records.
+    2. Adds review_actor and review_timestamp columns without data loss.
+    3. Successfully updates and retrieves full review lifecycle metadata.
+    """
+    db_file = tmp_path / "legacy_v110_events.db"
+    conn = sqlite3.connect(db_file)
+
+    # 1. Create baseline migrations and v1.1.0 events table (lacking review_actor and review_timestamp)
+    conn.executescript(
+        """
+        CREATE TABLE schema_migrations (
+            version_id TEXT PRIMARY KEY,
+            applied_at TEXT NOT NULL,
+            description TEXT NOT NULL
+        );
+        INSERT INTO schema_migrations VALUES ('1.0.0', '2026-11-18T10:00:00Z', 'Baseline 1.0.0');
+        INSERT INTO schema_migrations VALUES ('1.1.0', '2026-11-18T10:05:00Z', 'Migration 1.1.0');
+
+        CREATE TABLE runs (
+            run_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            operator TEXT NOT NULL,
+            test_plan_version TEXT DEFAULT '1.0.0',
+            software_version TEXT DEFAULT '0.1.0',
+            status TEXT DEFAULT 'CONFIGURED',
+            start_time TEXT,
+            end_time TEXT,
+            config_snapshot_json TEXT,
+            total_samples INTEGER DEFAULT 0,
+            total_missing INTEGER DEFAULT 0,
+            total_duplicates INTEGER DEFAULT 0,
+            total_events INTEGER DEFAULT 0,
+            notes TEXT,
+            is_synthetic INTEGER DEFAULT 1
+        );
+
+        CREATE TABLE alarm_rules (
+            rule_id TEXT PRIMARY KEY,
+            rule_version TEXT NOT NULL,
+            channel_id TEXT,
+            rule_type TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            threshold_value REAL NOT NULL,
+            persistence_seconds REAL DEFAULT 0.0,
+            hysteresis_value REAL DEFAULT 0.0,
+            description TEXT,
+            is_active INTEGER DEFAULT 1,
+            is_synthetic INTEGER DEFAULT 1
+        );
+
+        -- Legacy v1.1.0 events table WITHOUT review_actor or review_timestamp
+        CREATE TABLE events (
+            event_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            channel_id TEXT,
+            rule_id TEXT NOT NULL,
+            rule_version TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            detected_timestamp TEXT NOT NULL,
+            cleared_timestamp TEXT,
+            observed_value REAL NOT NULL,
+            configured_limit REAL NOT NULL,
+            lifecycle_status TEXT NOT NULL,
+            acknowledgement_actor TEXT,
+            acknowledgement_timestamp TEXT,
+            review_note TEXT,
+            schema_version TEXT DEFAULT '1.1.0'
+        );
+        """
+    )
+
+    # Insert legacy run, rule, and event
+    conn.execute("INSERT INTO runs (run_id, name, operator) VALUES ('RUN-MIG-01', 'Mig Run', 'Op');")
+    conn.execute(
+        "INSERT INTO alarm_rules (rule_id, rule_version, channel_id, rule_type, severity, threshold_value) "
+        "VALUES ('RULE-01', '1.0.0', 'CH-001', 'THRESHOLD_HIGH', 'WARNING', 5000.0);"
+    )
+    conn.execute(
+        """
+        INSERT INTO events (
+            event_id, run_id, channel_id, rule_id, rule_version, event_type,
+            severity, detected_timestamp, cleared_timestamp, observed_value,
+            configured_limit, lifecycle_status, acknowledgement_actor,
+            acknowledgement_timestamp, review_note, schema_version
+        ) VALUES (
+            'EVT-LEGACY-001', 'RUN-MIG-01', 'CH-001', 'RULE-01', '1.0.0', 'THRESHOLD_HIGH',
+            'WARNING', '2026-11-18T10:10:00Z', '2026-11-18T10:11:00Z', 5200.0,
+            5000.0, 'CLEARED', 'Op-Legacy', '2026-11-18T10:10:30Z', NULL, '1.1.0'
+        );
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    # 2. Open legacy database with DatabaseManager (triggers auto-migration to v1.2.0)
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+
+    # 3. Verify migration v1.2.0 applied
+    with mgr.cursor() as cur:
+        cur.execute("SELECT version_id FROM schema_migrations ORDER BY version_id ASC")
+        applied = [r[0] for r in cur.fetchall()]
+        assert "1.0.0" in applied
+        assert "1.1.0" in applied
+        assert "1.2.0" in applied
+
+        cur.execute("PRAGMA table_info(events)")
+        cols = {r[1]: r[2] for r in cur.fetchall()}
+        assert "review_actor" in cols
+        assert "review_timestamp" in cols
+
+    # 4. Verify existing record preserved and can be updated to REVIEWED
+    existing = repo.get_events_for_run("RUN-MIG-01")
+    assert len(existing) == 1
+    assert existing[0].event_id == "EVT-LEGACY-001"
+    assert existing[0].lifecycle_status == EventLifecycleState.CLEARED
+    assert existing[0].acknowledgement_actor == "Op-Legacy"
+    assert existing[0].review_actor is None
+
+    # Perform post-test review on migrated event
+    t_rev = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    repo.update_event_lifecycle(
+        event_id="EVT-LEGACY-001",
+        new_status=EventLifecycleState.REVIEWED,
+        review_actor="Lead Propulsion Reviewer",
+        review_timestamp=t_rev,
+        review_note="Verified post-migration analytical evaluation.",
+    )
+
+    # Verify reload has full metadata intact
+    updated = repo.get_events_for_run("RUN-MIG-01")
+    assert len(updated) == 1
+    assert updated[0].lifecycle_status == EventLifecycleState.REVIEWED
+    assert updated[0].review_actor == "Lead Propulsion Reviewer"
+    assert updated[0].review_timestamp == t_rev
+    assert "analytical evaluation" in updated[0].review_note
 
     mgr.close()
