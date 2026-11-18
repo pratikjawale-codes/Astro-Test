@@ -50,6 +50,22 @@ class AlarmEngine:
         """Sets the active run ID for subsequent event generation."""
         self._current_run_id = run_id
 
+    def hydrate_event(self, event: EventRecord) -> None:
+        """
+        Hydrates or updates an event in memory from persisted storage.
+        Preserves active tracking if the hydrated event is in an ACTIVE state.
+        """
+        self._events_by_id[event.event_id] = event
+        if event.lifecycle_status == EventLifecycleState.ACTIVE:
+            state = self._rule_states.get(event.rule_id)
+            if state and state.active_event is None:
+                state.active_event = event
+
+    def hydrate_events(self, events: Sequence[EventRecord]) -> None:
+        """Hydrates multiple persisted events into memory."""
+        for evt in events:
+            self.hydrate_event(evt)
+
     @property
     def rules(self) -> dict[str, AlarmRule]:
         """All registered alarm rules."""
@@ -358,7 +374,7 @@ class AlarmEngine:
         self,
         event_id: str,
         review_note: str,
-        actor: str = "Lead Analyst",
+        actor: str,
         timestamp: datetime | None = None,
     ) -> EventRecord:
         """

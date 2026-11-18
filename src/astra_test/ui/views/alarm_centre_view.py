@@ -104,6 +104,10 @@ class AlarmCentreView(QWidget):
 
             self._events_by_id = {e.event_id: e for e in events}
 
+            # Hydrate into coordinator's alarm engine so events can be acknowledged/reviewed after restart
+            if hasattr(self.coordinator, "alarm_engine"):
+                self.coordinator.alarm_engine.hydrate_events(events)
+
             # Overlay any in-memory active engine events
             if hasattr(self.coordinator, "alarm_engine"):
                 for evt in self.coordinator.alarm_engine.all_events:
@@ -515,14 +519,16 @@ class AlarmCentreView(QWidget):
             raise RuntimeError("Coordinator not bound.")
         return self.coordinator.acknowledge_alarm(evt.event_id, actor)
 
-    def review_selected_with_note(self, note: str, actor: str = "Lead Analyst") -> EventRecord | None:
+    def review_selected_with_note(self, note: str, actor: str) -> EventRecord | None:
         """Programmatic helper to review selected event (used by UI and test suite)."""
         evt = self._get_selected_event()
         if not evt:
             return None
         if not self.coordinator:
             raise RuntimeError("Coordinator not bound.")
-        return self.coordinator.review_alarm(evt.event_id, note, actor=actor)
+        if not actor or not actor.strip():
+            raise ValueError("Reviewing engineer identification is mandatory.")
+        return self.coordinator.review_alarm(evt.event_id, note, actor=actor.strip())
 
     def _on_acknowledge_clicked(self) -> None:
         evt = self._get_selected_event()
@@ -568,24 +574,28 @@ class AlarmCentreView(QWidget):
         actor, ok1 = QInputDialog.getText(
             self,
             "Engineering Post-Test Review",
-            "Enter Reviewing Engineer ID / Name:",
+            "Enter Reviewing Engineer ID / Name (Mandatory):",
             QLineEdit.EchoMode.Normal,
-            "Lead Propulsion Engineer",
+            "",
         )
         if not ok1 or not actor.strip():
+            QMessageBox.warning(self, "Invalid Reviewer", "Reviewing engineer identification is mandatory.")
             return
 
         note, ok2 = QInputDialog.getMultiLineText(
             self,
             "Engineering Post-Test Review Remarks",
-            f"Enter analytical remarks for {evt.event_id}:",
-            "Root-cause analysis verified: nominal thermal expansion spike during transient.",
+            f"Enter analytical remarks for {evt.event_id} (Mandatory):",
+            "",
         )
-        if ok2 and note.strip():
-            try:
-                self.review_selected_with_note(note.strip(), actor=actor.strip())
-            except Exception as exc:
-                QMessageBox.critical(self, "Review Error", str(exc))
+        if not ok2 or not note.strip():
+            QMessageBox.warning(self, "Invalid Review Remarks", "Analytical review remarks are mandatory.")
+            return
+
+        try:
+            self.review_selected_with_note(note.strip(), actor=actor.strip())
+        except Exception as exc:
+            QMessageBox.critical(self, "Review Error", str(exc))
 
     def _on_export_clicked(self) -> None:
         if not self._events_by_id:

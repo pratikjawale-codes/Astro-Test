@@ -56,6 +56,7 @@ class TelemetryCoordinator(QObject):
         self.storage_worker.start()
 
         self.alarm_engine = AlarmEngine(rules=get_default_alarm_rules())
+        self.hydrate_events_from_repository()
 
         self._active_run: TestRunRecord | None = None
         self.last_shutdown_error: str | None = None
@@ -369,11 +370,32 @@ class TelemetryCoordinator(QObject):
         if any_drop_change:
             self._emit_alarm_summary()
 
+    def hydrate_events_from_repository(self) -> None:
+        """
+        Hydrates in-memory AlarmEngine with events persisted in SQLite.
+        Ensures historical events can be acknowledged and reviewed across application restarts.
+        """
+        try:
+            persisted = self.repository.get_all_events(limit=5000)
+            # Hydrate in chronological order
+            for evt in reversed(persisted):
+                self.alarm_engine.hydrate_event(evt)
+            self._emit_alarm_summary()
+            logger.info("Hydrated %d historical events from SQLite into AlarmEngine.", len(persisted))
+        except Exception as exc:
+            logger.warning("Failed to hydrate events from repository: %s", exc)
+
     def acknowledge_alarm(self, event_id: str, actor: str) -> EventRecord:
         """
         Acknowledges an active event.
         Updates state in alarm engine and dispatches persistence to background StorageWorker.
+        Lazily hydrates from repository if event was loaded prior to application restart.
         """
+        if event_id not in self.alarm_engine._events_by_id:
+            persisted = self.repository.get_event(event_id)
+            if persisted:
+                self.alarm_engine.hydrate_event(persisted)
+
         updated = self.alarm_engine.acknowledge_event(event_id, actor)
         success = self.storage_worker.enqueue_event_update(
             event_id=updated.event_id,
@@ -390,12 +412,22 @@ class TelemetryCoordinator(QObject):
         self._emit_alarm_summary()
         return updated
 
-    def review_alarm(self, event_id: str, review_note: str, actor: str = "Lead Analyst") -> EventRecord:
+    def review_alarm(self, event_id: str, review_note: str, actor: str) -> EventRecord:
         """
         Post-run analytical review of a normalized/cleared event.
+        Requires mandatory non-empty reviewer identity.
         Updates state in alarm engine and dispatches persistence to background StorageWorker.
+        Lazily hydrates from repository if event was loaded prior to application restart.
         """
-        updated = self.alarm_engine.review_event(event_id, review_note, actor=actor)
+        if not actor or not actor.strip():
+            raise ValueError("Reviewing engineer identification is mandatory before marking an event REVIEWED.")
+
+        if event_id not in self.alarm_engine._events_by_id:
+            persisted = self.repository.get_event(event_id)
+            if persisted:
+                self.alarm_engine.hydrate_event(persisted)
+
+        updated = self.alarm_engine.review_event(event_id, review_note, actor=actor.strip())
         success = self.storage_worker.enqueue_event_update(
             event_id=updated.event_id,
             new_status=EventLifecycleState.REVIEWED,

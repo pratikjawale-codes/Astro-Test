@@ -96,6 +96,41 @@ class StorageWorker:
         self._thread.start()
         logger.info("StorageWorker thread started.")
 
+    def _enqueue_item(self, item: Any, item_desc: str = "item") -> bool:
+        """
+        Enqueues an item (measurement batch, event insert, or event update).
+        Guarantees strict FIFO ordering across primary and overflow queues:
+        if items are already waiting in the overflow buffer, subsequent items
+        are appended to the overflow buffer rather than jumping ahead into the primary queue.
+        """
+        with self._flush_condition:
+            self._pending_batches += 1
+
+        with self._overflow_lock:
+            if self._overflow_buffer:
+                self._overflow_buffer.append(item)
+                self._overflow_count += 1
+                logger.debug(
+                    "StorageWorker overflow active (%d queued, %d in overflow). Appending %s to overflow buffer.",
+                    self._queue.qsize(),
+                    len(self._overflow_buffer),
+                    item_desc,
+                )
+                return True
+
+            try:
+                self._queue.put(item, block=False)
+                return True
+            except queue.Full:
+                self._overflow_buffer.append(item)
+                self._overflow_count += 1
+                logger.warning(
+                    "StorageWorker queue saturated (%d in queue). Absorbed %s into overflow buffer.",
+                    self._queue.qsize(),
+                    item_desc,
+                )
+                return True
+
     def enqueue_batch(self, batch: Sequence[MeasurementRecord]) -> bool:
         """
         Enqueues a batch of measurement records for asynchronous persistence.
@@ -110,24 +145,7 @@ class StorageWorker:
 
         # Decouple caller's list buffer
         records_to_write = list(batch)
-
-        with self._flush_condition:
-            self._pending_batches += 1
-
-        try:
-            self._queue.put(records_to_write, block=False)
-            return True
-        except queue.Full:
-            # Saturated: store into overflow buffer so telemetry is NEVER discarded
-            with self._overflow_lock:
-                self._overflow_buffer.append(records_to_write)
-                self._overflow_count += 1
-            logger.warning(
-                "StorageWorker queue saturated (%d in queue). Absorbed batch of %d records into overflow buffer.",
-                self._queue.qsize(),
-                len(records_to_write),
-            )
-            return True
+        return self._enqueue_item(records_to_write, f"batch of {len(records_to_write)} records")
 
     def enqueue_event_insert(
         self,
@@ -136,24 +154,13 @@ class StorageWorker:
     ) -> bool:
         """
         Enqueues an advisory event insert for background persistence off the GUI thread.
-        Preserves ordering relative to measurement batches and event lifecycle updates.
+        Preserves strict FIFO ordering relative to measurement batches and event lifecycle updates.
         """
         if not self.is_alive():
             self.start()
 
         item = ("EVENT_INSERT", event, on_complete)
-        with self._flush_condition:
-            self._pending_batches += 1
-
-        try:
-            self._queue.put(item, block=False)
-            return True
-        except queue.Full:
-            with self._overflow_lock:
-                self._overflow_buffer.append(item)
-                self._overflow_count += 1
-            logger.warning("StorageWorker queue saturated. Absorbed event insert %s into overflow buffer.", event.event_id)
-            return True
+        return self._enqueue_item(item, f"event insert {event.event_id}")
 
     def enqueue_event_update(
         self,
@@ -168,6 +175,7 @@ class StorageWorker:
     ) -> bool:
         """
         Enqueues an advisory event lifecycle status update for background persistence off the GUI thread.
+        Preserves strict FIFO ordering relative to event inserts and earlier updates.
         """
         if not self.is_alive():
             self.start()
@@ -182,18 +190,7 @@ class StorageWorker:
             "review_note": review_note,
         }
         item = ("EVENT_UPDATE", kwargs, on_complete)
-        with self._flush_condition:
-            self._pending_batches += 1
-
-        try:
-            self._queue.put(item, block=False)
-            return True
-        except queue.Full:
-            with self._overflow_lock:
-                self._overflow_buffer.append(item)
-                self._overflow_count += 1
-            logger.warning("StorageWorker queue saturated. Absorbed event update %s into overflow buffer.", event_id)
-            return True
+        return self._enqueue_item(item, f"event update {event_id} -> {new_status.value}")
 
     def flush(self, timeout: float | None = 5.0) -> bool:
         """
@@ -278,9 +275,9 @@ class StorageWorker:
             batch = None
             is_from_queue = False
 
-            # 1. Try pulling from primary queue
+            # 1. Drain from primary queue first (non-blocking)
             try:
-                batch = self._queue.get(timeout=0.05)
+                batch = self._queue.get_nowait()
                 is_from_queue = True
             except queue.Empty:
                 pass
@@ -292,10 +289,15 @@ class StorageWorker:
                         batch = self._overflow_buffer.popleft()
                         is_from_queue = False
 
+            # 3. If both primary queue and overflow were empty, wait on primary queue with timeout
             if batch is None:
-                continue
+                try:
+                    batch = self._queue.get(timeout=0.05)
+                    is_from_queue = True
+                except queue.Empty:
+                    continue
 
-            if batch is None or (is_from_queue and batch is None):
+            if batch is None:
                 if is_from_queue:
                     self._queue.task_done()
                 break

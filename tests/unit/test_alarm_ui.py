@@ -566,3 +566,202 @@ def test_real_coordinator_dropout_and_recovery(qapp: QApplication, tmp_path: Pat
 
     coordinator.stop_run()
     coordinator.close()
+
+
+def test_post_restart_acknowledgement_and_review(qapp: QApplication, tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verify that persisted events reloaded after an application restart can be:
+    1. Acknowledged by an operator if ACTIVE, without KeyError.
+    2. Reviewed by an engineer if CLEARED, without KeyError.
+    Verify all updated lifecycle states, actors, and timestamps persist into SQLite.
+    """
+    db_file = tmp_path / "post_restart_lifecycle.db"
+
+    # --- SESSION 1: Initial Run generates 1 ACTIVE and 1 CLEARED event ---
+    coordinator1 = TelemetryCoordinator(db_path=db_file)
+    run_id1 = coordinator1.start_new_run("Session 1 Run", "Session 1 Operator")
+
+    t0 = datetime(2026, 11, 18, 16, 0, 0, tzinfo=timezone.utc)
+
+    # Event 1: Unacknowledged ACTIVE event
+    evt_active = EventRecord(
+        event_id=f"EVT-{run_id1}-CH-001-ACTIVE",
+        run_id=run_id1,
+        channel_id="CH-001",
+        rule_id="RULE-CH001-HIGH-CRIT",
+        rule_version="1.0.0",
+        event_type="THRESHOLD_HIGH",
+        severity=EventSeverity.CRITICAL,
+        detected_timestamp=t0,
+        observed_value=8650.0,
+        configured_limit=8500.0,
+        lifecycle_status=EventLifecycleState.ACTIVE,
+    )
+    coordinator1.alarm_engine.hydrate_event(evt_active)
+    coordinator1.storage_worker.enqueue_event_insert(evt_active)
+
+    # Event 2: Normalized CLEARED event ready for engineering review
+    t_clear = t0 + timedelta(seconds=10)
+    evt_cleared = EventRecord(
+        event_id=f"EVT-{run_id1}-CH-002-CLEARED",
+        run_id=run_id1,
+        channel_id="CH-002",
+        rule_id="RULE-CH002-HIGH-WARN",
+        rule_version="1.0.0",
+        event_type="THRESHOLD_HIGH",
+        severity=EventSeverity.WARNING,
+        detected_timestamp=t0,
+        cleared_timestamp=t_clear,
+        observed_value=610.0,
+        configured_limit=600.0,
+        lifecycle_status=EventLifecycleState.CLEARED,
+        acknowledgement_actor="OP-EARLY",
+        acknowledgement_timestamp=t0 + timedelta(seconds=2),
+    )
+    coordinator1.alarm_engine.hydrate_event(evt_cleared)
+    coordinator1.storage_worker.enqueue_event_insert(evt_cleared)
+
+    coordinator1.storage_worker.flush(timeout=5.0)
+    coordinator1.stop_run()
+    coordinator1.close()
+
+    # --- SESSION 2: App Restart (Fresh Coordinator and Fresh View) ---
+    coordinator2 = TelemetryCoordinator(db_path=db_file)
+    view2 = AlarmCentreView()
+    view2.set_coordinator(coordinator2)
+
+    # Both events must be visible in the reloaded view
+    assert view2.table.rowCount() == 2
+    row_active = 0 if view2.table.item(0, 0).text() == evt_active.event_id else 1
+    row_cleared = 1 - row_active
+
+    # 1. Acknowledge the historical ACTIVE event after restart
+    view2.table.selectRow(row_active)
+    ack_result = view2.acknowledge_selected_with_actor("Operator Restart OP")
+    assert ack_result is not None
+    assert ack_result.event_id == evt_active.event_id
+    assert ack_result.lifecycle_status == EventLifecycleState.ACKNOWLEDGED
+    assert ack_result.acknowledgement_actor == "Operator Restart OP"
+
+    # 2. Review the historical CLEARED event after restart
+    view2.table.selectRow(row_cleared)
+    rev_result = view2.review_selected_with_note(
+        "Post-restart analytical verification: transient spike within margin.",
+        actor="Chief Propulsion Reviewer",
+    )
+    assert rev_result is not None
+    assert rev_result.event_id == evt_cleared.event_id
+    assert rev_result.lifecycle_status == EventLifecycleState.REVIEWED
+    assert rev_result.review_actor == "Chief Propulsion Reviewer"
+    assert "transient spike" in rev_result.review_note
+
+    coordinator2.storage_worker.flush(timeout=5.0)
+    coordinator2.close()
+    view2.close()
+
+    # --- SESSION 3: Verify Persistence in SQLite after Second Restart ---
+    coordinator3 = TelemetryCoordinator(db_path=db_file)
+    p_active = coordinator3.repository.get_event(evt_active.event_id)
+    assert p_active is not None
+    assert p_active.lifecycle_status == EventLifecycleState.ACKNOWLEDGED
+    assert p_active.acknowledgement_actor == "Operator Restart OP"
+    assert p_active.acknowledgement_timestamp is not None
+
+    p_cleared = coordinator3.repository.get_event(evt_cleared.event_id)
+    assert p_cleared is not None
+    assert p_cleared.lifecycle_status == EventLifecycleState.REVIEWED
+    assert p_cleared.review_actor == "Chief Propulsion Reviewer"
+    assert p_cleared.review_timestamp is not None
+    assert "transient spike" in p_cleared.review_note
+
+    coordinator3.close()
+
+
+def test_reviewer_identity_mandatory_and_no_defaults(qapp: QApplication, tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verify that authentic reviewer identity is strictly required:
+    1. Blank/whitespace reviewer identity is rejected by engine, coordinator, and view.
+    2. Blank/whitespace review note is rejected.
+    3. No made-up defaults ("Lead Analyst") are used.
+    4. Legitimate entered reviewer identity and timestamp are saved and persist into SQLite.
+    """
+    db_file = tmp_path / "mandatory_reviewer.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+    view = AlarmCentreView()
+    view.set_coordinator(coordinator)
+
+    run_id = coordinator.start_new_run("Reviewer Identity Test", "Tester")
+    t0 = datetime(2026, 11, 18, 17, 0, 0, tzinfo=timezone.utc)
+    evt_id = f"EVT-{run_id}-CH-001-REV-TEST"
+
+    evt = EventRecord(
+        event_id=evt_id,
+        run_id=run_id,
+        channel_id="CH-001",
+        rule_id="RULE-CH001-HIGH-CRIT",
+        rule_version="1.0.0",
+        event_type="THRESHOLD_HIGH",
+        severity=EventSeverity.CRITICAL,
+        detected_timestamp=t0,
+        cleared_timestamp=t0 + timedelta(seconds=5),
+        observed_value=8700.0,
+        configured_limit=8500.0,
+        lifecycle_status=EventLifecycleState.CLEARED,
+    )
+    coordinator.alarm_engine.hydrate_event(evt)
+    coordinator.storage_worker.enqueue_event_insert(evt)
+    coordinator.storage_worker.flush(timeout=5.0)
+
+    view.load_persisted_events()
+    assert view.table.rowCount() == 1
+    view.table.selectRow(0)
+
+    # 1. Blank actor rejected by view
+    with pytest.raises(ValueError, match="Reviewing engineer identification is mandatory"):
+        view.review_selected_with_note("Valid remarks", actor="")
+
+    with pytest.raises(ValueError, match="Reviewing engineer identification is mandatory"):
+        view.review_selected_with_note("Valid remarks", actor="   ")
+
+    # 2. Blank actor rejected by coordinator
+    with pytest.raises(ValueError, match="Reviewing engineer identification is mandatory"):
+        coordinator.review_alarm(evt_id, "Valid remarks", actor="")
+
+    with pytest.raises(ValueError, match="Reviewing engineer identification is mandatory"):
+        coordinator.review_alarm(evt_id, "Valid remarks", actor="   ")
+
+    # 3. Blank remarks rejected by engine
+    with pytest.raises(ValueError, match="remarks are mandatory"):
+        coordinator.review_alarm(evt_id, "", actor="Dr. Pratik")
+
+    with pytest.raises(ValueError, match="remarks are mandatory"):
+        coordinator.review_alarm(evt_id, "   ", actor="Dr. Pratik")
+
+    # 4. Legitimate entered identity succeeds
+    actual_engineer = "Pratik Jawale (Lead Avionics)"
+    t_before = datetime.now(timezone.utc)
+    updated = view.review_selected_with_note(
+        "Sensor recalibration verified: thermal transient within design limits.",
+        actor=actual_engineer,
+    )
+    assert updated is not None
+    assert updated.lifecycle_status == EventLifecycleState.REVIEWED
+    assert updated.review_actor == actual_engineer
+    assert updated.review_timestamp is not None
+    assert updated.review_timestamp >= t_before
+
+    coordinator.storage_worker.flush(timeout=5.0)
+
+    # 5. Verify persisted row in SQLite has the authentic reviewer identity
+    persisted = coordinator.repository.get_event(evt_id)
+    assert persisted is not None
+    assert persisted.lifecycle_status == EventLifecycleState.REVIEWED
+    assert persisted.review_actor == actual_engineer
+    assert persisted.review_timestamp == updated.review_timestamp
+    assert "Sensor recalibration" in persisted.review_note
+
+    coordinator.stop_run()
+    coordinator.close()
+    view.close()

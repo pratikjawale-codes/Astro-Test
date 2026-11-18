@@ -254,7 +254,7 @@ def test_event_lifecycle_full_workflow():
 
     # Cannot transition ACTIVE directly to REVIEWED
     with pytest.raises(ValueError, match="Invalid lifecycle transition"):
-        engine.review_event(event_id, "Attempt early review")
+        engine.review_event(event_id, "Attempt early review", actor="Lead Analyst")
 
     # Cannot acknowledge with empty operator name
     with pytest.raises(ValueError, match="Operator identification is mandatory"):

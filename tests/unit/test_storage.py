@@ -12,6 +12,7 @@ from astra_test.contracts.audit import AuditEvent
 from astra_test.contracts.channel import get_default_synthetic_channels
 from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
 from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
+from astra_test.contracts.quality_status import QualityStatus
 from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.storage.connection import DatabaseManager
 from astra_test.storage.repository import TelemetryRepository
@@ -788,5 +789,271 @@ def test_schema_migration_v1_1_0_to_v1_2_0_events(tmp_path: Path):
     assert updated[0].review_actor == "Lead Propulsion Reviewer"
     assert updated[0].review_timestamp == t_rev
     assert "analytical evaluation" in updated[0].review_note
+
+    mgr.close()
+
+
+def test_update_event_lifecycle_raises_key_error_on_missing_row(repo: TelemetryRepository):
+    """
+    Verify TelemetryRepository.update_event_lifecycle checks cur.rowcount > 0
+    and raises KeyError if the target event does not exist in SQLite.
+    """
+    with pytest.raises(KeyError, match="Event not found in database for lifecycle update: EVT-NONEXISTENT"):
+        repo.update_event_lifecycle(
+            event_id="EVT-NONEXISTENT",
+            new_status=EventLifecycleState.ACKNOWLEDGED,
+            actor="OP-TEST",
+        )
+
+    with pytest.raises(KeyError, match="Event not found in database for lifecycle update: EVT-NONEXISTENT"):
+        repo.update_event_lifecycle(
+            event_id="EVT-NONEXISTENT",
+            new_status=EventLifecycleState.CLEARED,
+        )
+
+    with pytest.raises(KeyError, match="Event not found in database for lifecycle update: EVT-NONEXISTENT"):
+        repo.update_event_lifecycle(
+            event_id="EVT-NONEXISTENT",
+            new_status=EventLifecycleState.REVIEWED,
+            review_actor="Analyst",
+            review_note="Remarks",
+        )
+
+
+def test_repository_get_event(repo: TelemetryRepository):
+    """Verify TelemetryRepository.get_event retrieves a single event record or None."""
+    run_id = "RUN-GET-EVT-01"
+    repo.create_run(TestRunRecord(run_id=run_id, name="Get Evt Run", operator="Op"))
+    channels = list(get_default_synthetic_channels().values())
+    repo.register_channels(run_id, channels)
+    repo.register_alarm_rule(
+        rule_id="RULE-HIGH",
+        rule_version="1.0.0",
+        rule_type="THRESHOLD_HIGH",
+        severity="CRITICAL",
+        threshold_value=8500.0,
+        channel_id="CH-001",
+    )
+
+    # Non-existent returns None
+    assert repo.get_event("EVT-NOT-THERE") is None
+
+    # Insert event
+    t0 = datetime(2026, 11, 18, 14, 0, 0, tzinfo=timezone.utc)
+    evt = EventRecord(
+        event_id="EVT-GET-001",
+        run_id=run_id,
+        channel_id="CH-001",
+        rule_id="RULE-HIGH",
+        rule_version="1.0.0",
+        event_type="THRESHOLD_HIGH",
+        severity=EventSeverity.CRITICAL,
+        detected_timestamp=t0,
+        observed_value=8550.0,
+        configured_limit=8500.0,
+        lifecycle_status=EventLifecycleState.ACTIVE,
+    )
+    repo.insert_event(evt)
+
+    # Existing returns full EventRecord
+    loaded = repo.get_event("EVT-GET-001")
+    assert loaded is not None
+    assert loaded.event_id == "EVT-GET-001"
+    assert loaded.run_id == run_id
+    assert loaded.severity == EventSeverity.CRITICAL
+    assert loaded.observed_value == 8550.0
+
+
+def test_storage_worker_strict_fifo_under_queue_saturation(tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verify that under queue saturation, event inserts and updates preserve strict FIFO
+    ordering across primary and overflow queues. An update must NEVER overtake an insert,
+    and rowcount validation in the repository ensures that if ordering were inverted,
+    a KeyError would be detected.
+    """
+    db_file = tmp_path / "fifo_saturation.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+    run_id = "RUN-FIFO-SAT-01"
+    repo.create_run(TestRunRecord(run_id=run_id, name="FIFO Saturation Run", operator="Op"))
+    channels = list(get_default_synthetic_channels().values())
+    repo.register_channels(run_id, channels)
+    repo.register_alarm_rule(
+        rule_id="RULE-FIFO",
+        rule_version="1.0.0",
+        rule_type="THRESHOLD_HIGH",
+        severity="CRITICAL",
+        threshold_value=8500.0,
+        channel_id="CH-001",
+    )
+
+    from astra_test.storage.storage_worker import StorageWorker
+
+    # Small queue capacity = 2
+    worker = StorageWorker(repository=repo, max_queue_size=2)
+
+    # Use a barrier to simulate SQLite I/O latency on the first batch, ensuring queue saturation
+    barrier = threading.Event()
+    real_insert_batch = repo.insert_raw_measurements_batch
+    first_call_done = threading.Event()
+
+    def delayed_insert(records):
+        first_call_done.set()
+        barrier.wait(timeout=5.0)
+        return real_insert_batch(records)
+
+    repo.insert_raw_measurements_batch = delayed_insert
+
+    worker.start()
+
+    # 1. Enqueue Batch 1 (picked up by worker, which waits on barrier)
+    batch1 = [
+        MeasurementRecord(
+            run_id=run_id,
+            channel_id="CH-001",
+            sensor_id="PT-101",
+            sequence_number=1,
+            source_timestamp=datetime.now(timezone.utc),
+            receive_timestamp=datetime.now(timezone.utc),
+            raw_value=5.0,
+            raw_unit="V",
+            engineering_value=5000.0,
+            engineering_unit="kPa",
+            quality_status=QualityStatus.GOOD,
+            calibration_version="1.0.0",
+            acquisition_source="SYNTHETIC",
+            schema_version="1.0.0",
+        )
+    ]
+    worker.enqueue_batch(batch1)
+    # Wait until worker begins executing delayed_insert
+    assert first_call_done.wait(timeout=2.0) is True
+
+    # 2. Fill the remaining 2 slots of the primary queue while worker is blocked on batch 1
+    batch2 = [
+        MeasurementRecord(
+            run_id=run_id,
+            channel_id="CH-001",
+            sensor_id="PT-101",
+            sequence_number=2,
+            source_timestamp=datetime.now(timezone.utc),
+            receive_timestamp=datetime.now(timezone.utc),
+            raw_value=5.1,
+            raw_unit="V",
+            engineering_value=5100.0,
+            engineering_unit="kPa",
+            quality_status=QualityStatus.GOOD,
+            calibration_version="1.0.0",
+            acquisition_source="SYNTHETIC",
+            schema_version="1.0.0",
+        )
+    ]
+    batch3 = [
+        MeasurementRecord(
+            run_id=run_id,
+            channel_id="CH-001",
+            sensor_id="PT-101",
+            sequence_number=3,
+            source_timestamp=datetime.now(timezone.utc),
+            receive_timestamp=datetime.now(timezone.utc),
+            raw_value=5.2,
+            raw_unit="V",
+            engineering_value=5200.0,
+            engineering_unit="kPa",
+            quality_status=QualityStatus.GOOD,
+            calibration_version="1.0.0",
+            acquisition_source="SYNTHETIC",
+            schema_version="1.0.0",
+        )
+    ]
+    worker.enqueue_batch(batch2)
+    worker.enqueue_batch(batch3)
+    assert worker.queue_size == 2
+
+    # 3. Enqueue an EVENT_INSERT for an event -> Queue is completely full (size=2), so it goes to overflow buffer!
+    t0 = datetime(2026, 11, 18, 14, 30, 0, tzinfo=timezone.utc)
+    event_id = "EVT-FIFO-001"
+    evt = EventRecord(
+        event_id=event_id,
+        run_id=run_id,
+        channel_id="CH-001",
+        rule_id="RULE-FIFO",
+        rule_version="1.0.0",
+        event_type="THRESHOLD_HIGH",
+        severity=EventSeverity.CRITICAL,
+        detected_timestamp=t0,
+        observed_value=8600.0,
+        configured_limit=8500.0,
+        lifecycle_status=EventLifecycleState.ACTIVE,
+    )
+
+    insert_results: list[tuple[bool, str | None]] = []
+    worker.enqueue_event_insert(evt, on_complete=lambda ok, err: insert_results.append((ok, err)))
+    assert worker.overflow_count == 1
+    assert len(worker._overflow_buffer) == 1
+
+    # 4. Enqueue EVENT_UPDATE (ACKNOWLEDGE) -> Must go to overflow buffer to preserve FIFO behind the insert!
+    ack_results: list[tuple[bool, str | None]] = []
+    t_ack = t0 + timedelta(seconds=1)
+    worker.enqueue_event_update(
+        event_id=event_id,
+        new_status=EventLifecycleState.ACKNOWLEDGED,
+        actor="Operator Pratik",
+        timestamp=t_ack,
+        on_complete=lambda ok, err: ack_results.append((ok, err)),
+    )
+    assert len(worker._overflow_buffer) == 2
+
+    # 5. Enqueue EVENT_UPDATE (CLEAR) -> Must go to overflow buffer behind ACKNOWLEDGE!
+    clear_results: list[tuple[bool, str | None]] = []
+    t_clr = t0 + timedelta(seconds=2)
+    worker.enqueue_event_update(
+        event_id=event_id,
+        new_status=EventLifecycleState.CLEARED,
+        timestamp=t_clr,
+        on_complete=lambda ok, err: clear_results.append((ok, err)),
+    )
+    assert len(worker._overflow_buffer) == 3
+
+    # 6. Enqueue EVENT_UPDATE (REVIEW) -> Must go to overflow buffer behind CLEAR!
+    review_results: list[tuple[bool, str | None]] = []
+    t_rev = t0 + timedelta(seconds=3)
+    worker.enqueue_event_update(
+        event_id=event_id,
+        new_status=EventLifecycleState.REVIEWED,
+        review_actor="Lead Reviewer OP",
+        review_timestamp=t_rev,
+        review_note="Verified zero inversion under queue saturation.",
+        on_complete=lambda ok, err: review_results.append((ok, err)),
+    )
+    assert len(worker._overflow_buffer) == 4
+
+    # 7. Release barrier to let worker drain everything
+    barrier.set()
+
+    # 6. Start the worker now to drain everything
+    worker.start()
+    flushed = worker.flush(timeout=5.0)
+    assert flushed is True
+    assert worker.stop(timeout=2.0) is True
+
+    # 7. Verify all callbacks reported success without errors
+    assert worker.write_errors == 0
+    assert len(insert_results) == 1 and insert_results[0][0] is True
+    assert len(ack_results) == 1 and ack_results[0][0] is True
+    assert len(clear_results) == 1 and clear_results[0][0] is True
+    assert len(review_results) == 1 and review_results[0][0] is True
+
+    # 8. Verify the final database state reflects all lifecycle updates in order
+    persisted_event = repo.get_event(event_id)
+    assert persisted_event is not None
+    assert persisted_event.lifecycle_status == EventLifecycleState.REVIEWED
+    assert persisted_event.acknowledgement_actor == "Operator Pratik"
+    assert persisted_event.acknowledgement_timestamp == t_ack
+    assert persisted_event.cleared_timestamp == t_clr
+    assert persisted_event.review_actor == "Lead Reviewer OP"
+    assert persisted_event.review_timestamp == t_rev
+    assert "zero inversion" in persisted_event.review_note
 
     mgr.close()

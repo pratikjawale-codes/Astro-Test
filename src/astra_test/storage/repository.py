@@ -482,6 +482,19 @@ class TelemetryRepository:
                     """,
                     (new_status.value, rev_actor, rev_ts, review_note, event_id),
                 )
+            if cur.rowcount == 0:
+                raise KeyError(f"Event not found in database for lifecycle update: {event_id}")
+
+    def get_event(self, event_id: str) -> EventRecord | None:
+        """Retrieves a single advisory event by event_id."""
+        with self.db.cursor() as cursor:
+            cursor.execute("SELECT * FROM events WHERE event_id = ?", (event_id,))
+            row = cursor.fetchone()
+
+        if not row:
+            return None
+
+        return self._row_to_event(row)
 
     def _row_to_event(self, row) -> EventRecord:
         """Helper deserializing a database row to an EventRecord."""
