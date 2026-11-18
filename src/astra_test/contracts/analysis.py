@@ -32,6 +32,29 @@ class SignalStatisticsResult(BaseModel):
     end_timestamp: datetime = Field(..., description="Timestamp of last sample in window")
     duration_seconds: float = Field(..., ge=0.0, description="Total window duration in seconds")
 
+    total_records: int = Field(default=0, ge=0, description="Total raw records evaluated before quality filtering")
+    invalid_sample_count: int = Field(default=0, ge=0, description="Defective/invalid records excluded from statistics")
+    is_truncated: bool = Field(default=False, description="Whether dataset was truncated due to a query fetch limit")
+
+
+class FFTAnalysisResult(BaseModel):
+    """
+    Single-sided Discrete Fourier Transform (FFT) amplitude spectrum for a single channel.
+    X[k] = sum(x[n] * exp(-j * 2*pi*k*n / N)).
+    Conforms to Section 09 of the ASTRA-TEST Blueprint.
+    """
+    model_config = ConfigDict(frozen=True)
+
+    channel_id: str = Field(..., description="Channel identifier")
+    frequencies: list[float] = Field(..., description="Discrete positive frequency bins in Hz (0 to fs/2)")
+    amplitudes: list[float] = Field(..., description="Single-sided amplitude spectrum |X[k]| in physical units")
+    peak_frequency_hz: float = Field(..., ge=0.0, description="Dominant non-DC frequency component in Hz")
+    peak_amplitude: float = Field(..., ge=0.0, description="Peak spectral amplitude in physical units")
+    sampling_rate_hz: float = Field(..., ge=0.0, description="Effective sample rate used for FFT")
+    window: str = Field(default="boxcar", description="Window function applied before FFT (e.g. 'boxcar', 'hann')")
+    frequency_resolution_hz: float = Field(..., ge=0.0, description="Frequency bin spacing Delta f = fs / N")
+    engineering_unit: str = Field(..., description="Physical engineering unit")
+
 
 class SpectralAnalysisResult(BaseModel):
     """
@@ -49,6 +72,7 @@ class SpectralAnalysisResult(BaseModel):
     window: str = Field(default="hann", description="Window function (e.g. 'hann', 'hamming')")
     nperseg: int = Field(default=256, description="Segment length for Welch periodograms")
     noverlap: int = Field(default=128, description="Overlap length between segments")
+    overlap_ratio: float = Field(default=0.5, description="Overlap ratio between consecutive segments")
     frequency_resolution_hz: float = Field(..., ge=0.0, description="Delta f = fs / nperseg")
     engineering_unit: str = Field(..., description="Physical engineering unit")
 
@@ -79,6 +103,10 @@ class RunAnalysisSummary(BaseModel):
     spectral_results: dict[str, SpectralAnalysisResult] = Field(
         default_factory=dict,
         description="Per-channel Welch PSD results",
+    )
+    fft_results: dict[str, FFTAnalysisResult] = Field(
+        default_factory=dict,
+        description="Per-channel FFT single-sided amplitude spectrum results",
     )
     correlations: list[CrossChannelCorrelationResult] = Field(
         default_factory=list,

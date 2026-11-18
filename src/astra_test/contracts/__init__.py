@@ -12,6 +12,7 @@ from .audit import AuditEvent
 from .analysis import (
     SignalStatisticsResult,
     SpectralAnalysisResult,
+    FFTAnalysisResult,
     CrossChannelCorrelationResult,
     RunAnalysisSummary,
 )
@@ -36,6 +37,7 @@ __all__ = [
     "AuditEvent",
     "SignalStatisticsResult",
     "SpectralAnalysisResult",
+    "FFTAnalysisResult",
     "CrossChannelCorrelationResult",
     "RunAnalysisSummary",
 ]

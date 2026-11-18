@@ -297,8 +297,8 @@ def test_run_analysis_view_end_to_end_computation_and_plots(qapp: QApplication, 
     assert view.cb_run.count() >= 1
     view.select_run(run_id)
 
-    # 2. Execute analysis
-    summary = view.run_analysis()
+    # 2. Execute analysis (sync mode for deterministic test)
+    summary = view.run_analysis(sync=True)
     assert summary is not None
     assert summary.run_id == run_id
     assert "CH-001" in summary.channel_stats
@@ -311,7 +311,7 @@ def test_run_analysis_view_end_to_end_computation_and_plots(qapp: QApplication, 
 
     # 4. Verify detailed stats table populated
     assert view.table_stats.rowCount() >= 13
-    assert view.table_stats.item(0, 0).text() == "Sample Count (N)"
+    assert "Valid Sample Count" in view.table_stats.item(0, 0).text()
     assert view.table_stats.item(0, 1).text() == "200"
 
     # 5. Verify plots have rendered curves
@@ -354,4 +354,197 @@ def test_run_analysis_view_end_to_end_computation_and_plots(qapp: QApplication, 
     coordinator.stop_run()
     coordinator.close()
     view.close()
+
+
+def test_fft_amplitude_spectrum_on_known_sine():
+    """
+    CRITICAL ACCEPTANCE TEST (Gap 1):
+    Verify FFT Amplitude Spectrum detects known sinusoidal frequency and amplitude:
+    y(t) = A * sin(2*pi*f0*t) + DC
+    A = 120.0, f0 = 15.0 Hz, fs = 100.0 Hz, N = 500 samples.
+    """
+    fs = 100.0
+    f0 = 15.0
+    a_amp = 120.0
+    dc = 400.0
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    records = []
+    for i in range(500):
+        t_sec = i / fs
+        val = dc + a_amp * math.sin(2.0 * math.pi * f0 * t_sec)
+        records.append(_create_synthetic_record(val, i + 1, t0 + timedelta(seconds=t_sec)))
+
+    fft_res = SignalAnalyzer.compute_fft_amplitude_spectrum(records, window="boxcar")
+
+    assert fft_res.channel_id == "CH-001"
+    assert pytest.approx(fft_res.sampling_rate_hz, rel=1e-2) == 100.0
+    # Frequency resolution Delta f = fs / N = 100 / 500 = 0.2 Hz
+    assert pytest.approx(fft_res.frequency_resolution_hz, rel=1e-4) == 0.2
+    # Dominant peak frequency must match 15.0 Hz within Delta f
+    assert abs(fft_res.peak_frequency_hz - f0) <= fft_res.frequency_resolution_hz
+    # Peak amplitude must match 120.0 within 2.0%
+    assert pytest.approx(fft_res.peak_amplitude, rel=0.02) == a_amp
+
+
+def test_welch_psd_configurable_parameters():
+    """
+    CRITICAL ACCEPTANCE TEST (Gap 1):
+    Verify Welch PSD accepts configurable window, segment length (nperseg),
+    and overlap ratio, correctly updating result metadata.
+    """
+    fs = 100.0
+    f0 = 12.0
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    records = [
+        _create_synthetic_record(500.0 + 50.0 * math.sin(2.0 * math.pi * f0 * (i / fs)), i + 1, t0 + timedelta(seconds=i / fs))
+        for i in range(400)
+    ]
+
+    # 1. Hamming window, nperseg=128, overlap=75%
+    psd_1 = SignalAnalyzer.compute_welch_psd(records, nperseg=128, window="hamming", overlap_ratio=0.75)
+    assert psd_1.window == "hamming"
+    assert psd_1.nperseg == 128
+    assert psd_1.noverlap == int(128 * 0.75)
+    assert pytest.approx(psd_1.overlap_ratio, rel=1e-4) == 0.75
+    assert abs(psd_1.peak_frequency_hz - f0) <= psd_1.frequency_resolution_hz
+
+    # 2. Blackman window, nperseg=64, overlap=25%
+    psd_2 = SignalAnalyzer.compute_welch_psd(records, nperseg=64, window="blackman", overlap_ratio=0.25)
+    assert psd_2.window == "blackman"
+    assert psd_2.nperseg == 64
+    assert psd_2.noverlap == int(64 * 0.25)
+    assert pytest.approx(psd_2.overlap_ratio, rel=1e-4) == 0.25
+    assert abs(psd_2.peak_frequency_hz - f0) <= psd_2.frequency_resolution_hz
+
+
+def test_timestamp_aligned_cross_correlation_different_sample_rates():
+    """
+    CRITICAL ACCEPTANCE TEST (Gap 2):
+    Verify cross-channel correlation aligns by timestamp using a common regular grid
+    when channels have different sampling rates (e.g. 100 Hz vs 50 Hz).
+    """
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    duration = 4.0
+
+    # Channel A: 100 Hz (400 samples)
+    fs_a = 100.0
+    n_a = int(duration * fs_a)
+    recs_a = []
+    for i in range(n_a):
+        t_sec = i / fs_a
+        val = math.sin(2.0 * math.pi * 2.0 * t_sec)
+        recs_a.append(_create_synthetic_record(val, i + 1, t0 + timedelta(seconds=t_sec), channel_id="CH-001"))
+
+    # Channel B: 50 Hz (200 samples) - synchronized signal with positive linear scaling
+    fs_b = 50.0
+    n_b = int(duration * fs_b)
+    recs_b = []
+    for i in range(n_b):
+        t_sec = i / fs_b
+        val = 2.5 * math.sin(2.0 * math.pi * 2.0 * t_sec) + 15.0
+        recs_b.append(_create_synthetic_record(val, i + 1, t0 + timedelta(seconds=t_sec), channel_id="CH-002"))
+
+    # Channel C: 40 Hz (160 samples) - inverted signal
+    fs_c = 40.0
+    n_c = int(duration * fs_c)
+    recs_c = []
+    for i in range(n_c):
+        t_sec = i / fs_c
+        val = -4.0 * math.sin(2.0 * math.pi * 2.0 * t_sec)
+        recs_c.append(_create_synthetic_record(val, i + 1, t0 + timedelta(seconds=t_sec), channel_id="CH-003"))
+
+    # Cross-correlation between 100 Hz and 50 Hz channels
+    corr_ab = SignalAnalyzer.compute_cross_correlation(recs_a, recs_b)
+    assert corr_ab.channel_a == "CH-001"
+    assert corr_ab.channel_b == "CH-002"
+    assert pytest.approx(corr_ab.correlation_coefficient, abs=0.01) == 1.0
+
+    # Cross-correlation between 100 Hz and 40 Hz inverted channels
+    corr_ac = SignalAnalyzer.compute_cross_correlation(recs_a, recs_c)
+    assert pytest.approx(corr_ac.correlation_coefficient, abs=0.01) == -1.0
+
+
+def test_timestamp_cross_correlation_no_overlap_raises():
+    """Verify compute_cross_correlation raises ValueError when channels do not overlap in time."""
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    # Channel A: [0.0, 0.9]s
+    recs_a = [_create_synthetic_record(10.0, i + 1, t0 + timedelta(seconds=i * 0.1), channel_id="CH-001") for i in range(10)]
+    # Channel B: [10.0, 10.9]s (completely disjoint)
+    recs_b = [_create_synthetic_record(10.0, i + 1, t0 + timedelta(seconds=10.0 + i * 0.1), channel_id="CH-002") for i in range(10)]
+
+    with pytest.raises(ValueError, match="No temporal overlap"):
+        SignalAnalyzer.compute_cross_correlation(recs_a, recs_b)
+
+
+def test_quality_filtering_excludes_defective_samples():
+    """
+    CRITICAL ACCEPTANCE TEST (Gap 3):
+    Verify that quality-flagged samples (spikes, out-of-range) are excluded from statistics,
+    and accounting of total vs valid vs invalid samples is recorded.
+    """
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    records = []
+    # 80 nominal samples around 100.0
+    for i in range(80):
+        ts = t0 + timedelta(seconds=i * 0.1)
+        records.append(_create_synthetic_record(100.0, i + 1, ts))
+
+    # 10 spike defective samples with value 99999.0
+    for i in range(10):
+        ts = t0 + timedelta(seconds=(80 + i) * 0.1)
+        rec = MeasurementRecord(
+            run_id="RUN-QUAL-01",
+            channel_id="CH-001",
+            sensor_id="PT-101",
+            sequence_number=81 + i,
+            source_timestamp=ts,
+            receive_timestamp=ts,
+            raw_value=99.9,
+            raw_unit="V",
+            engineering_value=99999.0,
+            engineering_unit="kPa",
+            quality_status=QualityStatus.SPIKE_DETECTED,
+            calibration_version="1.0.0",
+            acquisition_source="SYNTHETIC",
+            schema_version="1.0.0",
+        )
+        records.append(rec)
+
+    # 10 out-of-range defective samples with value -50000.0
+    for i in range(10):
+        ts = t0 + timedelta(seconds=(90 + i) * 0.1)
+        rec = MeasurementRecord(
+            run_id="RUN-QUAL-01",
+            channel_id="CH-001",
+            sensor_id="PT-101",
+            sequence_number=91 + i,
+            source_timestamp=ts,
+            receive_timestamp=ts,
+            raw_value=-50.0,
+            raw_unit="V",
+            engineering_value=-50000.0,
+            engineering_unit="kPa",
+            quality_status=QualityStatus.OUT_OF_RANGE,
+            calibration_version="1.0.0",
+            acquisition_source="SYNTHETIC",
+            schema_version="1.0.0",
+        )
+        records.append(rec)
+
+    # With filter_invalid=True (default)
+    stats_filtered = SignalAnalyzer.compute_channel_statistics(records, filter_invalid=True)
+    assert stats_filtered.total_records == 100
+    assert stats_filtered.sample_count == 80
+    assert stats_filtered.invalid_sample_count == 20
+    assert stats_filtered.is_truncated is False
+    assert pytest.approx(stats_filtered.mean, rel=1e-5) == 100.0
+    assert stats_filtered.max_value == 100.0
+    assert stats_filtered.min_value == 100.0
+
+    # With filter_invalid=False
+    stats_unfiltered = SignalAnalyzer.compute_channel_statistics(records, filter_invalid=False)
+    assert stats_unfiltered.total_records == 100
+    assert stats_unfiltered.sample_count == 100
+    assert stats_unfiltered.invalid_sample_count == 0
+    assert stats_unfiltered.mean > 1000.0
 

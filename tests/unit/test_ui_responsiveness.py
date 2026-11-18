@@ -568,3 +568,132 @@ def test_shutdown_timeout_with_overflow_drains_and_retains_db(qapp: QApplication
     seq_nums = [r.sequence_number for r in records]
     assert seq_nums == [1, 2, 3, 4, 5], f"Expected all 5 batches in order, got: {seq_nums}"
     verify_mgr.close()
+
+
+def test_analysis_worker_thread_isolation_and_ui_responsiveness(qtbot, tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST (Gap 4):
+    Verify that AnalysisWorker:
+    1. Executes SQLite queries and mathematical analysis strictly on a background thread.
+    2. Emits progress and finished_analysis signals across thread boundary to GUI.
+    3. Keeps the Qt main thread responsive during analysis.
+    """
+    import math
+    from astra_test.ui.views.analysis_worker import AnalysisWorker
+    from astra_test.ui.views.run_analysis_view import RunAnalysisView
+
+    db_file = tmp_path / "analysis_worker_thread.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+    run_id = "RUN-WORKER-TEST-01"
+    coordinator.start_new_run(run_name="Worker Responsiveness Test", operator="Analyst", run_id=run_id)
+
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    ch1_recs = [
+        MeasurementRecord(
+            run_id=run_id,
+            channel_id="CH-001",
+            sensor_id="PT-SYNTH-01",
+            sequence_number=i + 1,
+            source_timestamp=t0 + timedelta(milliseconds=i * 20),
+            receive_timestamp=t0 + timedelta(milliseconds=i * 20),
+            raw_value=5.0,
+            raw_unit="V",
+            engineering_value=5000.0 + 10.0 * math.sin(i * 0.1),
+            engineering_unit="kPa",
+            quality_status=0,
+            calibration_version="CAL-V1",
+            acquisition_source="TEST",
+        )
+        for i in range(300)
+    ]
+    coordinator.repository.insert_raw_measurements_batch(ch1_recs)
+
+    worker = AnalysisWorker(
+        repository=coordinator.repository,
+        run_id=run_id,
+        channel_ids=["CH-001"],
+        parent=None,
+    )
+
+    with qtbot.waitSignal(worker.finished_analysis, timeout=5000) as blocker:
+        worker.start()
+
+    summary, records_by_channel, is_truncated = blocker.args
+    assert summary is not None
+    assert summary.run_id == run_id
+    assert "CH-001" in summary.channel_stats
+    assert is_truncated is False
+    assert not worker.isRunning()
+
+    # Now verify RunAnalysisView dispatches via worker and handles asynchronous completion
+    view = RunAnalysisView()
+    view.set_coordinator(coordinator)
+    view.select_run(run_id)
+
+    assert view.btn_analyze.isEnabled() is True
+    view.run_analysis(sync=False)
+
+    # Verify button is disabled during background run
+    assert view.btn_analyze.isEnabled() is False
+
+    with qtbot.waitSignal(view._worker.finished_analysis, timeout=5000):
+        pass
+
+    # Verify UI updated on Qt thread and button re-enabled
+    assert view.btn_analyze.isEnabled() is True
+    assert "Analysis completed successfully" in view.lbl_status.text()
+    assert view._current_summary is not None
+    assert "5000" in view.card_mean.lbl_val.text()
+
+    coordinator.stop_run()
+    coordinator.close()
+    view.close()
+
+
+def test_repository_full_run_fetch_and_truncation(tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST (Gap 3):
+    Verify that TelemetryRepository.get_raw_measurements:
+    1. Returns ALL records without truncation when limit=None.
+    2. Correctly truncates when an explicit limit is provided.
+    """
+    db_file = tmp_path / "repo_full_run.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+    run_id = "RUN-TRUNC-01"
+    repo.create_run(TestRunRecord(run_id=run_id, name="Truncation Test", operator="Engineer"))
+    channels = list(get_default_synthetic_channels().values())
+    repo.register_channels(run_id, channels)
+
+    now = datetime.now(timezone.utc)
+    # Insert 12,000 records (exceeding old 10,000 default)
+    recs = [
+        MeasurementRecord(
+            run_id=run_id,
+            channel_id="CH-001",
+            sensor_id="PT-SYNTH-01",
+            sequence_number=i + 1,
+            source_timestamp=now + timedelta(milliseconds=i * 10),
+            receive_timestamp=now + timedelta(milliseconds=i * 10),
+            raw_value=5.0,
+            raw_unit="V",
+            engineering_value=100.0 + (i % 10),
+            engineering_unit="kPa",
+            quality_status=0,
+            calibration_version="CAL-V1",
+            acquisition_source="TEST",
+        )
+        for i in range(12000)
+    ]
+    for chunk_idx in range(0, 12000, 2000):
+        repo.insert_raw_measurements_batch(recs[chunk_idx : chunk_idx + 2000])
+
+    # 1. Fetch with limit=None -> returns all 12,000 records
+    all_recs = repo.get_raw_measurements(run_id=run_id, channel_id="CH-001", limit=None)
+    assert len(all_recs) == 12000
+
+    # 2. Fetch with limit=5000 -> returns exactly 5,000 records
+    trunc_recs = repo.get_raw_measurements(run_id=run_id, channel_id="CH-001", limit=5000)
+    assert len(trunc_recs) == 5000
+
+    mgr.close()

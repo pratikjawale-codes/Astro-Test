@@ -8,6 +8,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -24,7 +25,13 @@ from PySide6.QtWidgets import (
 )
 
 from astra_test.analytics.signal_analyzer import SignalAnalyzer
-from astra_test.contracts.analysis import RunAnalysisSummary, SignalStatisticsResult, SpectralAnalysisResult
+from astra_test.contracts.analysis import (
+    FFTAnalysisResult,
+    RunAnalysisSummary,
+    SignalStatisticsResult,
+    SpectralAnalysisResult,
+)
+from astra_test.ui.views.analysis_worker import AnalysisWorker
 
 logger = logging.getLogger("astra_test.ui.run_analysis")
 
@@ -43,6 +50,8 @@ class RunAnalysisView(QWidget):
         self._current_summary: RunAnalysisSummary | None = None
         self._current_records: dict[str, list] = {}
         self._selected_channel = "CH-001"
+        self._worker: AnalysisWorker | None = None
+        self._is_truncated = False
 
         self._build_ui()
 
@@ -104,7 +113,7 @@ class RunAnalysisView(QWidget):
 
         controls_layout.addWidget(QLabel("Test Run:"))
         self.cb_run = QComboBox()
-        self.cb_run.setMinimumWidth(260)
+        self.cb_run.setMinimumWidth(240)
         self.cb_run.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; font-weight: 600;")
         controls_layout.addWidget(self.cb_run)
 
@@ -114,15 +123,20 @@ class RunAnalysisView(QWidget):
                 background-color: #0284c7; color: white; border: none; border-radius: 4px; padding: 6px 14px; font-weight: 700; font-size: 11px;
             }
             QPushButton:hover { background-color: #0369a1; }
+            QPushButton:disabled { background-color: #334155; color: #64748b; }
         """)
         self.btn_analyze.clicked.connect(self.run_analysis)
         controls_layout.addWidget(self.btn_analyze)
 
-        controls_layout.addSpacing(20)
+        self.lbl_status = QLabel("Ready")
+        self.lbl_status.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 600;")
+        controls_layout.addWidget(self.lbl_status)
+
+        controls_layout.addSpacing(15)
 
         controls_layout.addWidget(QLabel("Channel:"))
         self.cb_channel = QComboBox()
-        self.cb_channel.setMinimumWidth(160)
+        self.cb_channel.setMinimumWidth(120)
         self.cb_channel.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; font-weight: 600;")
         self.cb_channel.addItems(["CH-001", "CH-002", "CH-003", "CH-004"])
         self.cb_channel.currentIndexChanged.connect(self._on_channel_changed)
@@ -141,6 +155,54 @@ class RunAnalysisView(QWidget):
         controls_layout.addWidget(self.btn_export_json)
 
         layout.addLayout(controls_layout)
+
+        # 2B. Spectral & Quality Configuration Controls
+        config_frame = QFrame()
+        config_frame.setStyleSheet("background-color: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 4px 8px;")
+        config_layout = QHBoxLayout(config_frame)
+        config_layout.setContentsMargins(6, 4, 6, 4)
+        config_layout.setSpacing(12)
+
+        config_layout.addWidget(QLabel("Spectrum:"))
+        self.cb_spectrum_type = QComboBox()
+        self.cb_spectrum_type.addItems(["Welch PSD (Power Spectral Density)", "FFT Amplitude Spectrum"])
+        self.cb_spectrum_type.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.cb_spectrum_type.currentIndexChanged.connect(self._on_spectrum_type_changed)
+        config_layout.addWidget(self.cb_spectrum_type)
+
+        config_layout.addWidget(QLabel("Window:"))
+        self.cb_window = QComboBox()
+        self.cb_window.addItems(["hann", "hamming", "boxcar", "blackman", "flattop"])
+        self.cb_window.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        config_layout.addWidget(self.cb_window)
+
+        config_layout.addWidget(QLabel("Segment (nperseg):"))
+        self.cb_nperseg = QComboBox()
+        self.cb_nperseg.addItems(["64", "128", "256", "512", "1024"])
+        self.cb_nperseg.setCurrentText("256")
+        self.cb_nperseg.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        config_layout.addWidget(self.cb_nperseg)
+
+        config_layout.addWidget(QLabel("Overlap:"))
+        self.cb_overlap = QComboBox()
+        self.cb_overlap.addItems(["0%", "25%", "50%", "75%"])
+        self.cb_overlap.setCurrentText("50%")
+        self.cb_overlap.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        config_layout.addWidget(self.cb_overlap)
+
+        self.chk_filter_invalid = QCheckBox("Filter Defective Samples")
+        self.chk_filter_invalid.setChecked(True)
+        self.chk_filter_invalid.setStyleSheet("color: #38bdf8; font-weight: 600;")
+        config_layout.addWidget(self.chk_filter_invalid)
+
+        config_layout.addWidget(QLabel("Sample Limit:"))
+        self.cb_sample_limit = QComboBox()
+        self.cb_sample_limit.addItems(["Full Run (Unlimited)", "10,000 max", "50,000 max"])
+        self.cb_sample_limit.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        config_layout.addWidget(self.cb_sample_limit)
+
+        config_layout.addStretch(1)
+        layout.addWidget(config_frame)
 
         # 3. Metric Summary Cards
         cards_layout = QHBoxLayout()
@@ -339,11 +401,11 @@ class RunAnalysisView(QWidget):
         if idx >= 0:
             self.cb_channel.setCurrentIndex(idx)
 
-    def run_analysis(self) -> RunAnalysisSummary | None:
+    def run_analysis(self, sync: bool = False) -> RunAnalysisSummary | None:
         """
         Executes complete signal analysis for the selected test run across all channels.
-        Fetches raw measurements from SQLite, calculates statistics, PSD, and correlations,
-        saves the analysis summary into the database, and refreshes the display.
+        By default, runs asynchronously via AnalysisWorker on a dedicated background thread (REQ-009).
+        If sync=True, executes synchronously (useful for deterministic headless testing).
         """
         if not self.coordinator or not hasattr(self.coordinator, "repository"):
             QMessageBox.warning(self, "No Connection", "Coordinator repository not available.")
@@ -357,21 +419,40 @@ class RunAnalysisView(QWidget):
         if not run_id:
             return None
 
-        try:
-            # Query channels for this run
-            channels = self.coordinator.repository.get_channels(run_id)
-            if not channels:
-                channels_map = self.coordinator.channels
-                channel_ids = list(channels_map.keys())
-            else:
-                channel_ids = [c.channel_id for c in channels]
+        # Parse settings from UI controls
+        window = self.cb_window.currentText()
+        nperseg = int(self.cb_nperseg.currentText())
+        overlap_str = self.cb_overlap.currentText().replace("%", "")
+        overlap_ratio = float(overlap_str) / 100.0
+        filter_invalid = self.chk_filter_invalid.isChecked()
 
-            # Fetch measurement records for all channels
+        limit_text = self.cb_sample_limit.currentText()
+        if "10,000" in limit_text:
+            sample_limit = 10000
+        elif "50,000" in limit_text:
+            sample_limit = 50000
+        else:
+            sample_limit = None
+
+        # Query channel list
+        channels = self.coordinator.repository.get_channels(run_id)
+        if not channels:
+            channels_map = self.coordinator.channels
+            channel_ids = list(channels_map.keys())
+        else:
+            channel_ids = [c.channel_id for c in channels]
+
+        if sync:
             records_by_channel = {}
+            is_truncated = False
             for cid in channel_ids:
-                records = self.coordinator.repository.get_raw_measurements(run_id=run_id, channel_id=cid)
-                if records:
-                    records_by_channel[cid] = records
+                recs = self.coordinator.repository.get_raw_measurements(
+                    run_id=run_id, channel_id=cid, limit=sample_limit
+                )
+                if recs:
+                    records_by_channel[cid] = recs
+                    if sample_limit is not None and len(recs) >= sample_limit:
+                        is_truncated = True
 
             if not records_by_channel:
                 QMessageBox.information(
@@ -381,37 +462,121 @@ class RunAnalysisView(QWidget):
                 )
                 return None
 
-            # Compute analysis dossier using SignalAnalyzer
-            summary = SignalAnalyzer.analyze_run(records_by_channel, run_id=run_id)
-            self._current_summary = summary
-            self._current_records = records_by_channel
+            summary = SignalAnalyzer.analyze_run(
+                records_by_channel=records_by_channel,
+                run_id=run_id,
+                nperseg=nperseg,
+                window=window,
+                overlap_ratio=overlap_ratio,
+                fft_window=window,
+                filter_invalid=filter_invalid,
+                is_truncated=is_truncated,
+            )
 
-            # Save analysis results to database
             try:
                 self.coordinator.repository.save_analysis_summary(summary)
             except Exception as exc:
                 logger.warning("Could not persist analysis summary to DB: %s", exc)
 
-            # Refresh display for currently selected channel
-            self._render_channel_display()
-            self._render_correlation_table()
+            self._on_analysis_finished(summary, records_by_channel, is_truncated)
             return summary
 
-        except Exception as exc:
-            logger.error("Error during signal analysis computation: %s", exc, exc_info=True)
-            QMessageBox.critical(self, "Analysis Error", f"Failed to compute signal analysis: {exc}")
-            return None
+        # Asynchronous background thread execution
+        self.btn_analyze.setEnabled(False)
+        self.lbl_status.setText(f"Starting background analysis for {run_id}...")
+
+        self._worker = AnalysisWorker(
+            repository=self.coordinator.repository,
+            run_id=run_id,
+            channel_ids=channel_ids,
+            nperseg=nperseg,
+            window=window,
+            overlap_ratio=overlap_ratio,
+            fft_window=window,
+            filter_invalid=filter_invalid,
+            sample_limit=sample_limit,
+            parent=self,
+        )
+        self._worker.progress.connect(self._on_analysis_progress)
+        self._worker.finished_analysis.connect(self._on_analysis_finished)
+        self._worker.failed_analysis.connect(self._on_analysis_failed)
+        self._worker.start()
+        return None
+
+    def _on_analysis_progress(self, message: str, percent: int) -> None:
+        self.lbl_status.setText(f"{message} ({percent}%)")
+
+    def _on_analysis_finished(self, summary: RunAnalysisSummary, records_by_channel: dict, is_truncated: bool) -> None:
+        self._current_summary = summary
+        self._current_records = records_by_channel
+        self._is_truncated = is_truncated
+        self.btn_analyze.setEnabled(True)
+        if is_truncated:
+            self.lbl_status.setText("Analysis complete (Note: truncated by query limit).")
+        else:
+            self.lbl_status.setText("Analysis completed successfully.")
+        self._render_channel_display()
+        self._render_correlation_table()
+
+    def _on_analysis_failed(self, error_message: str) -> None:
+        self.btn_analyze.setEnabled(True)
+        self.lbl_status.setText(f"Analysis failed: {error_message}")
+        QMessageBox.critical(self, "Analysis Error", f"Failed to compute signal analysis:\n{error_message}")
 
     def _on_channel_changed(self) -> None:
         self._selected_channel = self.cb_channel.currentText()
         if self._current_summary:
             self._render_channel_display()
 
+    def _on_spectrum_type_changed(self) -> None:
+        if self._current_summary:
+            self._render_spectral_plot()
+
+    def _render_spectral_plot(self) -> None:
+        """Renders either Welch PSD or FFT Amplitude Spectrum depending on cb_spectrum_type."""
+        if not self._current_summary:
+            self.curve_psd.clear()
+            self.lbl_psd_dominant.setText("Dominant Peak: —")
+            return
+
+        cid = self._selected_channel
+        stats = self._current_summary.channel_stats.get(cid)
+        unit = stats.engineering_unit if stats else ""
+
+        is_fft = "FFT" in self.cb_spectrum_type.currentText()
+        if is_fft:
+            fft: FFTAnalysisResult | None = self._current_summary.fft_results.get(cid)
+            if fft and len(fft.frequencies) > 0:
+                self.lbl_psd_title.setText(f"FFT AMPLITUDE SPECTRUM ({fft.window.upper()})")
+                self.plot_psd.setLabel("left", "Amplitude", units=unit)
+                freq_arr = np.array(fft.frequencies, dtype=np.float64)
+                amp_arr = np.array(fft.amplitudes, dtype=np.float64)
+                self.curve_psd.setData(freq_arr, amp_arr)
+                self.psd_peak_line.setValue(fft.peak_frequency_hz)
+                self.lbl_psd_dominant.setText(f"FFT Peak: {fft.peak_frequency_hz:.2f} Hz (Amp: {fft.peak_amplitude:.4f} {unit})")
+                self.plot_psd.autoRange()
+            else:
+                self.curve_psd.clear()
+                self.lbl_psd_dominant.setText("FFT Peak: —")
+        else:
+            psd: SpectralAnalysisResult | None = self._current_summary.spectral_results.get(cid)
+            if psd and len(psd.frequencies) > 0:
+                self.lbl_psd_title.setText(f"POWER SPECTRAL DENSITY ({psd.window.upper()} • NPERSEG={psd.nperseg})")
+                self.plot_psd.setLabel("left", "Spectral Density", units=f"{unit}^2/Hz")
+                freq_arr = np.array(psd.frequencies, dtype=np.float64)
+                psd_arr = np.array(psd.psd, dtype=np.float64)
+                self.curve_psd.setData(freq_arr, psd_arr)
+                self.psd_peak_line.setValue(psd.peak_frequency_hz)
+                self.lbl_psd_dominant.setText(f"Welch Peak: {psd.peak_frequency_hz:.2f} Hz ({psd.peak_power:.2e} {unit}²/Hz)")
+                self.plot_psd.autoRange()
+            else:
+                self.curve_psd.clear()
+                self.lbl_psd_dominant.setText("Welch Peak: —")
+
     def _render_channel_display(self) -> None:
         """Renders metrics cards, detailed stats table, time-series plot, and PSD plot for active channel."""
         cid = self._selected_channel
         stats: SignalStatisticsResult | None = self._current_summary.channel_stats.get(cid) if self._current_summary else None
-        psd: SpectralAnalysisResult | None = self._current_summary.spectral_results.get(cid) if self._current_summary else None
         records = self._current_records.get(cid, [])
 
         if not stats:
@@ -438,8 +603,12 @@ class RunAnalysisView(QWidget):
         self.card_rate.lbl_val.setText(f"{stats.sampling_rate_hz:.1f} Hz (N={stats.sample_count})")
 
         # 2. Update Detailed Stats Table
+        trunc_str = "TRUNCATED (Query limit reached)" if stats.is_truncated else "COMPLETE (Full run analyzed)"
         rows_data = [
-            ("Sample Count (N)", f"{stats.sample_count}", "samples", "Total discrete valid measurements"),
+            ("Valid Sample Count (N)", f"{stats.sample_count}", "samples", "Total discrete valid measurements"),
+            ("Total Records Extracted", f"{stats.total_records}", "records", "Raw database records fetched"),
+            ("Defective / Excluded", f"{stats.invalid_sample_count}", "samples", "Samples excluded by quality filter"),
+            ("Dataset Completeness", trunc_str, "status", "Whether query limit truncated the run"),
             ("Observed Sampling Rate (fs)", f"{stats.sampling_rate_hz:.2f}", "Hz", "fs = (N - 1) / Delta_t observed rate"),
             ("Arithmetic Mean (x_bar)", f"{stats.mean:.4f}", unit, "sum(x_i) / N central tendency"),
             ("Sample Variance (s^2)", f"{stats.variance:.4f}", f"{unit}^2", "sum(x_i - x_bar)^2 / (N - 1) dispersion"),
@@ -454,13 +623,23 @@ class RunAnalysisView(QWidget):
             ("Analysis Window Duration", f"{stats.duration_seconds:.3f}", "seconds", "t_end - t_start observed duration"),
         ]
 
-        if psd:
-            rows_data.append((
-                "Dominant Frequency (PSD Peak)",
-                f"{psd.peak_frequency_hz:.2f}",
-                "Hz",
-                f"Peak spectral density: {psd.peak_power:.4e} {unit}^2/Hz (res: {psd.frequency_resolution_hz:.2f} Hz)",
-            ))
+        if self._current_summary:
+            psd = self._current_summary.spectral_results.get(cid)
+            if psd:
+                rows_data.append((
+                    "Dominant Welch Frequency",
+                    f"{psd.peak_frequency_hz:.2f}",
+                    "Hz",
+                    f"Welch PSD peak: {psd.peak_power:.4e} {unit}^2/Hz (res: {psd.frequency_resolution_hz:.2f} Hz, win: {psd.window})",
+                ))
+            fft = self._current_summary.fft_results.get(cid)
+            if fft:
+                rows_data.append((
+                    "Dominant FFT Frequency",
+                    f"{fft.peak_frequency_hz:.2f}",
+                    "Hz",
+                    f"FFT amplitude peak: {fft.peak_amplitude:.4f} {unit} (res: {fft.frequency_resolution_hz:.2f} Hz, win: {fft.window})",
+                ))
 
         self.table_stats.setRowCount(len(rows_data))
         for r_idx, (m_label, m_val, m_unit, m_desc) in enumerate(rows_data):
@@ -486,15 +665,8 @@ class RunAnalysisView(QWidget):
             self.curve_ts.setData(x_times, y_vals)
             self.plot_ts.autoRange()
 
-        # 4. Render Welch PSD Plot
-        if psd and len(psd.frequencies) > 0:
-            self.plot_psd.setLabel("left", "Spectral Density", units=f"{unit}^2/Hz")
-            freq_arr = np.array(psd.frequencies, dtype=np.float64)
-            psd_arr = np.array(psd.psd, dtype=np.float64)
-            self.curve_psd.setData(freq_arr, psd_arr)
-            self.psd_peak_line.setValue(psd.peak_frequency_hz)
-            self.lbl_psd_dominant.setText(f"Peak: {psd.peak_frequency_hz:.2f} Hz ({psd.peak_power:.2e} {unit}²/Hz)")
-            self.plot_psd.autoRange()
+        # 4. Render Spectral Plot (Welch PSD or FFT Spectrum)
+        self._render_spectral_plot()
 
     def _render_correlation_table(self) -> None:
         """Renders the pairwise cross-channel correlation matrix table."""

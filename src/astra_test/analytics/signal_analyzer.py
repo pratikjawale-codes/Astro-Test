@@ -3,6 +3,7 @@
 import csv
 import json
 import logging
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
@@ -13,11 +14,13 @@ from scipy import stats as sp_stats
 
 from astra_test.contracts.analysis import (
     CrossChannelCorrelationResult,
+    FFTAnalysisResult,
     RunAnalysisSummary,
     SignalStatisticsResult,
     SpectralAnalysisResult,
 )
 from astra_test.contracts.measurement import MeasurementRecord
+from astra_test.contracts.quality_status import QualityStatus
 
 logger = logging.getLogger("astra_test.analytics.analyzer")
 
@@ -25,29 +28,62 @@ logger = logging.getLogger("astra_test.analytics.analyzer")
 class SignalAnalyzer:
     """
     Mathematical signal analysis engine implementing standard DAQ statistics,
-    Welch Power Spectral Density (PSD) estimation, and cross-channel correlation.
+    Single-sided FFT Amplitude Spectrum, Welch Power Spectral Density (PSD) estimation,
+    and timestamp-aligned cross-channel correlation.
     Strictly conforms to REQ-009 and Section 09 of the ASTRA-TEST Blueprint.
     """
 
     @staticmethod
-    def compute_channel_statistics(records: Sequence[MeasurementRecord]) -> SignalStatisticsResult:
+    def _filter_records(
+        records: Sequence[MeasurementRecord],
+        filter_invalid: bool = True,
+    ) -> tuple[list[MeasurementRecord], int, int]:
+        """
+        Filters measurement records by quality and finite values.
+        Returns: (valid_records, total_count, invalid_count).
+        """
+        total_count = len(records)
+        if not filter_invalid:
+            valid_recs = [r for r in records if math.isfinite(r.engineering_value)]
+        else:
+            valid_recs = [
+                r for r in records
+                if math.isfinite(r.engineering_value) and (r.quality_status == QualityStatus.GOOD or r.quality_status == 0)
+            ]
+        invalid_count = total_count - len(valid_recs)
+        return valid_recs, total_count, invalid_count
+
+    @classmethod
+    def compute_channel_statistics(
+        cls,
+        records: Sequence[MeasurementRecord],
+        filter_invalid: bool = True,
+        is_truncated: bool = False,
+    ) -> SignalStatisticsResult:
         """
         Calculates comprehensive summary statistics for a sequence of measurement records:
         - Mean, Sample Variance, Standard Deviation, RMS, Min, Max, Peak-to-Peak
         - Linear Regression Slope (Rate of Change in units/sec)
         - Median and Median Absolute Deviation (MAD)
         - Observed average sampling rate fs = 1/dt
+        - Accounting of total, valid, and excluded invalid records.
         """
         if not records:
             raise ValueError("Cannot compute statistics on empty measurement records.")
 
-        channel_id = records[0].channel_id
-        sensor_id = records[0].sensor_id
-        unit = records[0].engineering_unit
+        valid_records, total_count, invalid_count = cls._filter_records(records, filter_invalid=filter_invalid)
+        if not valid_records:
+            raise ValueError(
+                f"No valid measurement records remain after quality filtering (total={total_count}, invalid={invalid_count})."
+            )
+
+        channel_id = valid_records[0].channel_id
+        sensor_id = valid_records[0].sensor_id
+        unit = valid_records[0].engineering_unit
 
         # Extract values and timestamps
-        y = np.array([r.engineering_value for r in records], dtype=np.float64)
-        t_sources = [r.source_timestamp for r in records]
+        y = np.array([r.engineering_value for r in valid_records], dtype=np.float64)
+        t_sources = [r.source_timestamp for r in valid_records]
         n_samples = len(y)
 
         t_start = t_sources[0]
@@ -111,13 +147,100 @@ class SignalAnalyzer:
             start_timestamp=t_start,
             end_timestamp=t_end,
             duration_seconds=duration_s,
+            total_records=total_count,
+            invalid_sample_count=invalid_count,
+            is_truncated=is_truncated,
         )
 
-    @staticmethod
+    @classmethod
+    def compute_fft_amplitude_spectrum(
+        cls,
+        records: Sequence[MeasurementRecord],
+        window: str = "boxcar",
+        detrend: bool = True,
+        filter_invalid: bool = True,
+    ) -> FFTAnalysisResult:
+        """
+        Computes the single-sided Discrete Fourier Transform (FFT) amplitude spectrum:
+        X[k] = sum(x[n] * exp(-j * 2*pi*k*n / N))
+        Single-sided amplitude: A[k] = 2 * |X[k]| / coherent_gain
+        Conforms to Section 09 of the ASTRA-TEST Blueprint.
+        """
+        if len(records) < 4:
+            raise ValueError("At least 4 samples required to compute FFT amplitude spectrum.")
+
+        valid_records, total_count, invalid_count = cls._filter_records(records, filter_invalid=filter_invalid)
+        if len(valid_records) < 4:
+            raise ValueError(
+                f"At least 4 valid samples required after quality filtering to compute FFT spectrum (valid={len(valid_records)}, total={total_count})."
+            )
+
+        channel_id = valid_records[0].channel_id
+        unit = valid_records[0].engineering_unit
+
+        y = np.array([r.engineering_value for r in valid_records], dtype=np.float64)
+        t_sources = [r.source_timestamp for r in valid_records]
+        n_samples = len(y)
+
+        duration_s = max(0.0, (t_sources[-1] - t_sources[0]).total_seconds())
+        fs = float((n_samples - 1) / duration_s) if duration_s > 0 else 50.0
+
+        # Detrend constant (mean subtraction to suppress DC leakage into AC bins)
+        if detrend:
+            y_proc = y - np.mean(y)
+        else:
+            y_proc = y.copy()
+
+        # Windowing and coherent gain normalization
+        win_func = sp_signal.get_window(window, n_samples, fftbins=False)
+        coherent_gain = float(np.sum(win_func))
+        if coherent_gain < 1e-12:
+            coherent_gain = float(n_samples)
+
+        y_win = y_proc * win_func
+
+        # Discrete Fourier Transform
+        Y = np.fft.rfft(y_win)
+        freqs = np.fft.rfftfreq(n_samples, d=1.0 / fs)
+
+        # Single-sided amplitude spectrum
+        amplitudes = (2.0 / coherent_gain) * np.abs(Y)
+        amplitudes[0] = (1.0 / coherent_gain) * np.abs(Y[0])
+
+        freqs_list = freqs.tolist()
+        amps_list = amplitudes.tolist()
+
+        # Dominant AC frequency detection (ignoring DC bin at index 0 if len > 1)
+        if len(amplitudes) > 1:
+            peak_idx = int(np.argmax(amplitudes[1:]) + 1)
+        else:
+            peak_idx = 0
+
+        peak_freq = float(freqs[peak_idx])
+        peak_amp = float(amplitudes[peak_idx])
+        freq_res = float(fs / n_samples)
+
+        return FFTAnalysisResult(
+            channel_id=channel_id,
+            frequencies=freqs_list,
+            amplitudes=amps_list,
+            peak_frequency_hz=peak_freq,
+            peak_amplitude=peak_amp,
+            sampling_rate_hz=fs,
+            window=window,
+            frequency_resolution_hz=freq_res,
+            engineering_unit=unit,
+        )
+
+    @classmethod
     def compute_welch_psd(
+        cls,
         records: Sequence[MeasurementRecord],
         nperseg: int = 256,
         window: str = "hann",
+        noverlap: int | None = None,
+        overlap_ratio: float = 0.5,
+        filter_invalid: bool = True,
     ) -> SpectralAnalysisResult:
         """
         Computes the Power Spectral Density (PSD) using Welch's averaged periodogram method:
@@ -127,11 +250,17 @@ class SignalAnalyzer:
         if len(records) < 4:
             raise ValueError("At least 4 samples required to compute spectral PSD.")
 
-        channel_id = records[0].channel_id
-        unit = records[0].engineering_unit
+        valid_records, total_count, invalid_count = cls._filter_records(records, filter_invalid=filter_invalid)
+        if len(valid_records) < 4:
+            raise ValueError(
+                f"At least 4 valid samples required after quality filtering to compute spectral PSD (valid={len(valid_records)}, total={total_count})."
+            )
 
-        y = np.array([r.engineering_value for r in records], dtype=np.float64)
-        t_sources = [r.source_timestamp for r in records]
+        channel_id = valid_records[0].channel_id
+        unit = valid_records[0].engineering_unit
+
+        y = np.array([r.engineering_value for r in valid_records], dtype=np.float64)
+        t_sources = [r.source_timestamp for r in valid_records]
         n_samples = len(y)
 
         duration_s = max(0.0, (t_sources[-1] - t_sources[0]).total_seconds())
@@ -142,7 +271,15 @@ class SignalAnalyzer:
         if actual_nperseg < 4:
             actual_nperseg = 4
 
-        actual_noverlap = actual_nperseg // 2
+        # Calculate overlap
+        if noverlap is not None:
+            actual_noverlap = min(noverlap, actual_nperseg - 1)
+            actual_noverlap = max(0, actual_noverlap)
+            actual_ratio = float(actual_noverlap / actual_nperseg)
+        else:
+            ratio = max(0.0, min(0.95, overlap_ratio))
+            actual_noverlap = int(actual_nperseg * ratio)
+            actual_ratio = ratio
 
         freqs, psd = sp_signal.welch(
             y,
@@ -176,46 +313,82 @@ class SignalAnalyzer:
             window=window,
             nperseg=actual_nperseg,
             noverlap=actual_noverlap,
+            overlap_ratio=actual_ratio,
             frequency_resolution_hz=freq_res,
             engineering_unit=unit,
         )
 
-    @staticmethod
+    @classmethod
     def compute_cross_correlation(
+        cls,
         records_a: Sequence[MeasurementRecord],
         records_b: Sequence[MeasurementRecord],
+        filter_invalid: bool = True,
     ) -> CrossChannelCorrelationResult:
         """
         Computes the pairwise Pearson correlation coefficient between two synchronized channels:
         rho_xy = Cov(x, y) / (sigma_x * sigma_y)
-        Aligns records by matching sequence numbers.
+        Aligns records by timestamp using a common regular resampling grid across their mutual time window.
+        Correctly supports channels with different sampling rates, jitter, or dropouts.
         """
         if not records_a or not records_b:
             raise ValueError("Both record sequences must be non-empty for cross-channel correlation.")
 
-        channel_a = records_a[0].channel_id
-        channel_b = records_b[0].channel_id
+        valid_a, _, _ = cls._filter_records(records_a, filter_invalid=filter_invalid)
+        valid_b, _, _ = cls._filter_records(records_b, filter_invalid=filter_invalid)
 
-        # Align by sequence_number
-        dict_b = {r.sequence_number: r.engineering_value for r in records_b}
-        aligned_pairs: list[tuple[float, float]] = []
-        for ra in records_a:
-            if ra.sequence_number in dict_b:
-                aligned_pairs.append((ra.engineering_value, dict_b[ra.sequence_number]))
+        if len(valid_a) < 2 or len(valid_b) < 2:
+            raise ValueError("At least 2 valid samples required in each channel for cross-correlation.")
 
-        if len(aligned_pairs) < 2:
-            raise ValueError(f"Fewer than 2 synchronized sample pairs found between {channel_a} and {channel_b}.")
+        channel_a = valid_a[0].channel_id
+        channel_b = valid_b[0].channel_id
 
-        x = np.array([p[0] for p in aligned_pairs], dtype=np.float64)
-        y = np.array([p[1] for p in aligned_pairs], dtype=np.float64)
+        # Convert timestamps to float seconds relative to earliest start timestamp
+        t0 = min(valid_a[0].source_timestamp, valid_b[0].source_timestamp)
+        t_a = np.array([(r.source_timestamp - t0).total_seconds() for r in valid_a], dtype=np.float64)
+        y_a = np.array([r.engineering_value for r in valid_a], dtype=np.float64)
+        t_b = np.array([(r.source_timestamp - t0).total_seconds() for r in valid_b], dtype=np.float64)
+        y_b = np.array([r.engineering_value for r in valid_b], dtype=np.float64)
 
-        std_x = np.std(x, ddof=1)
-        std_y = np.std(y, ddof=1)
+        # Enforce temporal sort order
+        order_a = np.argsort(t_a)
+        t_a, y_a = t_a[order_a], y_a[order_a]
+        order_b = np.argsort(t_b)
+        t_b, y_b = t_b[order_b], y_b[order_b]
+
+        # Determine overlapping time interval
+        t_start = max(float(t_a[0]), float(t_b[0]))
+        t_end = min(float(t_a[-1]), float(t_b[-1]))
+        overlap_duration = t_end - t_start
+
+        if overlap_duration <= 0.0:
+            raise ValueError(
+                f"No temporal overlap between {channel_a} [{t_a[0]:.3f}s, {t_a[-1]:.3f}s] "
+                f"and {channel_b} [{t_b[0]:.3f}s, {t_b[-1]:.3f}s]."
+            )
+
+        # Estimate sampling frequencies of both channels
+        dur_a = t_a[-1] - t_a[0]
+        dur_b = t_b[-1] - t_b[0]
+        fs_a = (len(t_a) - 1) / dur_a if dur_a > 0 else 50.0
+        fs_b = (len(t_b) - 1) / dur_b if dur_b > 0 else 50.0
+
+        # Target regular grid rate: use min fs to prevent oversampling beyond slower channel
+        fs_common = max(1.0, min(fs_a, fs_b))
+        n_grid = max(2, int(round(overlap_duration * fs_common)) + 1)
+        t_grid = np.linspace(t_start, t_end, n_grid)
+
+        # 1D Linear Interpolation onto synchronized temporal grid
+        y_a_interp = np.interp(t_grid, t_a, y_a)
+        y_b_interp = np.interp(t_grid, t_b, y_b)
+
+        std_x = float(np.std(y_a_interp, ddof=1))
+        std_y = float(np.std(y_b_interp, ddof=1))
 
         if std_x < 1e-12 or std_y < 1e-12:
             rho = 0.0
         else:
-            cov = np.cov(x, y, ddof=1)[0, 1]
+            cov = float(np.cov(y_a_interp, y_b_interp, ddof=1)[0, 1])
             rho = float(cov / (std_x * std_y))
             rho = max(-1.0, min(1.0, rho))
 
@@ -223,7 +396,7 @@ class SignalAnalyzer:
             channel_a=channel_a,
             channel_b=channel_b,
             correlation_coefficient=rho,
-            sample_count=len(aligned_pairs),
+            sample_count=n_grid,
         )
 
     @classmethod
@@ -233,23 +406,53 @@ class SignalAnalyzer:
         run_id: str,
         nperseg: int = 256,
         window: str = "hann",
+        overlap_ratio: float = 0.5,
+        fft_window: str = "boxcar",
+        filter_invalid: bool = True,
+        is_truncated: bool = False,
     ) -> RunAnalysisSummary:
         """
         Conducts a complete end-to-end signal analysis for an entire test run across all channels:
-        - Per-channel statistics
-        - Per-channel Welch PSD
-        - Pairwise cross-channel correlation
+        - Per-channel statistics with invalid sample filtering
+        - Per-channel Welch PSD with configurable window, segment length, and overlap
+        - Per-channel single-sided FFT amplitude spectrum
+        - Pairwise cross-channel correlation aligned on a common regular timestamp grid
         """
         channel_stats: dict[str, SignalStatisticsResult] = {}
         spectral_results: dict[str, SpectralAnalysisResult] = {}
+        fft_results: dict[str, FFTAnalysisResult] = {}
         correlations: list[CrossChannelCorrelationResult] = []
 
-        # 1. Per-channel statistics & PSD
+        # 1. Per-channel statistics, PSD, and FFT
         for cid, recs in records_by_channel.items():
             if recs:
-                channel_stats[cid] = cls.compute_channel_statistics(recs)
+                try:
+                    channel_stats[cid] = cls.compute_channel_statistics(
+                        recs, filter_invalid=filter_invalid, is_truncated=is_truncated
+                    )
+                except ValueError as exc:
+                    logger.warning("Could not compute statistics for %s: %s", cid, exc)
+
                 if len(recs) >= 4:
-                    spectral_results[cid] = cls.compute_welch_psd(recs, nperseg=nperseg, window=window)
+                    try:
+                        spectral_results[cid] = cls.compute_welch_psd(
+                            recs,
+                            nperseg=nperseg,
+                            window=window,
+                            overlap_ratio=overlap_ratio,
+                            filter_invalid=filter_invalid,
+                        )
+                    except ValueError as exc:
+                        logger.warning("Could not compute Welch PSD for %s: %s", cid, exc)
+
+                    try:
+                        fft_results[cid] = cls.compute_fft_amplitude_spectrum(
+                            recs,
+                            window=fft_window,
+                            filter_invalid=filter_invalid,
+                        )
+                    except ValueError as exc:
+                        logger.warning("Could not compute FFT spectrum for %s: %s", cid, exc)
 
         # 2. Pairwise cross-channel correlations
         channels = list(records_by_channel.keys())
@@ -260,15 +463,16 @@ class SignalAnalyzer:
                 recs_b = records_by_channel.get(cb, [])
                 if recs_a and recs_b:
                     try:
-                        corr = cls.compute_cross_correlation(recs_a, recs_b)
+                        corr = cls.compute_cross_correlation(recs_a, recs_b, filter_invalid=filter_invalid)
                         correlations.append(corr)
-                    except ValueError:
-                        pass
+                    except ValueError as exc:
+                        logger.debug("Cross-channel correlation skipped for %s vs %s: %s", ca, cb, exc)
 
         return RunAnalysisSummary(
             run_id=run_id,
             channel_stats=channel_stats,
             spectral_results=spectral_results,
+            fft_results=fft_results,
             correlations=correlations,
             analyzed_timestamp=datetime.now(timezone.utc),
         )
@@ -297,7 +501,10 @@ class SignalAnalyzer:
             writer.writerow([
                 "channel_id",
                 "sensor_id",
-                "sample_count",
+                "valid_sample_count",
+                "total_records",
+                "invalid_samples",
+                "is_truncated",
                 "sampling_rate_hz",
                 "mean",
                 "std_dev",
@@ -317,6 +524,9 @@ class SignalAnalyzer:
                     st.channel_id,
                     st.sensor_id,
                     st.sample_count,
+                    st.total_records,
+                    st.invalid_sample_count,
+                    st.is_truncated,
                     f"{st.sampling_rate_hz:.2f}",
                     f"{st.mean:.4f}",
                     f"{st.std_dev:.4f}",
@@ -337,7 +547,7 @@ class SignalAnalyzer:
 
             # Section 2: Spectral PSD Peaks
             writer.writerow(["--- DOMINANT SPECTRAL FREQUENCIES (WELCH PSD) ---"])
-            writer.writerow(["channel_id", "peak_frequency_hz", "peak_power", "resolution_hz", "window", "nperseg", "unit"])
+            writer.writerow(["channel_id", "peak_frequency_hz", "peak_power", "resolution_hz", "window", "nperseg", "overlap_ratio", "unit"])
             for spec in summary.spectral_results.values():
                 writer.writerow([
                     spec.channel_id,
@@ -346,13 +556,30 @@ class SignalAnalyzer:
                     f"{spec.frequency_resolution_hz:.2f}",
                     spec.window,
                     spec.nperseg,
+                    f"{spec.overlap_ratio:.2f}",
                     f"{spec.engineering_unit}^2/Hz",
                 ])
                 rows_written += 1
 
             writer.writerow([])
 
-            # Section 3: Pairwise Correlations
+            # Section 3: FFT Amplitude Spectrum Peaks
+            writer.writerow(["--- DOMINANT SPECTRAL FREQUENCIES (FFT AMPLITUDE) ---"])
+            writer.writerow(["channel_id", "peak_frequency_hz", "peak_amplitude", "resolution_hz", "window", "unit"])
+            for fft in summary.fft_results.values():
+                writer.writerow([
+                    fft.channel_id,
+                    f"{fft.peak_frequency_hz:.2f}",
+                    f"{fft.peak_amplitude:.6f}",
+                    f"{fft.frequency_resolution_hz:.2f}",
+                    fft.window,
+                    fft.engineering_unit,
+                ])
+                rows_written += 1
+
+            writer.writerow([])
+
+            # Section 4: Pairwise Correlations
             writer.writerow(["--- CROSS-CHANNEL CORRELATIONS (PEARSON) ---"])
             writer.writerow(["channel_a", "channel_b", "correlation_coefficient", "aligned_sample_count"])
             for corr in summary.correlations:

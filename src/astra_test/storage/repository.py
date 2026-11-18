@@ -278,9 +278,12 @@ class TelemetryRepository:
         channel_id: str,
         start_time: datetime | None = None,
         end_time: datetime | None = None,
-        limit: int = 10000,
+        limit: int | None = None,
     ) -> list[MeasurementRecord]:
-        """Retrieves raw measurement records for a channel within a time range."""
+        """
+        Retrieves raw measurement records for a channel within a time range.
+        If limit is None, all records for the run and channel are retrieved without truncation.
+        """
         query = "SELECT * FROM measurements_raw WHERE run_id = ? AND channel_id = ?"
         params: list[str | int] = [run_id, channel_id]
 
@@ -291,8 +294,10 @@ class TelemetryRepository:
             query += " AND source_timestamp <= ?"
             params.append(end_time.isoformat())
 
-        query += " ORDER BY sequence_number ASC LIMIT ?"
-        params.append(limit)
+        query += " ORDER BY sequence_number ASC"
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(limit)
 
         with self.db.cursor() as cursor:
             cursor.execute(query, params)
