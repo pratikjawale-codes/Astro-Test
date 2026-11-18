@@ -31,6 +31,7 @@ class TelemetryCoordinator(QObject):
     telemetry_summary_updated = Signal(dict)  # channel_id -> {eng, raw, quality, rate}
     counters_updated = Signal(int, int)  # (total_samples, total_defects)
     channels_stale = Signal(list)  # list of stale channel IDs
+    persistence_error_occurred = Signal(str)  # Persistence / flush error message
 
     def __init__(
         self,
@@ -45,6 +46,7 @@ class TelemetryCoordinator(QObject):
         self.storage_worker.start()
 
         self._active_run: TestRunRecord | None = None
+        self.last_shutdown_error: str | None = None
         self._start_perf_time: float | None = None
         self._latest_samples: dict[str, dict] = {}
         self._sample_batch_buffer: list[MeasurementRecord] = []
@@ -118,32 +120,66 @@ class TelemetryCoordinator(QObject):
             self.repository.update_run_status(self._active_run.run_id, RunState.RUNNING)
             self.run_state_changed.emit(RunState.RUNNING.value)
 
-    def stop_run(self) -> None:
-        """Stops and finalizes current test run."""
+    def stop_run(self, flush_timeout: float = 3.0) -> bool:
+        """
+        Stops and finalizes current test run.
+        Reports persistence failures without blocking the GUI indefinitely.
+        Returns True if run completed and persisted cleanly; False otherwise.
+        """
         if not self._active_run:
-            return
+            return True
 
         self._drain_timer.stop()
         self._watchdog_timer.stop()
         self.pipeline.stop()
 
-        # Flush any remaining samples to background worker and await write completion
-        self._flush_batch_to_storage()
-        self.storage_worker.flush(timeout=5.0)
+        self.last_shutdown_error = None
+        persistence_ok = True
 
+        # 1. Flush any remaining samples in coordinator buffer to worker
+        if not self._flush_batch_to_storage():
+            persistence_ok = False
+            self.last_shutdown_error = f"Failed to enqueue {len(self._sample_batch_buffer)} buffered samples"
+
+        # 2. Bounded wait for StorageWorker to commit records
+        flushed = self.storage_worker.flush(timeout=flush_timeout)
+        if not flushed:
+            persistence_ok = False
+            pending = self.storage_worker.pending_count
+            err_msg = f"Storage persistence timed out after {flush_timeout:.1f}s ({pending} batches pending)"
+            self.last_shutdown_error = err_msg if not self.last_shutdown_error else f"{self.last_shutdown_error}; {err_msg}"
+            logger.error("Run shutdown failure: %s", err_msg)
+            self.persistence_error_occurred.emit(err_msg)
+
+        if self.storage_worker.write_errors > 0:
+            persistence_ok = False
+            err_msg = f"Storage worker encountered {self.storage_worker.write_errors} write error(s)"
+            self.last_shutdown_error = err_msg if not self.last_shutdown_error else f"{self.last_shutdown_error}; {err_msg}"
+            logger.error("Run shutdown failure: %s", err_msg)
+            self.persistence_error_occurred.emit(err_msg)
+
+        # 3. Finalize run in SQLite safely
         end_time = datetime.now(timezone.utc)
-        self.repository.update_run_status(self._active_run.run_id, RunState.COMPLETED, end_time=end_time)
-        self.repository.update_run_summary(
-            run_id=self._active_run.run_id,
-            total_samples=self.pipeline.validator.total_ingested,
-            total_missing=self.pipeline.validator.total_defective,
-            total_duplicates=0,
-            total_events=0,
-        )
+        try:
+            self.repository.update_run_status(self._active_run.run_id, RunState.COMPLETED, end_time=end_time)
+            self.repository.update_run_summary(
+                run_id=self._active_run.run_id,
+                total_samples=self.pipeline.validator.total_ingested,
+                total_missing=self.pipeline.validator.total_defective,
+                total_duplicates=0,
+                total_events=0,
+            )
+        except Exception as exc:
+            persistence_ok = False
+            err_msg = f"Database error updating run summary: {exc}"
+            self.last_shutdown_error = err_msg if not self.last_shutdown_error else f"{self.last_shutdown_error}; {err_msg}"
+            logger.error("Run shutdown DB update failure: %s", exc)
+            self.persistence_error_occurred.emit(str(exc))
 
         self._active_run = self._active_run.model_copy(update={"status": RunState.COMPLETED, "end_time": end_time})
         self.run_state_changed.emit(RunState.COMPLETED.value)
-        logger.info("Test run completed: %s", self._active_run.run_id)
+        logger.info("Test run completed: %s (persistence_ok=%s)", self._active_run.run_id, persistence_ok)
+        return persistence_ok
 
     def close(self) -> None:
         """Gracefully halts timers, acquisition pipeline, background storage worker, and DB."""
@@ -155,7 +191,7 @@ class TelemetryCoordinator(QObject):
             self.pipeline.stop()
         if hasattr(self, "storage_worker"):
             self._flush_batch_to_storage()
-            self.storage_worker.stop()
+            self.storage_worker.stop(timeout=2.0)
         if hasattr(self, "db_manager"):
             self.db_manager.close()
 
@@ -201,12 +237,20 @@ class TelemetryCoordinator(QObject):
         if len(self._sample_batch_buffer) >= 50:
             self._flush_batch_to_storage()
 
-    def _flush_batch_to_storage(self) -> None:
-        """Dispatches buffered samples to background StorageWorker."""
+    def _flush_batch_to_storage(self) -> bool:
+        """Dispatches buffered samples to background StorageWorker without discarding."""
         if not self._sample_batch_buffer:
-            return
-        self.storage_worker.enqueue_batch(self._sample_batch_buffer)
-        self._sample_batch_buffer.clear()
+            return True
+        success = self.storage_worker.enqueue_batch(self._sample_batch_buffer)
+        if success:
+            self._sample_batch_buffer.clear()
+            return True
+        else:
+            logger.warning(
+                "StorageWorker enqueue failed. Retaining %d samples in memory buffer for retry.",
+                len(self._sample_batch_buffer),
+            )
+            return False
 
     def _check_staleness(self) -> None:
         """Watchdog check for stale/disconnected channels."""

@@ -1,8 +1,10 @@
-"""Background SQLite storage worker ensuring non-blocking persistence."""
+"""Background SQLite storage worker ensuring non-blocking persistence and zero telemetry discard."""
 
+import collections
 import logging
 import queue
 import threading
+import time
 from typing import Sequence
 
 from astra_test.contracts.measurement import MeasurementRecord
@@ -16,17 +18,27 @@ class StorageWorker:
     Dedicated background persistence worker.
     Processes measurement batches and write operations off the main GUI thread,
     preventing SQLite I/O latency from dropping UI frames or stalling the event loop.
+    Guarantees zero telemetry loss under queue saturation and bounded flushes.
     """
 
     def __init__(self, repository: TelemetryRepository, max_queue_size: int = 10000) -> None:
         self.repository = repository
+        self._max_queue_size = max_queue_size
         self._queue: queue.Queue[list[MeasurementRecord] | None] = queue.Queue(maxsize=max_queue_size)
+        self._overflow_buffer: collections.deque[list[MeasurementRecord]] = collections.deque()
+        self._overflow_lock = threading.Lock()
+
+        self._flush_condition = threading.Condition(threading.Lock())
+        self._pending_batches: int = 0
+
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._worker_thread_id: int | None = None
         self._last_write_thread_id: int | None = None
+
         self._total_persisted: int = 0
         self._write_errors: int = 0
+        self._overflow_count: int = 0
 
     @property
     def worker_thread_id(self) -> int | None:
@@ -50,8 +62,19 @@ class StorageWorker:
 
     @property
     def queue_size(self) -> int:
-        """Current number of pending batches in queue."""
+        """Current number of pending batches in primary queue."""
         return self._queue.qsize()
+
+    @property
+    def overflow_count(self) -> int:
+        """Count of batches absorbed into secondary overflow buffer under saturation."""
+        return self._overflow_count
+
+    @property
+    def pending_count(self) -> int:
+        """Total number of unwritten batches across primary and overflow queues."""
+        with self._flush_condition:
+            return self._pending_batches
 
     def is_alive(self) -> bool:
         """Whether the background worker thread is actively running."""
@@ -74,7 +97,8 @@ class StorageWorker:
     def enqueue_batch(self, batch: Sequence[MeasurementRecord]) -> bool:
         """
         Enqueues a batch of measurement records for asynchronous persistence.
-        Returns True if enqueued, False if dropped or queue full.
+        Guarantees zero discard: if primary queue is saturated, absorbs the batch
+        into an internal overflow buffer and persists without loss.
         """
         if not batch:
             return True
@@ -84,58 +108,121 @@ class StorageWorker:
 
         # Decouple caller's list buffer
         records_to_write = list(batch)
+
+        with self._flush_condition:
+            self._pending_batches += 1
+
         try:
             self._queue.put(records_to_write, block=False)
             return True
         except queue.Full:
-            logger.error(
-                "StorageWorker queue full (%d pending). Dropping batch of %d records!",
+            # Saturated: store into overflow buffer so telemetry is NEVER discarded
+            with self._overflow_lock:
+                self._overflow_buffer.append(records_to_write)
+                self._overflow_count += 1
+            logger.warning(
+                "StorageWorker queue saturated (%d in queue). Absorbed batch of %d records into overflow buffer.",
                 self._queue.qsize(),
                 len(records_to_write),
             )
-            self._write_errors += 1
+            return True
+
+    def flush(self, timeout: float | None = 5.0) -> bool:
+        """
+        Waits up to timeout seconds for all pending batches to be persisted to SQLite.
+        Returns True if all pending batches persisted within timeout; False if timed out.
+        Genuinely bounded: will not block indefinitely when timeout is set.
+        """
+        if self.pending_count == 0:
+            return True
+        if not self.is_alive():
             return False
 
-    def flush(self, timeout: float = 5.0) -> None:
-        """Blocks until all queued items have been written to SQLite."""
-        if not self.is_alive():
-            return
-        self._queue.join()
+        start_time = time.monotonic()
+        with self._flush_condition:
+            while self._pending_batches > 0:
+                if timeout is not None:
+                    elapsed = time.monotonic() - start_time
+                    remaining = timeout - elapsed
+                    if remaining <= 0:
+                        logger.warning(
+                            "StorageWorker flush timed out after %.2fs with %d pending batches.",
+                            timeout,
+                            self._pending_batches,
+                        )
+                        return False
+                    self._flush_condition.wait(timeout=remaining)
+                else:
+                    self._flush_condition.wait()
+            return self._pending_batches == 0
 
-    def stop(self, timeout: float = 5.0) -> None:
-        """Flushes remaining items, terminates the background worker thread, and joins."""
+    def stop(self, timeout: float = 5.0) -> bool:
+        """
+        Flushes remaining items, terminates the background worker thread, and joins.
+        Returns True if flushed and terminated cleanly within timeout; False otherwise.
+        """
         if not self.is_alive():
-            return
+            return True
+
+        start_time = time.monotonic()
+        flushed = self.flush(timeout=timeout)
 
         self._stop_event.set()
-        # Enqueue sentinel to wake up worker loop if idle
+        # Wake worker loop if idle
         try:
-            self._queue.put(None, timeout=0.5)
-        except queue.Full:
+            self._queue.put(None, timeout=0.1)
+        except (queue.Full, Exception):
             pass
 
-        if self._thread:
-            self._thread.join(timeout=timeout)
-            if self._thread.is_alive():
-                logger.warning("StorageWorker thread did not terminate within %0.1fs timeout.", timeout)
+        remaining = timeout - (time.monotonic() - start_time) if timeout else None
+        if self._thread and remaining and remaining > 0:
+            self._thread.join(timeout=remaining)
+        elif self._thread:
+            self._thread.join(timeout=0.5)
+
+        clean = flushed and (self._thread is None or not self._thread.is_alive())
         self._thread = None
-        logger.info("StorageWorker thread stopped. Total persisted: %d", self._total_persisted)
+        logger.info(
+            "StorageWorker stopped. Clean=%s, Persisted=%d, Errors=%d, Overflows=%d",
+            clean,
+            self._total_persisted,
+            self._write_errors,
+            self._overflow_count,
+        )
+        return clean
 
     def _run(self) -> None:
         """Main worker loop executing in the background thread."""
         self._worker_thread_id = threading.get_ident()
         logger.debug("StorageWorker running on thread id: %s", self._worker_thread_id)
 
-        while not self._stop_event.is_set() or not self._queue.empty():
+        while not self._stop_event.is_set() or self.pending_count > 0:
+            batch = None
+            is_from_queue = False
+
+            # 1. Try pulling from primary queue
             try:
-                batch = self._queue.get(timeout=0.1)
+                batch = self._queue.get(timeout=0.05)
+                is_from_queue = True
             except queue.Empty:
-                continue
+                pass
+
+            # 2. If primary queue is empty, check overflow buffer
+            if batch is None:
+                with self._overflow_lock:
+                    if self._overflow_buffer:
+                        batch = self._overflow_buffer.popleft()
+                        is_from_queue = False
 
             if batch is None:
-                self._queue.task_done()
+                continue
+
+            if batch is None or (is_from_queue and batch is None):
+                if is_from_queue:
+                    self._queue.task_done()
                 break
 
+            # 3. Write batch to SQLite
             try:
                 self._last_write_thread_id = threading.get_ident()
                 count = self.repository.insert_raw_measurements_batch(batch)
@@ -144,4 +231,9 @@ class StorageWorker:
                 self._write_errors += 1
                 logger.error("Error inserting measurement batch in StorageWorker: %s", exc)
             finally:
-                self._queue.task_done()
+                if is_from_queue:
+                    self._queue.task_done()
+                with self._flush_condition:
+                    self._pending_batches = max(0, self._pending_batches - 1)
+                    if self._pending_batches == 0:
+                        self._flush_condition.notify_all()

@@ -194,3 +194,165 @@ def test_ui_responsiveness_under_high_ingestion_volume(qapp: QApplication, tmp_p
     assert sample_count >= 1000
 
     coordinator.close()
+
+
+def test_storage_queue_saturation_zero_telemetry_discard(tmp_path: Path):
+    """
+    CRITICAL REGRESSION TEST:
+    Verify that when the StorageWorker queue is severely saturated (e.g. capacity=2),
+    incoming batches are absorbed into the secondary overflow buffer and ZERO telemetry
+    is dropped or discarded.
+    """
+    db_file = tmp_path / "queue_saturation.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+
+    run_id = "RUN-SATURATION-01"
+    repo.create_run(TestRunRecord(run_id=run_id, name="Saturation Test", operator="Engineer"))
+    channels = list(get_default_synthetic_channels().values())
+    repo.register_channels(run_id, channels)
+
+    # Initialize worker with a tiny primary queue of 2 batches
+    worker = StorageWorker(repository=repo, max_queue_size=2)
+    worker.start()
+
+    now = datetime.now(timezone.utc)
+    total_samples_sent = 0
+
+    # Rapidly fire 10 batches of 50 samples each (500 samples total)
+    for batch_idx in range(10):
+        batch = [
+            MeasurementRecord(
+                run_id=run_id,
+                channel_id="CH-001",
+                sensor_id="PT-SYNTH-01",
+                sequence_number=batch_idx * 50 + s_idx,
+                source_timestamp=now + timedelta(milliseconds=batch_idx * 50 + s_idx),
+                receive_timestamp=now + timedelta(milliseconds=batch_idx * 50 + s_idx),
+                raw_value=5.0,
+                raw_unit="V",
+                engineering_value=5000.0 + s_idx,
+                engineering_unit="kPa",
+                quality_status=0,
+                calibration_version="CAL-V1",
+                acquisition_source="SATURATION_TEST",
+            )
+            for s_idx in range(50)
+        ]
+        enqueued = worker.enqueue_batch(batch)
+        assert enqueued is True
+        total_samples_sent += len(batch)
+
+    # Verify that overflow buffer caught excess batches
+    assert worker.overflow_count > 0, "Overflow buffer should have been engaged due to queue capacity=2"
+
+    # Flush all batches to disk
+    flushed = worker.flush(timeout=5.0)
+    assert flushed is True
+
+    # Assert exactly 500 samples persisted with zero errors and zero discards
+    assert worker.total_persisted == total_samples_sent == 500
+    assert worker.write_errors == 0
+    assert repo.get_sample_count(run_id) == 500
+
+    worker.stop()
+    mgr.close()
+
+
+def test_bounded_flush_timeout_does_not_block_indefinitely(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    CRITICAL REGRESSION TEST:
+    Verify that StorageWorker.flush(timeout) is strictly time-bounded:
+    when pending items exist but take longer than timeout to commit,
+    flush returns False within the specified timeout and does NOT hang the thread.
+    """
+    db_file = tmp_path / "flush_timeout.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+
+    # Simulate a slow SQLite commit (300 ms)
+    original_insert = repo.insert_raw_measurements_batch
+
+    def slow_insert(records):
+        time.sleep(0.3)
+        return original_insert(records)
+
+    monkeypatch.setattr(repo, "insert_raw_measurements_batch", slow_insert)
+
+    worker = StorageWorker(repository=repo, max_queue_size=5)
+    worker.start()
+
+    now = datetime.now(timezone.utc)
+    batch = [
+        MeasurementRecord(
+            run_id="RUN-TIMEOUT-01",
+            channel_id="CH-001",
+            sensor_id="PT-SYNTH-01",
+            sequence_number=1,
+            source_timestamp=now,
+            receive_timestamp=now,
+            raw_value=5.0,
+            raw_unit="V",
+            engineering_value=100.0,
+            engineering_unit="bar",
+            quality_status=0,
+            calibration_version="CAL-V1",
+            acquisition_source="TIMEOUT_TEST",
+        )
+    ]
+
+    worker.enqueue_batch(batch)
+
+    # Call flush with 0.10s timeout while worker is sleeping for 0.30s
+    t_start = time.monotonic()
+    flushed = worker.flush(timeout=0.10)
+    t_elapsed = time.monotonic() - t_start
+
+    # Must return False without hanging indefinitely
+    assert flushed is False
+    assert 0.08 <= t_elapsed <= 0.25, f"Flush took {t_elapsed:.3f}s (expected ~0.10s bounded)"
+
+    # Await natural completion and stop
+    worker.flush(timeout=2.0)
+    worker.stop()
+    mgr.close()
+
+
+def test_shutdown_persistence_failure_reporting(qapp: QApplication, tmp_path: Path):
+    """
+    CRITICAL REGRESSION TEST:
+    Verify that during test run shutdown:
+    1. If persistence times out or fails, stop_run reports the failure via signal and error message.
+    2. stop_run returns False without blocking the GUI indefinitely.
+    """
+    db_file = tmp_path / "shutdown_failure.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+
+    reported_errors: list[str] = []
+    coordinator.persistence_error_occurred.connect(lambda err: reported_errors.append(err))
+
+    run_id = coordinator.start_new_run(run_name="Shutdown Failure Test", operator="Lead Engineer")
+
+    # Artificially simulate pending unwritten batches in StorageWorker
+    with coordinator.storage_worker._flush_condition:
+        coordinator.storage_worker._pending_batches += 5
+
+    # Trigger shutdown with a tight 0.05s timeout
+    t_start = time.monotonic()
+    clean = coordinator.stop_run(flush_timeout=0.05)
+    t_elapsed = time.monotonic() - t_start
+
+    # Must report persistence failure cleanly and quickly (< 0.3s)
+    assert clean is False, "stop_run must return False when persistence fails"
+    assert t_elapsed < 0.40, f"Shutdown took {t_elapsed:.3f}s (GUI blocked too long)"
+    assert coordinator.last_shutdown_error is not None
+    assert "persistence timed out" in coordinator.last_shutdown_error.lower()
+    assert len(reported_errors) > 0
+    assert any("timed out" in err.lower() for err in reported_errors)
+
+    # Clean up artificial pending state
+    with coordinator.storage_worker._flush_condition:
+        coordinator.storage_worker._pending_batches = 0
+        coordinator.storage_worker._flush_condition.notify_all()
+
+    coordinator.close()

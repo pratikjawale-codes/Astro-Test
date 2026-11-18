@@ -1,6 +1,8 @@
 """Unit tests for SQLite persistence and append-only repository (Stage 4)."""
 
 import sqlite3
+import threading
+import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
@@ -371,3 +373,77 @@ def test_annotations_and_audit_log(repo: TelemetryRepository):
     assert len(logs) == 1
     assert logs[0].action == "CONFIG_EDIT"
     assert logs[0].actor == "Lead Engineer"
+
+
+def test_concurrent_database_access(tmp_path: Path):
+    """
+    CRITICAL REGRESSION TEST:
+    Verify that concurrent readers and writers accessing DatabaseManager/TelemetryRepository
+    across multiple threads execute without OperationalErrors, data corruption, or deadlock.
+    """
+    db_file = tmp_path / "concurrent_access.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+
+    run_id = "RUN-CONCURRENT-01"
+    repo.create_run(TestRunRecord(run_id=run_id, name="Concurrent Access Test", operator="Engineer"))
+    channels = list(get_default_synthetic_channels().values())
+    repo.register_channels(run_id, channels)
+
+    errors: list[Exception] = []
+    num_samples_per_thread = 50
+
+    def writer_worker(thread_idx: int) -> None:
+        try:
+            now = datetime.now(timezone.utc)
+            ch_id = f"CH-00{(thread_idx % 4) + 1}"
+            sensor_id = channels[(thread_idx % 4)].sensor_id
+            batch = [
+                MeasurementRecord(
+                    run_id=run_id,
+                    channel_id=ch_id,
+                    sensor_id=sensor_id,
+                    sequence_number=thread_idx * 1000 + i,
+                    source_timestamp=now + timedelta(milliseconds=i),
+                    receive_timestamp=now + timedelta(milliseconds=i),
+                    raw_value=5.0,
+                    raw_unit="V",
+                    engineering_value=100.0 + i,
+                    engineering_unit="bar",
+                    quality_status=0,
+                    calibration_version="CAL-V1",
+                    acquisition_source="CONCURRENT_TEST",
+                )
+                for i in range(num_samples_per_thread)
+            ]
+            repo.insert_raw_measurements_batch(batch)
+        except Exception as exc:
+            errors.append(exc)
+
+    def reader_worker() -> None:
+        try:
+            for _ in range(10):
+                repo.list_runs()
+                repo.get_run(run_id)
+                repo.get_sample_count(run_id)
+                time.sleep(0.005)
+        except Exception as exc:
+            errors.append(exc)
+
+    threads: list[threading.Thread] = []
+    # 4 concurrent writer threads
+    for t_idx in range(4):
+        threads.append(threading.Thread(target=writer_worker, args=(t_idx,)))
+    # 2 concurrent reader threads
+    for _ in range(2):
+        threads.append(threading.Thread(target=reader_worker))
+
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5.0)
+
+    assert len(errors) == 0, f"Concurrent database access generated errors: {errors}"
+    total_persisted = repo.get_sample_count(run_id)
+    assert total_persisted == 4 * num_samples_per_thread
+    mgr.close()

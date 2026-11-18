@@ -82,10 +82,9 @@ class TelemetryRepository:
 
     def get_channels(self, run_id: str) -> list[ChannelConfig]:
         """Retrieves all channel configurations for a test run."""
-        cursor = self.db.connection.cursor()
-        cursor.execute("SELECT * FROM channels WHERE run_id = ? ORDER BY channel_id ASC", (run_id,))
-        rows = cursor.fetchall()
-        cursor.close()
+        with self.db.cursor() as cursor:
+            cursor.execute("SELECT * FROM channels WHERE run_id = ? ORDER BY channel_id ASC", (run_id,))
+            rows = cursor.fetchall()
 
         return [
             ChannelConfig(
@@ -176,10 +175,9 @@ class TelemetryRepository:
 
     def get_run(self, run_id: str) -> TestRunRecord | None:
         """Retrieves a single test run record by ID."""
-        cursor = self.db.connection.cursor()
-        cursor.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,))
-        row = cursor.fetchone()
-        cursor.close()
+        with self.db.cursor() as cursor:
+            cursor.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,))
+            row = cursor.fetchone()
 
         if not row:
             return None
@@ -204,10 +202,9 @@ class TelemetryRepository:
 
     def list_runs(self) -> list[TestRunRecord]:
         """Lists all test runs ordered by creation / start time descending."""
-        cursor = self.db.connection.cursor()
-        cursor.execute("SELECT * FROM runs ORDER BY rowid DESC")
-        rows = cursor.fetchall()
-        cursor.close()
+        with self.db.cursor() as cursor:
+            cursor.execute("SELECT * FROM runs ORDER BY rowid DESC")
+            rows = cursor.fetchall()
 
         return [
             TestRunRecord(
@@ -296,10 +293,9 @@ class TelemetryRepository:
         query += " ORDER BY sequence_number ASC LIMIT ?"
         params.append(limit)
 
-        cursor = self.db.connection.cursor()
-        cursor.execute(query, params)
-        rows = cursor.fetchall()
-        cursor.close()
+        with self.db.cursor() as cursor:
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
 
         return [
             MeasurementRecord(
@@ -323,17 +319,15 @@ class TelemetryRepository:
 
     def get_sample_count(self, run_id: str, channel_id: str | None = None) -> int:
         """Returns total sample count for a run and optional channel."""
-        cursor = self.db.connection.cursor()
-        if channel_id:
-            cursor.execute(
-                "SELECT COUNT(*) FROM measurements_raw WHERE run_id = ? AND channel_id = ?",
-                (run_id, channel_id),
-            )
-        else:
-            cursor.execute("SELECT COUNT(*) FROM measurements_raw WHERE run_id = ?", (run_id,))
-        count = cursor.fetchone()[0]
-        cursor.close()
-        return count
+        with self.db.cursor() as cursor:
+            if channel_id:
+                cursor.execute(
+                    "SELECT COUNT(*) FROM measurements_raw WHERE run_id = ? AND channel_id = ?",
+                    (run_id, channel_id),
+                )
+            else:
+                cursor.execute("SELECT COUNT(*) FROM measurements_raw WHERE run_id = ?", (run_id,))
+            return cursor.fetchone()[0]
 
     # -------------------------------------------------------------------------
     # 4. Derived Measurements
@@ -477,10 +471,9 @@ class TelemetryRepository:
 
     def get_events_for_run(self, run_id: str) -> list[EventRecord]:
         """Retrieves all advisory events for a test run."""
-        cursor = self.db.connection.cursor()
-        cursor.execute("SELECT * FROM events WHERE run_id = ? ORDER BY detected_timestamp ASC", (run_id,))
-        rows = cursor.fetchall()
-        cursor.close()
+        with self.db.cursor() as cursor:
+            cursor.execute("SELECT * FROM events WHERE run_id = ? ORDER BY detected_timestamp ASC", (run_id,))
+            rows = cursor.fetchall()
 
         return [
             EventRecord(
@@ -529,10 +522,9 @@ class TelemetryRepository:
 
     def get_annotations_for_run(self, run_id: str) -> list[RunAnnotation]:
         """Retrieves all annotations for a test run."""
-        cursor = self.db.connection.cursor()
-        cursor.execute("SELECT * FROM run_annotations WHERE run_id = ? ORDER BY timestamp ASC", (run_id,))
-        rows = cursor.fetchall()
-        cursor.close()
+        with self.db.cursor() as cursor:
+            cursor.execute("SELECT * FROM run_annotations WHERE run_id = ? ORDER BY timestamp ASC", (run_id,))
+            rows = cursor.fetchall()
 
         return [
             RunAnnotation(
@@ -571,10 +563,9 @@ class TelemetryRepository:
 
     def get_audit_logs(self, limit: int = 100) -> list[AuditEvent]:
         """Retrieves recent audit log entries."""
-        cursor = self.db.connection.cursor()
-        cursor.execute("SELECT * FROM audit_log ORDER BY rowid DESC LIMIT ?", (limit,))
-        rows = cursor.fetchall()
-        cursor.close()
+        with self.db.cursor() as cursor:
+            cursor.execute("SELECT * FROM audit_log ORDER BY rowid DESC LIMIT ?", (limit,))
+            rows = cursor.fetchall()
 
         return [
             AuditEvent(
