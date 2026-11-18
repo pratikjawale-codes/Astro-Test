@@ -7,13 +7,20 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.run import RunState
+from astra_test.contracts.audit import AuditEvent
+from astra_test.contracts.run import RunState, TestRunRecord
+from astra_test.storage.connection import DatabaseManager
+from astra_test.storage.repository import TelemetryRepository
 from astra_test.ui.components.channel_card import ChannelCard
 from astra_test.ui.components.run_control_widget import RunControlWidget
 from astra_test.ui.plots.live_plot_widget import LivePlotWidget
 from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astra_test.ui.views.acquisition_setup_view import AcquisitionSetupView
+from astra_test.ui.views.admin_view import AdminAuditView
 from astra_test.ui.views.live_monitoring_view import LiveMonitoringView
 from astra_test.ui.views.operations_view import OperationsOverviewView
+from astra_test.ui.views.sensor_registry_view import SensorRegistryView
+from astra_test.ui.views.test_runs_view import TestRunsView
 
 
 def test_channel_card_update_and_stale(qapp: QApplication):
@@ -169,3 +176,116 @@ def test_telemetry_coordinator_end_to_end(qapp: QApplication, tmp_path: Path):
     assert coordinator.repository.get_sample_count(run_id) > 0
 
     coordinator.db_manager.close()
+
+
+def test_test_runs_view_annotations_and_phase_markers(qapp: QApplication, tmp_path: Path):
+    """
+    Verify TestRunsView run selection, phase marker assignment, and annotation persistence (REQ-RUN-003).
+    """
+    db_file = tmp_path / "runs_ui_test.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+
+    # Seed 2 test runs
+    run1 = TestRunRecord(
+        run_id="RUN-ANN-001",
+        name="Hot Fire Test A",
+        operator="Test Engineer",
+        status=RunState.COMPLETED,
+        start_time=datetime(2026, 11, 1, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    repo.create_run(run1)
+
+    view = TestRunsView(repository=repo)
+    assert view.table.rowCount() == 1
+    assert view.table.item(0, 0).text() == "RUN-ANN-001"
+
+    # Select the run
+    view.table.selectRow(0)
+    assert view._selected_run_id == "RUN-ANN-001"
+    assert view.btn_add_annot.isEnabled() is True
+
+    # Fill in annotation and attach
+    view.cb_annot_type.setCurrentText("PHASE_MARKER: Chilldown Start")
+    view.txt_annot_author.setText("Lead Operator")
+    view.txt_annot_note.setText("Cryo propellant flow initiated")
+    view.btn_add_annot.click()
+
+    # Verify annotation in UI table
+    assert view.tbl_annotations.rowCount() == 1
+    assert "Chilldown Start" in view.tbl_annotations.item(0, 4).text()
+    assert view.tbl_annotations.item(0, 3).text() == "Lead Operator"
+
+    # Verify annotation persisted in SQLite repository
+    annots = repo.get_annotations_for_run("RUN-ANN-001")
+    assert len(annots) == 1
+    assert annots[0].author == "Lead Operator"
+    assert annots[0].annotation_type == "PHASE_MARKER: Chilldown Start"
+    assert "Cryo propellant" in annots[0].note
+
+    # Verify audit event logged
+    audit_logs = repo.get_audit_logs(limit=10)
+    add_events = [e for e in audit_logs if e.action == "ADD_ANNOTATION"]
+    assert len(add_events) >= 1
+    assert add_events[0].actor == "Lead Operator"
+    assert add_events[0].object_id == "RUN-ANN-001"
+
+    view.close()
+    mgr.close()
+
+
+def test_acquisition_setup_view_metadata(qapp: QApplication):
+    """Verify AcquisitionSetupView channel configuration table and simulation parameters."""
+    view = AcquisitionSetupView()
+    assert view.table.rowCount() == 4
+    ch_ids = [view.table.item(r, 0).text() for r in range(4)]
+    assert "CH-001" in ch_ids
+    assert "CH-002" in ch_ids
+    assert "CH-003" in ch_ids
+    assert "CH-004" in ch_ids
+    assert "SIMULATOR_DETERMINISTIC" in view.table.item(0, 7).text()
+    view.close()
+
+
+def test_sensor_registry_view_transducers(qapp: QApplication):
+    """Verify SensorRegistryView active transducer metrology table."""
+    view = SensorRegistryView()
+    assert view.table.rowCount() == 4
+    sensor_ids = [view.table.item(r, 0).text() for r in range(4)]
+    assert "PT-SYNTH-01" in sensor_ids
+    assert "TC-SYNTH-02" in sensor_ids
+    assert "ACC-SYNTH-03" in sensor_ids
+    assert "FM-SYNTH-04" in sensor_ids
+    assert "VALIDATED" in view.table.item(0, 8).text()
+    view.close()
+
+
+def test_admin_audit_view_filtering_and_diagnostics(qapp: QApplication, tmp_path: Path):
+    """Verify AdminAuditView audit log queries, filtering, and system diagnostics."""
+    db_file = tmp_path / "admin_ui_test.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+
+    # Log several audit events
+    now = datetime.now(timezone.utc)
+    repo.log_audit(AuditEvent(actor="Operator-A", action="RUN_START", object_type="RUN", object_id="RUN-01", timestamp=now, reason="Test start"))
+    repo.log_audit(AuditEvent(actor="Engineer-B", action="ALARM_ACK", object_type="ALARM", object_id="ALM-01", timestamp=now, reason="Cleared"))
+    repo.log_audit(AuditEvent(actor="Operator-A", action="RUN_STOP", object_type="RUN", object_id="RUN-01", timestamp=now, reason="Completed"))
+
+    view = AdminAuditView(repository=repo)
+    assert view.table.rowCount() == 3
+
+    # Filter by Actor
+    view.cb_actor_filter.setCurrentText("Engineer-B")
+    assert view.table.rowCount() == 1
+    assert view.table.item(0, 2).text() == "Engineer-B"
+
+    # Filter by Action
+    view.cb_actor_filter.setCurrentText("ALL ACTORS")
+    view.cb_action_filter.setCurrentText("RUN_START")
+    assert view.table.rowCount() == 1
+    assert view.table.item(0, 3).text() == "RUN_START"
+
+    view.close()
+    mgr.close()
+

@@ -241,7 +241,7 @@ class MainWindow(QMainWindow):
         self.view_sensor_registry = SensorRegistryView(self)
         self.view_run_analysis = RunAnalysisView(self)
         self.view_reports = ReportsView(self)
-        self.view_admin = AdminAuditView(self)
+        self.view_admin = AdminAuditView(repository=self.coordinator.repository, parent=self)
 
         nav_items = [
             ("01. Operations Overview", self.view_operations),
@@ -354,6 +354,9 @@ class MainWindow(QMainWindow):
             elif view_id == 7:  # Reports & Export View
                 self.view_reports.refresh_runs_list()
                 self.view_reports.refresh_history_table()
+            elif view_id == 8:  # Admin & Audit View
+                if hasattr(self.view_admin, "refresh_audit_table"):
+                    self.view_admin.refresh_audit_table()
 
     def _on_start_run_requested(self) -> None:
         self.coordinator.start_new_run("Live Operations Run", "Pratik Jawale")
