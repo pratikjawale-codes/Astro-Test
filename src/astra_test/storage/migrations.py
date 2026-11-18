@@ -1,0 +1,180 @@
+"""Database schema migrations for ASTRA-TEST persistence."""
+
+import logging
+import sqlite3
+from datetime import datetime, timezone
+
+logger = logging.getLogger("astra_test.storage.migrations")
+
+SCHEMA_VERSION = "1.1.0"
+
+
+def apply_migrations(conn: sqlite3.Connection) -> list[str]:
+    """
+    Applies any pending database schema migrations in sequential order.
+    Returns list of migration version strings applied during this execution.
+    """
+    applied: list[str] = []
+
+    # Ensure schema_migrations exists
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version_id TEXT PRIMARY KEY,
+            applied_at TEXT NOT NULL,
+            description TEXT NOT NULL
+        );
+        """
+    )
+
+    cur = conn.cursor()
+    cur.execute("SELECT version_id FROM schema_migrations")
+    applied_versions = {row[0] for row in cur.fetchall()}
+    cur.close()
+
+    # 1. Baseline v1.0.0
+    if "1.0.0" not in applied_versions:
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.0.0", now_utc, "Initial ASTRA-TEST persistence schema v1.0.0"),
+        )
+        conn.commit()
+        applied.append("1.0.0")
+        applied_versions.add("1.0.0")
+
+    # 2. Migration v1.1.0: Preserve records, add sensor_id to measurements_raw, backfill from channels
+    if "1.1.0" not in applied_versions:
+        migrated = _migrate_v1_0_0_to_v1_1_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.1.0", now_utc, "Add sensor_id column to measurements_raw and backfill from channels"),
+        )
+        conn.commit()
+        applied.append("1.1.0")
+        logger.info("Applied migration v1.1.0 (table_migrated=%s)", migrated)
+
+    return applied
+
+
+def _migrate_v1_0_0_to_v1_1_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates measurements_raw from v1.0.0 to v1.1.0:
+    1. Checks if measurements_raw table exists and lacks the sensor_id column.
+    2. If missing, recreates table with sensor_id NOT NULL.
+    3. Preserves all existing raw measurement records.
+    4. Backfills sensor_id from channels table; falls back to 'UNKNOWN_SENSOR' if unmapped.
+    5. Restores indexes and append-only immutability triggers.
+    """
+    cur = conn.cursor()
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='measurements_raw'")
+    if not cur.fetchone():
+        cur.close()
+        return False
+
+    cur.execute("PRAGMA table_info(measurements_raw)")
+    cols = [row[1] for row in cur.fetchall()]
+    if "sensor_id" in cols:
+        cur.close()
+        return False
+
+    logger.info("Starting schema migration: measurements_raw v1.0.0 -> v1.1.0")
+
+    # Disable foreign keys temporarily during table swap
+    conn.execute("PRAGMA foreign_keys = OFF;")
+
+    # Drop triggers on measurements_raw to permit migration copy and swap
+    conn.execute("DROP TRIGGER IF EXISTS prevent_raw_update;")
+    conn.execute("DROP TRIGGER IF EXISTS prevent_raw_delete;")
+
+    # Create new table structure with sensor_id NOT NULL
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS measurements_raw_v110 (
+            run_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            sensor_id TEXT NOT NULL,
+            sequence_number INTEGER NOT NULL,
+            source_timestamp TEXT NOT NULL,
+            receive_timestamp TEXT NOT NULL,
+            raw_value REAL NOT NULL,
+            raw_unit TEXT NOT NULL,
+            engineering_value REAL NOT NULL,
+            engineering_unit TEXT NOT NULL,
+            quality_status INTEGER NOT NULL DEFAULT 0,
+            calibration_version TEXT NOT NULL,
+            acquisition_source TEXT NOT NULL,
+            schema_version TEXT NOT NULL DEFAULT '1.1.0',
+            PRIMARY KEY (run_id, channel_id, sequence_number),
+            FOREIGN KEY (run_id, channel_id) REFERENCES channels(run_id, channel_id) ON DELETE RESTRICT
+        );
+        """
+    )
+
+    # Copy records and backfill sensor_id from channels
+    conn.execute(
+        """
+        INSERT INTO measurements_raw_v110 (
+            run_id, channel_id, sensor_id, sequence_number, source_timestamp, receive_timestamp,
+            raw_value, raw_unit, engineering_value, engineering_unit, quality_status,
+            calibration_version, acquisition_source, schema_version
+        )
+        SELECT 
+            m.run_id,
+            m.channel_id,
+            COALESCE(c.sensor_id, 'UNKNOWN_SENSOR'),
+            m.sequence_number,
+            m.source_timestamp,
+            m.receive_timestamp,
+            m.raw_value,
+            m.raw_unit,
+            m.engineering_value,
+            m.engineering_unit,
+            m.quality_status,
+            m.calibration_version,
+            m.acquisition_source,
+            '1.1.0'
+        FROM measurements_raw m
+        LEFT JOIN channels c ON m.run_id = c.run_id AND m.channel_id = c.channel_id;
+        """
+    )
+
+    # Drop legacy table and rename new table
+    conn.execute("DROP TABLE measurements_raw;")
+    conn.execute("ALTER TABLE measurements_raw_v110 RENAME TO measurements_raw;")
+
+    # Recreate index on measurements_raw
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_raw_lookup 
+        ON measurements_raw(run_id, channel_id, source_timestamp);
+        """
+    )
+
+    # Recreate append-only triggers
+    conn.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS prevent_raw_update
+        BEFORE UPDATE ON measurements_raw
+        BEGIN
+            SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Mutation of raw measurement records is prohibited.');
+        END;
+        """
+    )
+    conn.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS prevent_raw_delete
+        BEFORE DELETE ON measurements_raw
+        BEGIN
+            SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Deletion of raw measurement records is prohibited.');
+        END;
+        """
+    )
+
+    # Re-enable foreign keys
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.commit()
+    cur.close()
+    logger.info("Successfully completed schema migration: measurements_raw v1.1.0")
+    return True

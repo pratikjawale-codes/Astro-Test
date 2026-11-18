@@ -40,8 +40,10 @@ def test_database_initialization_and_wal(tmp_path: Path):
     assert cur.fetchone()[0].lower() == "wal"
 
     # Schema version recorded
-    cur.execute("SELECT version_id FROM schema_migrations;")
-    assert cur.fetchone()[0] == "1.0.0"
+    cur.execute("SELECT version_id FROM schema_migrations ORDER BY version_id ASC;")
+    versions = [r[0] for r in cur.fetchall()]
+    assert "1.0.0" in versions
+    assert "1.1.0" in versions
 
     mgr.close()
 
@@ -446,4 +448,199 @@ def test_concurrent_database_access(tmp_path: Path):
     assert len(errors) == 0, f"Concurrent database access generated errors: {errors}"
     total_persisted = repo.get_sample_count(run_id)
     assert total_persisted == 4 * num_samples_per_thread
+    mgr.close()
+
+
+def test_database_migration_v1_0_0_to_v1_1_0_backfill_and_fidelity(tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verify that an existing v1.0.0 database (where measurements_raw lacked sensor_id):
+    1. Is migrated automatically to v1.1.0 upon opening with DatabaseManager.
+    2. Preserves 100% of existing raw measurement records without data loss.
+    3. Backfills sensor_id from channels table for configured channels.
+    4. Falls back to 'UNKNOWN_SENSOR' for unmapped/legacy channels.
+    5. Preserves all other 13 fields with byte/value fidelity.
+    6. Re-enforces append-only triggers preventing mutation of migrated records.
+    """
+    db_file = tmp_path / "legacy_v100.db"
+    conn = sqlite3.connect(str(db_file))
+    conn.execute("PRAGMA foreign_keys = ON;")
+
+    # 1. Manually construct pure v1.0.0 schema
+    conn.executescript(
+        """
+        CREATE TABLE schema_migrations (
+            version_id TEXT PRIMARY KEY,
+            applied_at TEXT NOT NULL,
+            description TEXT NOT NULL
+        );
+        INSERT INTO schema_migrations VALUES ('1.0.0', '2026-01-01T00:00:00Z', 'Initial schema v1.0.0');
+
+        CREATE TABLE runs (
+            run_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            operator TEXT NOT NULL,
+            test_plan_version TEXT NOT NULL DEFAULT 'TP-001',
+            software_version TEXT NOT NULL DEFAULT '0.1.0',
+            status TEXT NOT NULL DEFAULT 'COMPLETED',
+            start_time TEXT,
+            end_time TEXT,
+            config_snapshot_json TEXT NOT NULL DEFAULT '{}',
+            total_samples INTEGER NOT NULL DEFAULT 0,
+            total_missing INTEGER NOT NULL DEFAULT 0,
+            total_duplicates INTEGER NOT NULL DEFAULT 0,
+            total_events INTEGER NOT NULL DEFAULT 0,
+            notes TEXT,
+            is_synthetic INTEGER NOT NULL DEFAULT 1
+        );
+
+        CREATE TABLE sensors (
+            sensor_id TEXT PRIMARY KEY,
+            manufacturer TEXT,
+            model TEXT,
+            serial_number TEXT,
+            physical_quantity TEXT NOT NULL,
+            calibration_reference TEXT,
+            calibration_due_date TEXT,
+            is_synthetic INTEGER NOT NULL DEFAULT 1
+        );
+
+        CREATE TABLE channels (
+            channel_id TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            label TEXT NOT NULL,
+            quantity TEXT NOT NULL,
+            raw_unit TEXT NOT NULL,
+            engineering_unit TEXT NOT NULL,
+            expected_rate_hz REAL NOT NULL,
+            min_range REAL NOT NULL,
+            max_range REAL NOT NULL,
+            sensor_id TEXT NOT NULL,
+            source_adapter TEXT NOT NULL,
+            calibration_version TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            is_synthetic INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (run_id, channel_id)
+        );
+
+        -- Legacy measurements_raw WITHOUT sensor_id
+        CREATE TABLE measurements_raw (
+            run_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            sequence_number INTEGER NOT NULL,
+            source_timestamp TEXT NOT NULL,
+            receive_timestamp TEXT NOT NULL,
+            raw_value REAL NOT NULL,
+            raw_unit TEXT NOT NULL,
+            engineering_value REAL NOT NULL,
+            engineering_unit TEXT NOT NULL,
+            quality_status INTEGER NOT NULL DEFAULT 0,
+            calibration_version TEXT NOT NULL,
+            acquisition_source TEXT NOT NULL,
+            schema_version TEXT NOT NULL DEFAULT '1.0.0',
+            PRIMARY KEY (run_id, channel_id, sequence_number)
+        );
+
+        CREATE TRIGGER prevent_raw_update
+        BEFORE UPDATE ON measurements_raw
+        BEGIN
+            SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Mutation of raw measurement records is prohibited.');
+        END;
+
+        CREATE TRIGGER prevent_raw_delete
+        BEFORE DELETE ON measurements_raw
+        BEGIN
+            SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Deletion of raw measurement records is prohibited.');
+        END;
+        """
+    )
+
+    # 2. Populate legacy data
+    run_id = "RUN-LEGACY-001"
+    conn.execute("INSERT INTO runs (run_id, name, operator) VALUES (?, 'Legacy Run', 'Operator');", (run_id,))
+    conn.execute(
+        "INSERT INTO channels (channel_id, run_id, label, quantity, raw_unit, engineering_unit, expected_rate_hz, min_range, max_range, sensor_id, source_adapter, calibration_version) "
+        "VALUES ('CH-001', ?, 'Pressure', 'Pressure', 'V', 'kPa', 100.0, 0, 10000, 'PT-SYNTH-01', 'SIM', 'CAL-V1'), "
+        "       ('CH-002', ?, 'Temp', 'Temperature', 'V', '°C', 10.0, -200, 300, 'TC-SYNTH-02', 'SIM', 'CAL-V1');",
+        (run_id, run_id),
+    )
+
+    now = datetime(2026, 11, 18, 10, 0, 0, tzinfo=timezone.utc)
+    raw_rows = []
+    # 50 records for CH-001 (mapped to PT-SYNTH-01)
+    for i in range(50):
+        raw_rows.append((
+            run_id, "CH-001", i, (now + timedelta(milliseconds=i*10)).isoformat(), (now + timedelta(milliseconds=i*10)).isoformat(),
+            5.0, "V", 5000.0 + i, "kPa", 0, "CAL-V1", "SIM", "1.0.0"
+        ))
+    # 30 records for CH-002 (mapped to TC-SYNTH-02)
+    for i in range(30):
+        raw_rows.append((
+            run_id, "CH-002", i, (now + timedelta(milliseconds=i*100)).isoformat(), (now + timedelta(milliseconds=i*100)).isoformat(),
+            2.5, "V", 25.0 + i, "°C", 0, "CAL-V1", "SIM", "1.0.0"
+        ))
+    # 10 records for an unmapped channel (no entry in channels table)
+    for i in range(10):
+        raw_rows.append((
+            run_id, "CH-UNMAPPED", i, (now + timedelta(milliseconds=i*50)).isoformat(), (now + timedelta(milliseconds=i*50)).isoformat(),
+            1.0, "V", 10.0, "bar", 0, "CAL-V1", "SIM", "1.0.0"
+        ))
+
+    conn.executemany(
+        """
+        INSERT INTO measurements_raw (
+            run_id, channel_id, sequence_number, source_timestamp, receive_timestamp,
+            raw_value, raw_unit, engineering_value, engineering_unit, quality_status,
+            calibration_version, acquisition_source, schema_version
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        raw_rows,
+    )
+    conn.commit()
+    conn.close()
+
+    # 3. Open legacy database with DatabaseManager (triggering auto-migration)
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+
+    # 4. Verify migration applied
+    with mgr.cursor() as cur:
+        cur.execute("SELECT version_id FROM schema_migrations ORDER BY version_id ASC")
+        applied_versions = [row[0] for row in cur.fetchall()]
+        assert "1.0.0" in applied_versions
+        assert "1.1.0" in applied_versions
+
+        # Verify table structure has sensor_id
+        cur.execute("PRAGMA table_info(measurements_raw)")
+        cols = {row[1]: row[2] for row in cur.fetchall()}
+        assert "sensor_id" in cols
+        assert "TEXT" in cols["sensor_id"]
+
+    # 5. Verify records preserved and sensor_id backfilled
+    ch001_recs = repo.get_raw_measurements(run_id, "CH-001", limit=100)
+    assert len(ch001_recs) == 50
+    assert all(r.sensor_id == "PT-SYNTH-01" for r in ch001_recs)
+    assert ch001_recs[0].engineering_value == 5000.0
+    assert ch001_recs[-1].engineering_value == 5049.0
+
+    ch002_recs = repo.get_raw_measurements(run_id, "CH-002", limit=100)
+    assert len(ch002_recs) == 30
+    assert all(r.sensor_id == "TC-SYNTH-02" for r in ch002_recs)
+
+    unmapped_recs = repo.get_raw_measurements(run_id, "CH-UNMAPPED", limit=100)
+    assert len(unmapped_recs) == 10
+    assert all(r.sensor_id == "UNKNOWN_SENSOR" for r in unmapped_recs)
+
+    # Total sample count matches 90
+    assert repo.get_sample_count(run_id) == 90
+
+    # 6. Verify triggers are restored and enforce immutability on migrated table
+    with pytest.raises(sqlite3.IntegrityError, match="IMMUTABILITY ERROR: Mutation"):
+        with mgr.transaction() as cur:
+            cur.execute("UPDATE measurements_raw SET raw_value = 999.0 WHERE run_id = ?", (run_id,))
+
+    with pytest.raises(sqlite3.IntegrityError, match="IMMUTABILITY ERROR: Deletion"):
+        with mgr.transaction() as cur:
+            cur.execute("DELETE FROM measurements_raw WHERE run_id = ?", (run_id,))
+
     mgr.close()

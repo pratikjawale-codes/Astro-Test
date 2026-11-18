@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Generator
 
+from astra_test.storage.migrations import apply_migrations
 from astra_test.storage.schema import CREATE_SCHEMA_SQL, SCHEMA_VERSION
 
 logger = logging.getLogger("astra_test.storage.connection")
@@ -56,18 +57,13 @@ class DatabaseManager:
         return conn
 
     def _initialize_schema(self) -> None:
-        """Applies initial schema DDL and records migration version."""
+        """Applies initial schema DDL and runs pending migrations."""
         with self.transaction() as cur:
             cur.executescript(CREATE_SCHEMA_SQL)
 
-            # Record schema migration version
-            cur.execute("SELECT version_id FROM schema_migrations WHERE version_id = ?", (SCHEMA_VERSION,))
-            if not cur.fetchone():
-                now_utc = datetime.now(timezone.utc).isoformat()
-                cur.execute(
-                    "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
-                    (SCHEMA_VERSION, now_utc, "Initial ASTRA-TEST persistence schema v1.0.0"),
-                )
+        with self._lock:
+            apply_migrations(self._conn)
+
         logger.info("Database schema v%s initialized for: %s", SCHEMA_VERSION, self.db_path)
 
     @contextmanager
