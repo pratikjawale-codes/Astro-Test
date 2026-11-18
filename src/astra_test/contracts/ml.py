@@ -68,6 +68,13 @@ class MLEvaluationMetrics(BaseModel):
     model_type: MLModelType
     model_version: str = "1.0.0"
     baseline_run_id: str | None = None  # None if zero-training statistical detector
+    baseline_source: str = "DISTINCT_SYNTHETIC_RUN"  # DISTINCT_SYNTHETIC_RUN, EXPLORATORY_SELF_RUN, etc.
+    baseline_samples_used: int = 0
+    baseline_filtered_count: int = 0  # Number of non-GOOD / non-finite samples excluded
+    is_held_out: bool = True  # Strictly False if trained on evaluation run or using unverified proxy
+    is_proxy_evaluation: bool = False  # True if quality status flags used as proxy ground truth
+    satisfies_held_out_acceptance: bool = True  # True only if distinct clean baseline AND explicit fault truth
+    ground_truth_provenance: str = "EXPLICIT_FAULT_INJECTIONS"  # EXPLICIT_FAULT_INJECTIONS, PROXY_QUALITY_FLAGS, etc.
     evaluation_run_id: str
     channel_id: str
     evaluated_timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

@@ -85,7 +85,7 @@ class RunAnalysisView(QWidget):
         # Also refresh baseline training run selector for ML
         self.cb_ml_baseline.blockSignals(True)
         self.cb_ml_baseline.clear()
-        self.cb_ml_baseline.addItem("(Self) Clean Inliers from Target Run", "")
+        self.cb_ml_baseline.addItem("(Exploratory Only) Target Run Inliers — No Held-Out Claim", "")
 
         if self.coordinator and hasattr(self.coordinator, "repository"):
             try:
@@ -103,6 +103,7 @@ class RunAnalysisView(QWidget):
             self.cb_run.setCurrentIndex(0)
         self.cb_run.blockSignals(False)
         self.cb_ml_baseline.blockSignals(False)
+        self._on_ml_baseline_changed()
 
         # Refresh ML evaluations table for selected run
         self.refresh_ml_evaluations()
@@ -112,6 +113,7 @@ class RunAnalysisView(QWidget):
         idx = self.cb_run.findData(run_id)
         if idx >= 0:
             self.cb_run.setCurrentIndex(idx)
+        self._on_ml_baseline_changed()
         self.refresh_ml_evaluations()
 
     def _build_ui(self) -> None:
@@ -459,8 +461,13 @@ class RunAnalysisView(QWidget):
         self.cb_ml_baseline = QComboBox()
         self.cb_ml_baseline.setMinimumWidth(220)
         self.cb_ml_baseline.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
-        self.cb_ml_baseline.addItem("(Self) Clean Inliers from Target Run", "")
+        self.cb_ml_baseline.addItem("(Exploratory Only) Target Run Inliers — No Held-Out Claim", "")
+        self.cb_ml_baseline.currentIndexChanged.connect(self._on_ml_baseline_changed)
         ctrl_layout.addWidget(self.cb_ml_baseline)
+
+        self.lbl_ml_baseline_badge = QLabel("BASELINE: (EXPLORATORY ONLY) — NO HELD-OUT CLAIM")
+        self.lbl_ml_baseline_badge.setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: 700; padding: 2px 6px; background-color: #451a03; border-radius: 4px; border: 1px solid #b45309;")
+        ctrl_layout.addWidget(self.lbl_ml_baseline_badge)
 
         ctrl_layout.addWidget(QLabel("Model:"))
         self.cb_ml_model_type = QComboBox()
@@ -499,6 +506,17 @@ class RunAnalysisView(QWidget):
         ctrl_layout.addWidget(self.lbl_ml_status)
         ctrl_layout.addStretch(1)
         ml_layout.addWidget(ml_ctrl_frame)
+
+        # Acceptance Gate Banner Frame
+        gate_frame = QFrame()
+        gate_frame.setStyleSheet("background-color: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 4px 8px;")
+        gate_layout = QHBoxLayout(gate_frame)
+        gate_layout.setContentsMargins(6, 4, 6, 4)
+        self.lbl_ml_gate_status = QLabel("HELD-OUT ACCEPTANCE GATE: AWAITING EVALUATION")
+        self.lbl_ml_gate_status.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 600; padding: 2px 6px;")
+        gate_layout.addWidget(self.lbl_ml_gate_status)
+        gate_layout.addStretch(1)
+        ml_layout.addWidget(gate_frame)
 
         # 3. Metric Summary Cards
         ml_cards_layout = QHBoxLayout()
@@ -587,10 +605,10 @@ class RunAnalysisView(QWidget):
         et_vbox.addWidget(lbl_et_title)
 
         self.table_ml_evaluations = QTableWidget()
-        self.table_ml_evaluations.setColumnCount(11)
+        self.table_ml_evaluations.setColumnCount(14)
         self.table_ml_evaluations.setHorizontalHeaderLabels([
-            "Evaluation Time", "Model", "Channel", "Samples", "GT Faults",
-            "Predicted", "Precision", "Recall", "F1-Score", "Delay (s)", "FAR / 1k"
+            "Evaluation Time", "Model", "Channel", "Held-Out Gate", "Baseline Source",
+            "GT Provenance", "Samples", "GT Faults", "Predicted", "Precision", "Recall", "F1-Score", "Delay (s)", "FAR / 1k"
         ])
         self.table_ml_evaluations.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table_ml_evaluations.verticalHeader().setVisible(False)
@@ -950,7 +968,20 @@ class RunAnalysisView(QWidget):
         self.lbl_ts_cursor.setText(f"t={mouse_point.x():.2f}s, y={mouse_point.y():.2f}")
 
     def _on_run_selection_changed(self) -> None:
+        self._on_ml_baseline_changed()
         self.refresh_ml_evaluations()
+
+    def _on_ml_baseline_changed(self) -> None:
+        if not hasattr(self, "lbl_ml_baseline_badge") or not hasattr(self, "cb_ml_baseline") or not hasattr(self, "cb_run"):
+            return
+        eval_run = self.cb_run.currentData()
+        base_run = self.cb_ml_baseline.currentData()
+        if not base_run or (eval_run and base_run == eval_run):
+            self.lbl_ml_baseline_badge.setText("BASELINE: (EXPLORATORY ONLY) — NO HELD-OUT CLAIM")
+            self.lbl_ml_baseline_badge.setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: 700; padding: 2px 6px; background-color: #451a03; border-radius: 4px; border: 1px solid #b45309;")
+        else:
+            self.lbl_ml_baseline_badge.setText("BASELINE: DISTINCT RUN — HELD-OUT ELIGIBLE")
+            self.lbl_ml_baseline_badge.setStyleSheet("color: #10b981; font-size: 10px; font-weight: 700; padding: 2px 6px; background-color: #064e3b; border-radius: 4px; border: 1px solid #059669;")
 
     # -------------------------------------------------------------------------
     # Exploratory ML Anomaly Detection Actions (Stage 9)
@@ -989,12 +1020,15 @@ class RunAnalysisView(QWidget):
         self.btn_run_ml.setEnabled(False)
         self.lbl_ml_status.setText(f"Starting {model_name} evaluation...")
 
+        allow_self_run = not baseline_run_id or (baseline_run_id == eval_run_id)
+
         self._ml_worker = MLEvaluationWorker(
             repository=repo,
             evaluation_run_id=eval_run_id,
             baseline_run_id=baseline_run_id if baseline_run_id else None,
             channel_id=channel_id,
             model_config=config,
+            allow_self_run=allow_self_run,
             operator="Lead Analyst",
             parent=self,
         )
@@ -1051,6 +1085,29 @@ class RunAnalysisView(QWidget):
         self.card_ml_far.lbl_val.setText(f"{metrics.false_alarm_rate_per_1000:.1f} / 1k")
         self.card_ml_detections.lbl_val.setText(f"TP:{metrics.true_positives} FP:{metrics.false_positives} FN:{metrics.false_negatives}")
 
+        # Update Held-Out Acceptance Gate Banner
+        if hasattr(self, "lbl_ml_gate_status"):
+            if metrics.satisfies_held_out_acceptance:
+                gate_text = (
+                    f"HELD-OUT ACCEPTANCE GATE: SATISFIED (Baseline: {metrics.baseline_source} "
+                    f"[Used={metrics.baseline_samples_used}, Excluded={metrics.baseline_filtered_count}] | "
+                    f"GT: {metrics.ground_truth_provenance})"
+                )
+                self.lbl_ml_gate_status.setText(gate_text)
+                self.lbl_ml_gate_status.setStyleSheet(
+                    "color: #10b981; font-weight: 700; font-size: 11px; padding: 4px 8px; background-color: #064e3b; border-radius: 4px; border: 1px solid #059669;"
+                )
+            else:
+                gate_text = (
+                    f"HELD-OUT ACCEPTANCE GATE: NOT SATISFIED (Source: {metrics.baseline_source} "
+                    f"[Used={metrics.baseline_samples_used}, Excluded={metrics.baseline_filtered_count}] | "
+                    f"GT: {metrics.ground_truth_provenance})"
+                )
+                self.lbl_ml_gate_status.setText(gate_text)
+                self.lbl_ml_gate_status.setStyleSheet(
+                    "color: #f59e0b; font-weight: 700; font-size: 11px; padding: 4px 8px; background-color: #451a03; border-radius: 4px; border: 1px solid #b45309;"
+                )
+
         if records:
             t0 = records[0].source_timestamp
             times = [(r.source_timestamp - t0).total_seconds() for r in records]
@@ -1082,18 +1139,27 @@ class RunAnalysisView(QWidget):
         for idx, ev in enumerate(evals):
             ts_str = ev.evaluated_timestamp.strftime("%Y-%m-%d %H:%M:%S")
             delay_str = f"{ev.detection_delay_seconds:.2f}s" if ev.detection_delay_seconds is not None else "N/A"
+            gate_str = "SATISFIED" if ev.satisfies_held_out_acceptance else ("PROXY" if ev.is_proxy_evaluation else "EXPLORATORY")
+            gate_item = QTableWidgetItem(gate_str)
+            if ev.satisfies_held_out_acceptance:
+                gate_item.setForeground(Qt.GlobalColor.green)
+            else:
+                gate_item.setForeground(Qt.GlobalColor.yellow)
 
             self.table_ml_evaluations.setItem(idx, 0, QTableWidgetItem(ts_str))
             self.table_ml_evaluations.setItem(idx, 1, QTableWidgetItem(ev.model_name))
             self.table_ml_evaluations.setItem(idx, 2, QTableWidgetItem(ev.channel_id))
-            self.table_ml_evaluations.setItem(idx, 3, QTableWidgetItem(str(ev.total_samples)))
-            self.table_ml_evaluations.setItem(idx, 4, QTableWidgetItem(str(ev.ground_truth_count)))
-            self.table_ml_evaluations.setItem(idx, 5, QTableWidgetItem(str(ev.predicted_count)))
-            self.table_ml_evaluations.setItem(idx, 6, QTableWidgetItem(f"{ev.precision * 100:.1f}%"))
-            self.table_ml_evaluations.setItem(idx, 7, QTableWidgetItem(f"{ev.recall * 100:.1f}%"))
-            self.table_ml_evaluations.setItem(idx, 8, QTableWidgetItem(f"{ev.f1_score:.3f}"))
-            self.table_ml_evaluations.setItem(idx, 9, QTableWidgetItem(delay_str))
-            self.table_ml_evaluations.setItem(idx, 10, QTableWidgetItem(f"{ev.false_alarm_rate_per_1000:.1f}"))
+            self.table_ml_evaluations.setItem(idx, 3, gate_item)
+            self.table_ml_evaluations.setItem(idx, 4, QTableWidgetItem(ev.baseline_source))
+            self.table_ml_evaluations.setItem(idx, 5, QTableWidgetItem(ev.ground_truth_provenance))
+            self.table_ml_evaluations.setItem(idx, 6, QTableWidgetItem(str(ev.total_samples)))
+            self.table_ml_evaluations.setItem(idx, 7, QTableWidgetItem(str(ev.ground_truth_count)))
+            self.table_ml_evaluations.setItem(idx, 8, QTableWidgetItem(str(ev.predicted_count)))
+            self.table_ml_evaluations.setItem(idx, 9, QTableWidgetItem(f"{ev.precision * 100:.1f}%"))
+            self.table_ml_evaluations.setItem(idx, 10, QTableWidgetItem(f"{ev.recall * 100:.1f}%"))
+            self.table_ml_evaluations.setItem(idx, 11, QTableWidgetItem(f"{ev.f1_score:.3f}"))
+            self.table_ml_evaluations.setItem(idx, 12, QTableWidgetItem(delay_str))
+            self.table_ml_evaluations.setItem(idx, 13, QTableWidgetItem(f"{ev.false_alarm_rate_per_1000:.1f}"))
 
     # -------------------------------------------------------------------------
     # Export Helpers

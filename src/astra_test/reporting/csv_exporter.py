@@ -439,7 +439,7 @@ class CSVBundleExporter:
                 ])
 
     def _write_ml_evaluations_csv(self, path: Path, evaluations: list[MLEvaluationMetrics]) -> None:
-        """Writes exploratory ML evaluation records matching 100% of SQLite ml_evaluations columns."""
+        """Writes exploratory ML evaluation records matching 100% of SQLite ml_evaluations columns and provenance."""
         with path.open("w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f, lineterminator="\n")
             writer.writerow([
@@ -449,6 +449,13 @@ class CSVBundleExporter:
                 "baseline_run_id",
                 "evaluation_run_id",
                 "channel_id",
+                "baseline_source",
+                "baseline_samples_used",
+                "baseline_filtered_count",
+                "is_held_out",
+                "is_proxy_evaluation",
+                "satisfies_held_out_acceptance",
+                "ground_truth_provenance",
                 "evaluated_timestamp",
                 "total_samples",
                 "ground_truth_count",
@@ -476,6 +483,13 @@ class CSVBundleExporter:
                     m.baseline_run_id or "",
                     m.evaluation_run_id,
                     m.channel_id,
+                    m.baseline_source,
+                    m.baseline_samples_used,
+                    m.baseline_filtered_count,
+                    m.is_held_out,
+                    m.is_proxy_evaluation,
+                    m.satisfies_held_out_acceptance,
+                    m.ground_truth_provenance,
                     m.evaluated_timestamp.isoformat(),
                     m.total_samples,
                     m.ground_truth_count,

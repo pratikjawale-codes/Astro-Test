@@ -440,13 +440,29 @@ def test_ml_worker_asynchronous_execution_and_thread_isolation(repo: TelemetryRe
     records = _create_synthetic_records("RUN-WORKER-TEST", "CH-WORKER", count=150, fault_indices=[70, 71, 72])
     repo.insert_raw_measurements_batch(records)
 
+    base_run = TestRunRecord(
+        run_id="RUN-WORKER-BASE",
+        name="Worker Baseline Run",
+        operator="Test Engineer",
+        test_plan_version="1.0.0",
+        software_version="0.1.0",
+        status=RunState.COMPLETED,
+        start_time=datetime.now(timezone.utc),
+        is_synthetic=True,
+    )
+    repo.create_run(base_run)
+    repo.register_channels("RUN-WORKER-BASE", [channel])
+    base_records = _create_synthetic_records("RUN-WORKER-BASE", "CH-WORKER", count=120)
+    repo.insert_raw_measurements_batch(base_records)
+
     config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, z_threshold=3.0, window_size=10)
     worker = MLEvaluationWorker(
         repository=repo,
         evaluation_run_id="RUN-WORKER-TEST",
-        baseline_run_id=None,
+        baseline_run_id="RUN-WORKER-BASE",
         channel_id="CH-WORKER",
         model_config=config,
+        ground_truth_intervals=[(records[70].source_timestamp, records[72].source_timestamp)],
     )
 
     emitted_results: list[tuple[MLEvaluationMetrics, list[AnomalyScoreRecord]]] = []
@@ -470,6 +486,9 @@ def test_ml_worker_asynchronous_execution_and_thread_isolation(repo: TelemetryRe
 
     assert metrics.channel_id == "CH-WORKER"
     assert metrics.evaluation_run_id == "RUN-WORKER-TEST"
+    assert metrics.baseline_run_id == "RUN-WORKER-BASE"
+    assert metrics.is_held_out is True
+    assert metrics.satisfies_held_out_acceptance is True
     assert len(scores) == 150
     assert metrics.disclaimer == MANDATORY_ML_DISCLAIMER
 
@@ -595,6 +614,13 @@ def test_pdf_report_and_csv_bundle_ml_integration(repo: TelemetryRepository, tmp
         model_type=MLModelType.ISOLATION_FOREST,
         model_version="1.0.0",
         baseline_run_id=run_id,
+        baseline_source=f"DISTINCT_SYNTHETIC_RUN: {run_id}",
+        baseline_samples_used=100,
+        baseline_filtered_count=0,
+        is_held_out=True,
+        is_proxy_evaluation=False,
+        satisfies_held_out_acceptance=True,
+        ground_truth_provenance="EXPLICIT_FAULT_INJECTIONS",
         evaluation_run_id=run_id,
         channel_id="CH-PRESS-01",
         total_samples=100,
@@ -645,6 +671,9 @@ def test_pdf_report_and_csv_bundle_ml_integration(repo: TelemetryRepository, tmp
     # Verify model evaluation values in PDF table
     assert "Isolation" in pdf_text
     assert "CH-PRESS-01" in pdf_text
+    assert "Baseline Source:" in pdf_text
+    assert "Ground-Truth Provenance:" in pdf_text
+    assert "SATISFIED" in pdf_text
 
     # 2. CSV Bundle Export & Verification
     csv_exporter = CSVBundleExporter(repo)
@@ -669,11 +698,17 @@ def test_pdf_report_and_csv_bundle_ml_integration(repo: TelemetryRepository, tmp
             assert "model_name" in header
             assert "disclaimer" in header
             assert "detection_delay_seconds" in header
+            assert "baseline_source" in header
+            assert "satisfies_held_out_acceptance" in header
+            assert "ground_truth_provenance" in header
 
             row = next(reader)
             assert row[0] == "IsolationForest_Stage9"
             assert row[1] == "ISOLATION_FOREST"
             assert row[5] == "CH-PRESS-01"
+            assert row[6] == f"DISTINCT_SYNTHETIC_RUN: {run_id}"
+            assert row[11] == "True"  # satisfies_held_out_acceptance
+            assert row[12] == "EXPLICIT_FAULT_INJECTIONS"
             assert MANDATORY_ML_DISCLAIMER in row[-2]
 
         # Verify manifest.json contains ml_evaluations record count
@@ -681,3 +716,365 @@ def test_pdf_report_and_csv_bundle_ml_integration(repo: TelemetryRepository, tmp
             manifest_data = json.loads(f.read().decode("utf-8"))
             assert "ml_evaluations" in manifest_data["record_counts"]
             assert manifest_data["record_counts"]["ml_evaluations"] == 1
+
+
+# ============================================================================
+# Regression Tests: REQ-ML-001 Baseline & Ground-Truth Provenance Enforcements
+# ============================================================================
+
+def test_ml_worker_rejects_same_run_baseline_for_held_out(repo: TelemetryRepository):
+    """REQ-ML-001: Worker rejects identical baseline and evaluation run when allow_self_run=False."""
+    run_id = "RUN-SAME-BASE"
+    repo.create_run(TestRunRecord(
+        run_id=run_id, name="Same Run Base", operator="QA",
+        test_plan_version="1.0.0", software_version="0.1.0",
+        status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+    ))
+    channel = ChannelConfig(
+        channel_id="CH-SAME", label="Same Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-SAME", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(run_id, [channel])
+    records = _create_synthetic_records(run_id, "CH-SAME", count=60)
+    repo.insert_raw_measurements_batch(records)
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+
+    # 1. Held-Out Evaluation Mode (allow_self_run=False) -> Must reject same run!
+    worker_held_out = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=run_id,
+        baseline_run_id=run_id,
+        channel_id="CH-SAME",
+        model_config=config,
+        allow_self_run=False,
+    )
+    errors: list[str] = []
+    worker_held_out.failed_evaluation.connect(errors.append)
+    worker_held_out.run()
+
+    assert len(errors) == 1
+    assert "REQ-ML-001 Violation: Baseline run cannot be identical to evaluation run" in errors[0]
+    assert "Held-out evaluation requires a distinct baseline run" in errors[0]
+
+    # 2. Exploratory Self-Run Mode (allow_self_run=True) -> Permitted but labeled exploratory with NO held-out claim
+    worker_exploratory = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=run_id,
+        baseline_run_id=run_id,
+        channel_id="CH-SAME",
+        model_config=config,
+        allow_self_run=True,
+    )
+    results: list[MLEvaluationMetrics] = []
+    worker_exploratory.finished_evaluation.connect(lambda m, _: results.append(m))
+    worker_exploratory.run()
+
+    assert len(results) == 1
+    m = results[0]
+    assert m.is_held_out is False
+    assert m.satisfies_held_out_acceptance is False
+    assert "EXPLORATORY_SELF_RUN" in m.baseline_source
+
+
+def test_ml_worker_rejects_missing_or_nonexistent_baseline(repo: TelemetryRepository):
+    """REQ-ML-001: Worker rejects missing or non-existent baseline runs for held-out evaluation."""
+    run_id = "RUN-EVAL-MISSING"
+    repo.create_run(TestRunRecord(
+        run_id=run_id, name="Missing Baseline Eval", operator="QA",
+        test_plan_version="1.0.0", software_version="0.1.0",
+        status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+    ))
+    channel = ChannelConfig(
+        channel_id="CH-MISS", label="Missing Test", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-MISS", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(run_id, [channel])
+    repo.insert_raw_measurements_batch(_create_synthetic_records(run_id, "CH-MISS", count=50))
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+
+    # 1. Missing baseline (None) with allow_self_run=False
+    worker_missing = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=run_id,
+        baseline_run_id=None,
+        channel_id="CH-MISS",
+        model_config=config,
+        allow_self_run=False,
+    )
+    errors: list[str] = []
+    worker_missing.failed_evaluation.connect(errors.append)
+    worker_missing.run()
+
+    assert len(errors) == 1
+    assert "REQ-ML-001 Violation: A distinct baseline test run is required for held-out evaluation" in errors[0]
+
+    # 2. Non-existent baseline run ID
+    worker_nonexistent = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=run_id,
+        baseline_run_id="RUN-NONEXISTENT-999",
+        channel_id="CH-MISS",
+        model_config=config,
+        allow_self_run=False,
+    )
+    errors_ne: list[str] = []
+    worker_nonexistent.failed_evaluation.connect(errors_ne.append)
+    worker_nonexistent.run()
+
+    assert len(errors_ne) == 1
+    assert "Baseline run 'RUN-NONEXISTENT-999' not found in database" in errors_ne[0]
+
+
+def test_ml_worker_rejects_contaminated_baseline(repo: TelemetryRepository):
+    """REQ-ML-001: Worker rejects baseline runs with > 5% non-GOOD / non-finite samples."""
+    eval_run_id = "RUN-EVAL-CONTAM"
+    base_run_id = "RUN-BASE-CONTAM"
+    for r_id in (eval_run_id, base_run_id):
+        repo.create_run(TestRunRecord(
+            run_id=r_id, name="Contam Run", operator="QA",
+            test_plan_version="1.0.0", software_version="0.1.0",
+            status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+        ))
+    channel = ChannelConfig(
+        channel_id="CH-CONTAM", label="Contam Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-CONTAM", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(eval_run_id, [channel])
+    repo.register_channels(base_run_id, [channel])
+
+    repo.insert_raw_measurements_batch(_create_synthetic_records(eval_run_id, "CH-CONTAM", count=80))
+
+    # Baseline with 10 defective out of 100 samples (10% contaminated > 5% limit)
+    base_records = [
+        r.model_copy(update={"quality_status": QualityStatus.OUT_OF_RANGE.value}) if i < 10 else r
+        for i, r in enumerate(_create_synthetic_records(base_run_id, "CH-CONTAM", count=100))
+    ]
+    repo.insert_raw_measurements_batch(base_records)
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+    worker = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=eval_run_id,
+        baseline_run_id=base_run_id,
+        channel_id="CH-CONTAM",
+        model_config=config,
+        allow_self_run=False,
+    )
+    errors: list[str] = []
+    worker.failed_evaluation.connect(errors.append)
+    worker.run()
+
+    assert len(errors) == 1
+    assert "is contaminated (10/100 non-GOOD/non-finite samples, 10.0%)" in errors[0]
+    assert "REQ-ML-001 requires a clean baseline" in errors[0]
+
+
+def test_ml_worker_rejects_insufficient_baseline(repo: TelemetryRepository):
+    """REQ-ML-001: Worker rejects baseline runs with fewer than max(20, W) clean samples."""
+    eval_run_id = "RUN-EVAL-INSUF"
+    base_run_id = "RUN-BASE-INSUF"
+    for r_id in (eval_run_id, base_run_id):
+        repo.create_run(TestRunRecord(
+            run_id=r_id, name="Insuff Run", operator="QA",
+            test_plan_version="1.0.0", software_version="0.1.0",
+            status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+        ))
+    channel = ChannelConfig(
+        channel_id="CH-INSUF", label="Insuf Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-INSUF", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(eval_run_id, [channel])
+    repo.register_channels(base_run_id, [channel])
+
+    repo.insert_raw_measurements_batch(_create_synthetic_records(eval_run_id, "CH-INSUF", count=60))
+    # Baseline with only 12 valid samples (< 20 minimum required)
+    repo.insert_raw_measurements_batch(_create_synthetic_records(base_run_id, "CH-INSUF", count=12))
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+    worker = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=eval_run_id,
+        baseline_run_id=base_run_id,
+        channel_id="CH-INSUF",
+        model_config=config,
+        allow_self_run=False,
+    )
+    errors: list[str] = []
+    worker.failed_evaluation.connect(errors.append)
+    worker.run()
+
+    assert len(errors) == 1
+    assert "has insufficient valid samples (found 12, required at least 20)" in errors[0]
+
+
+def test_ml_worker_trains_only_on_finite_good_samples(repo: TelemetryRepository):
+    """REQ-ML-001: Worker filters non-GOOD/non-finite samples within tolerance and trains strictly on clean samples."""
+    eval_run_id = "RUN-EVAL-CLEAN"
+    base_run_id = "RUN-BASE-CLEAN"
+    for r_id in (eval_run_id, base_run_id):
+        repo.create_run(TestRunRecord(
+            run_id=r_id, name="Clean Filter Run", operator="QA",
+            test_plan_version="1.0.0", software_version="0.1.0",
+            status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+        ))
+    channel = ChannelConfig(
+        channel_id="CH-CLEAN", label="Clean Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-CLEAN", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(eval_run_id, [channel])
+    repo.register_channels(base_run_id, [channel])
+
+    eval_recs = _create_synthetic_records(eval_run_id, "CH-CLEAN", count=100, fault_indices=[40, 41, 42])
+    repo.insert_raw_measurements_batch(eval_recs)
+
+    # 100 baseline records with 2 non-GOOD samples (2% <= 5% threshold)
+    raw_base = _create_synthetic_records(base_run_id, "CH-CLEAN", count=100)
+    base_recs = []
+    for i, r in enumerate(raw_base):
+        if i == 10:
+            base_recs.append(r.model_copy(update={"quality_status": QualityStatus.SPIKE_DETECTED.value}))
+        elif i == 20:
+            base_recs.append(r.model_copy(update={"quality_status": QualityStatus.OUT_OF_RANGE.value}))
+        else:
+            base_recs.append(r)
+    repo.insert_raw_measurements_batch(base_recs)
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+    fault_interval = [(eval_recs[40].source_timestamp, eval_recs[42].source_timestamp)]
+
+    worker = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=eval_run_id,
+        baseline_run_id=base_run_id,
+        channel_id="CH-CLEAN",
+        model_config=config,
+        ground_truth_intervals=fault_interval,
+        allow_self_run=False,
+    )
+    results: list[MLEvaluationMetrics] = []
+    worker.finished_evaluation.connect(lambda m, _: results.append(m))
+    worker.run()
+
+    assert len(results) == 1
+    m = results[0]
+    assert m.baseline_samples_used == 98
+    assert m.baseline_filtered_count == 2
+    assert m.is_held_out is True
+    assert m.is_proxy_evaluation is False
+    assert m.satisfies_held_out_acceptance is True
+    assert m.ground_truth_provenance == "EXPLICIT_FAULT_INJECTION_INTERVALS"
+
+
+def test_ml_worker_quality_flags_without_injected_faults_marked_proxy(repo: TelemetryRepository):
+    """REQ-ML-001: Quality flags without explicit fault injections mark evaluation as proxy and fail held-out acceptance."""
+    eval_run_id = "RUN-EVAL-PROXY"
+    base_run_id = "RUN-BASE-PROXY"
+    for r_id in (eval_run_id, base_run_id):
+        repo.create_run(TestRunRecord(
+            run_id=r_id, name="Proxy Run", operator="QA",
+            test_plan_version="1.0.0", software_version="0.1.0",
+            status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+        ))
+    channel = ChannelConfig(
+        channel_id="CH-PROXY", label="Proxy Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-PROXY", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(eval_run_id, [channel])
+    repo.register_channels(base_run_id, [channel])
+
+    # Clean distinct baseline
+    repo.insert_raw_measurements_batch(_create_synthetic_records(base_run_id, "CH-PROXY", count=100))
+
+    # Eval records have quality status flags (e.g. duplicate sequence) but NO explicit fault annotations or intervals
+    raw_eval = _create_synthetic_records(eval_run_id, "CH-PROXY", count=100)
+    eval_recs = [
+        r.model_copy(update={"quality_status": QualityStatus.DUPLICATE_SEQ.value}) if i in (50, 51) else r
+        for i, r in enumerate(raw_eval)
+    ]
+    repo.insert_raw_measurements_batch(eval_recs)
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+    worker = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=eval_run_id,
+        baseline_run_id=base_run_id,
+        channel_id="CH-PROXY",
+        model_config=config,
+        allow_self_run=False,
+    )
+    results: list[MLEvaluationMetrics] = []
+    worker.finished_evaluation.connect(lambda m, _: results.append(m))
+    worker.run()
+
+    assert len(results) == 1
+    m = results[0]
+    # Clearly marked as proxy and PREVENTED from satisfying held-out acceptance!
+    assert m.is_proxy_evaluation is True
+    assert m.is_held_out is False
+    assert m.satisfies_held_out_acceptance is False
+    assert "PROXY_QUALITY_FLAGS" in m.ground_truth_provenance
+    assert "DOES NOT SATISFY HELD-OUT ACCEPTANCE" in m.ground_truth_provenance
+
+
+def test_run_analysis_view_ui_baseline_selection_and_provenance(repo: TelemetryRepository, qapp: QApplication):
+    """Verify RunAnalysisView dynamic baseline badge, held-out gate banner, and evaluations table provenance."""
+    eval_run_id = "RUN-UI-EVAL"
+    base_run_id = "RUN-UI-BASE"
+    for r_id in (eval_run_id, base_run_id):
+        repo.create_run(TestRunRecord(
+            run_id=r_id, name=f"UI Test {r_id}", operator="QA",
+            test_plan_version="1.0.0", software_version="0.1.0",
+            status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+        ))
+    channel = ChannelConfig(
+        channel_id="CH-001", label="UI Test Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-UI", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(eval_run_id, [channel])
+    repo.register_channels(base_run_id, [channel])
+
+    repo.insert_raw_measurements_batch(_create_synthetic_records(eval_run_id, "CH-001", count=100, fault_indices=[50, 51]))
+    repo.insert_raw_measurements_batch(_create_synthetic_records(base_run_id, "CH-001", count=100))
+
+    class MockCoordinator:
+        def __init__(self, repository):
+            self.repository = repository
+            self.channels = {"CH-001": channel}
+
+    view = RunAnalysisView()
+    view.set_coordinator(MockCoordinator(repo))
+    view.select_run(eval_run_id)
+    qapp.processEvents()
+
+    # 1. Default baseline is Exploratory Target Run inliers -> Badge shows NO HELD-OUT CLAIM
+    assert "(EXPLORATORY ONLY)" in view.lbl_ml_baseline_badge.text()
+
+    # 2. Select distinct baseline run -> Badge shows HELD-OUT ELIGIBLE
+    idx = view.cb_ml_baseline.findData(base_run_id)
+    assert idx >= 0
+    view.cb_ml_baseline.setCurrentIndex(idx)
+    qapp.processEvents()
+    assert "DISTINCT RUN — HELD-OUT ELIGIBLE" in view.lbl_ml_baseline_badge.text()
+
+    # 3. Trigger evaluation synchronously with distinct baseline
+    view.run_ml_evaluation(sync=True)
+    qapp.processEvents()
+
+    # 4. Verify gate status banner updated
+    assert "HELD-OUT ACCEPTANCE GATE:" in view.lbl_ml_gate_status.text()
+
+    # 5. Verify table has 14 columns and records gate
+    assert view.table_ml_evaluations.columnCount() == 14
+    assert view.table_ml_evaluations.rowCount() >= 1
+    gate_item = view.table_ml_evaluations.item(0, 3)
+    assert gate_item is not None
+    assert gate_item.text() in ("SATISFIED", "EXPLORATORY", "PROXY")

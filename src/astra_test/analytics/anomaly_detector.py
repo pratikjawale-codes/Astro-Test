@@ -270,6 +270,12 @@ class ModelEvaluator:
         model_name: str = "IsolationForest",
         model_type: MLModelType = MLModelType.ISOLATION_FOREST,
         baseline_run_id: str | None = None,
+        baseline_source: str = "DISTINCT_SYNTHETIC_RUN",
+        baseline_samples_used: int = 0,
+        baseline_filtered_count: int = 0,
+        is_held_out: bool = True,
+        is_proxy_evaluation: bool = False,
+        ground_truth_provenance: str = "EXPLICIT_FAULT_INJECTIONS",
         evaluation_run_id: str = "",
         channel_id: str = "",
         features_used: list[str] | None = None,
@@ -278,12 +284,21 @@ class ModelEvaluator:
         """
         Computes formal evaluation metrics against ground-truth fault intervals.
         """
+        satisfies_acceptance = bool(is_held_out and not is_proxy_evaluation)
+
         total = len(predictions)
         if total == 0:
             return MLEvaluationMetrics(
                 model_name=model_name,
                 model_type=model_type,
                 baseline_run_id=baseline_run_id,
+                baseline_source=baseline_source,
+                baseline_samples_used=baseline_samples_used,
+                baseline_filtered_count=baseline_filtered_count,
+                is_held_out=is_held_out,
+                is_proxy_evaluation=is_proxy_evaluation,
+                satisfies_held_out_acceptance=satisfies_acceptance,
+                ground_truth_provenance=ground_truth_provenance,
                 evaluation_run_id=evaluation_run_id,
                 channel_id=channel_id,
                 total_samples=0,
@@ -360,6 +375,13 @@ class ModelEvaluator:
             model_name=model_name,
             model_type=model_type,
             baseline_run_id=baseline_run_id,
+            baseline_source=baseline_source,
+            baseline_samples_used=baseline_samples_used,
+            baseline_filtered_count=baseline_filtered_count,
+            is_held_out=is_held_out,
+            is_proxy_evaluation=is_proxy_evaluation,
+            satisfies_held_out_acceptance=satisfies_acceptance,
+            ground_truth_provenance=ground_truth_provenance,
             evaluation_run_id=evaluation_run_id,
             channel_id=channel_id,
             total_samples=total,

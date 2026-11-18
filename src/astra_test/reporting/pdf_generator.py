@@ -993,10 +993,26 @@ class PDFReportGenerator:
             story.append(disclaimer_box)
             story.append(Spacer(1, 6))
 
+            # Provenance Details for Each Evaluation
+            for m in ml_evaluations:
+                gate_status = "SATISFIED (Held-Out Acceptance)" if m.satisfies_held_out_acceptance else "NOT SATISFIED (Exploratory / Proxy Evaluation)"
+                gate_color = "#15803d" if m.satisfies_held_out_acceptance else "#b45309"
+                prov_text = (
+                    f"<b>Model:</b> {m.model_name} &nbsp;|&nbsp; "
+                    f"<b>Channel:</b> {m.channel_id} &nbsp;|&nbsp; "
+                    f"<b>Held-Out Acceptance:</b> <font color='{gate_color}'><b>{gate_status}</b></font><br/>"
+                    f"<b>Baseline Source:</b> {m.baseline_source} "
+                    f"(Samples Used: {m.baseline_samples_used}, Filtered: {m.baseline_filtered_count}) &nbsp;|&nbsp; "
+                    f"<b>Ground-Truth Provenance:</b> {m.ground_truth_provenance}"
+                )
+                story.append(Paragraph(prov_text, td_style))
+                story.append(Spacer(1, 4))
+
             ml_table_data = [
                 [
                     Paragraph("<b>Model</b>", th_style),
                     Paragraph("<b>Channel</b>", th_style),
+                    Paragraph("<b>Gate</b>", th_style),
                     Paragraph("<b>Samples</b>", th_style),
                     Paragraph("<b>GT Count</b>", th_style),
                     Paragraph("<b>Predicted</b>", th_style),
@@ -1009,10 +1025,12 @@ class PDFReportGenerator:
             ]
             for m in ml_evaluations:
                 delay_str = f"{m.detection_delay_seconds:.2f}s" if m.detection_delay_seconds is not None else "N/A"
+                gate_str = "SATISFIED" if m.satisfies_held_out_acceptance else "PROXY/EXPL."
                 ml_table_data.append(
                     [
                         Paragraph(f"<b>{m.model_name}</b>", td_style),
                         Paragraph(m.channel_id, td_style),
+                        Paragraph(gate_str, td_style),
                         Paragraph(str(m.total_samples), td_style),
                         Paragraph(str(m.ground_truth_count), td_style),
                         Paragraph(str(m.predicted_count), td_style),
@@ -1023,7 +1041,7 @@ class PDFReportGenerator:
                         Paragraph(f"{m.false_alarm_rate_per_1000:.2f}", td_style),
                     ]
                 )
-            ml_col_w = [70, 48, 44, 46, 46, 50, 46, 46, 50, 58]
+            ml_col_w = [66, 42, 54, 38, 42, 42, 42, 40, 40, 44, 54]
             ml_table = Table(ml_table_data, colWidths=ml_col_w)
             ml_table.setStyle(
                 TableStyle(
