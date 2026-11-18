@@ -4,6 +4,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
+from astra_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
 from astra_test.contracts.annotation import RunAnnotation
 from astra_test.contracts.audit import AuditEvent
 from astra_test.contracts.analysis import RunAnalysisSummary
@@ -444,6 +445,34 @@ class TelemetryRepository:
                 ),
             )
 
+    def get_alarm_rules(self, active_only: bool = True) -> list[AlarmRule]:
+        """Retrieves registered advisory alarm rules from the database."""
+        query = "SELECT * FROM alarm_rules"
+        if active_only:
+            query += " WHERE is_active = 1"
+        query += " ORDER BY rule_id ASC"
+
+        with self.db.cursor() as cur:
+            cur.execute(query)
+            rows = cur.fetchall()
+
+        return [
+            AlarmRule(
+                rule_id=row["rule_id"],
+                rule_version=row["rule_version"],
+                channel_id=row["channel_id"],
+                rule_type=AlarmRuleType(row["rule_type"]),
+                severity=EventSeverity(row["severity"]),
+                threshold_value=row["threshold_value"],
+                persistence_seconds=row["persistence_seconds"],
+                hysteresis_value=row["hysteresis_value"],
+                description=row["description"],
+                is_active=bool(row["is_active"]),
+                is_synthetic=bool(row["is_synthetic"]),
+            )
+            for row in rows
+        ]
+
     def insert_event(self, event: EventRecord) -> None:
         """Inserts a triggered advisory event."""
         with self.db.transaction() as cur:
@@ -639,10 +668,56 @@ class TelemetryRepository:
             )
             return cur.lastrowid or 0
 
-    def get_audit_logs(self, limit: int = 100) -> list[AuditEvent]:
-        """Retrieves recent audit log entries."""
+    def get_audit_logs(self, limit: int | None = 100) -> list[AuditEvent]:
+        """Retrieves recent audit log entries, or all entries without truncation if limit is None."""
+        query = "SELECT * FROM audit_log ORDER BY rowid DESC"
+        params: list[int] = []
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(limit)
+
         with self.db.cursor() as cursor:
-            cursor.execute("SELECT * FROM audit_log ORDER BY rowid DESC LIMIT ?", (limit,))
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
+
+        return [
+            AuditEvent(
+                audit_id=row["audit_id"],
+                actor=row["actor"],
+                action=row["action"],
+                object_type=row["object_type"],
+                object_id=row["object_id"],
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+                before_state=row["before_state"],
+                after_state=row["after_state"],
+                reason=row["reason"],
+            )
+            for row in rows
+        ]
+
+    def get_audit_logs_for_run(self, run_id: str, limit: int | None = None) -> list[AuditEvent]:
+        """
+        Retrieves audit entries specifically associated with the target run_id.
+        Matches object_id, child events of the run, or references in reason/state.
+        Strictly excludes entries belonging exclusively to other runs.
+        """
+        query = """
+            SELECT * FROM audit_log
+            WHERE object_id = ?
+               OR object_id IN (SELECT event_id FROM events WHERE run_id = ?)
+               OR reason LIKE ?
+               OR before_state LIKE ?
+               OR after_state LIKE ?
+            ORDER BY rowid ASC
+        """
+        wildcard = f"%{run_id}%"
+        params: list[str | int] = [run_id, run_id, wildcard, wildcard, wildcard]
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(limit)
+
+        with self.db.cursor() as cursor:
+            cursor.execute(query, params)
             rows = cursor.fetchall()
 
         return [

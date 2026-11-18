@@ -18,7 +18,12 @@ class ReportConfig(BaseModel):
     include_plots: bool = Field(default=True, description="Whether to render and embed static signal trend plots")
     include_events: bool = Field(default=True, description="Whether to include alarm and event lifecycle history")
     include_stats: bool = Field(default=True, description="Whether to include comprehensive signal statistics")
+    include_rules: bool = Field(default=True, description="Whether to include active alarm rule configuration snapshot")
     output_path: Path | None = Field(default=None, description="Custom target destination path")
+    generation_timestamp: datetime | None = Field(
+        default=None,
+        description="Optional fixed generation timestamp for deterministic report re-compilation and verification",
+    )
 
 
 class ReportManifest(BaseModel):

@@ -47,7 +47,7 @@ class CSVBundleExporter:
         channels = self.repository.get_channels(run_id)
         events = self.repository.get_events_for_run(run_id)
         derived_measurements = self.repository.get_derived_measurements(run_id)
-        audit_logs = self.repository.get_audit_logs(limit=5000)
+        audit_logs = self.repository.get_audit_logs_for_run(run_id, limit=None)
 
         # Retrieve raw records per channel
         records_by_channel: dict[str, list[MeasurementRecord]] = {}
@@ -118,6 +118,7 @@ class CSVBundleExporter:
                 total_records=total_records,
                 derived_count=len(derived_measurements),
                 event_count=len(events),
+                audit_count=len(audit_logs),
             )
 
             # Package to target (ZIP archive or folder copy)
@@ -440,6 +441,7 @@ class CSVBundleExporter:
         total_records: int,
         derived_count: int,
         event_count: int,
+        audit_count: int = 0,
     ) -> None:
         file_entries: dict[str, dict[str, Any]] = {}
         for f in bundle_files:
@@ -456,11 +458,13 @@ class CSVBundleExporter:
             "export_timestamp": gen_timestamp.isoformat(),
             "software_version": run.software_version or "0.1.0",
             "is_synthetic": True,
+            "is_truncated": False,
             "safety_notice": "SYNTHETIC — NOT ASTROBASE DATA • MONITORING ONLY • NO ACTUATION AUTHORITY",
             "record_counts": {
                 "measurements_raw": total_records,
                 "measurements_derived": derived_count,
                 "events": event_count,
+                "audit_logs": audit_count,
             },
             "bundle_files": file_entries,
         }

@@ -5,6 +5,7 @@ Generates publication-quality PDF documents using ReportLab Platypus and headles
 """
 
 import hashlib
+import json
 import logging
 import tempfile
 from datetime import datetime, timezone
@@ -31,11 +32,13 @@ from reportlab.platypus import (
 )
 
 from astra_test.analytics.signal_analyzer import SignalAnalyzer
+from astra_test.contracts.alarm_rule import AlarmRule, get_default_alarm_rules
 from astra_test.contracts.analysis import RunAnalysisSummary
 from astra_test.contracts.audit import AuditEvent
 from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.event import EventRecord
 from astra_test.contracts.measurement import MeasurementRecord
+from astra_test.contracts.quality_status import QualityStatus
 from astra_test.contracts.report import ReportConfig, ReportManifest
 from astra_test.contracts.run import TestRunRecord
 from astra_test.storage.repository import TelemetryRepository
@@ -46,14 +49,16 @@ logger = logging.getLogger("astra_test.reporting.pdf")
 class NumberedCanvas(canvas.Canvas):
     """
     Two-pass canvas for dynamic total page count calculation ('Page X of Y'),
-    running headers, and running footers.
+    running headers, running footers, and bit-for-bit invariant determinism.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs["invariant"] = 1  # Enforce deterministic ReportLab document signatures
         super().__init__(*args, **kwargs)
         self._saved_page_states: list[dict[str, Any]] = []
         self.doc_title: str = "ASTRA-TEST Telemetry Report"
         self.run_id: str = ""
+        self.gen_timestamp_str: str = ""
 
     def showPage(self) -> None:
         self._saved_page_states.append(dict(self.__dict__))
@@ -87,7 +92,8 @@ class NumberedCanvas(canvas.Canvas):
         self.setLineWidth(0.5)
         self.line(54, 46, page_w - 54, 46)
 
-        footer_left = "ASTRA-TEST v0.1.0 • SYNTHETIC DATA • ADVISORY MONITORING ONLY"
+        ts_note = f"Generated: {self.gen_timestamp_str}" if self.gen_timestamp_str else "Synthetic Benchmark"
+        footer_left = f"ASTRA-TEST v0.1.0 • {ts_note} • ADVISORY MONITORING ONLY"
         self.drawString(54, 34, footer_left)
 
         page_info = f"Page {self._pageNumber} of {total_pages}"
@@ -116,6 +122,18 @@ class PDFReportGenerator:
         channels = self.repository.get_channels(run_id)
         events = self.repository.get_events_for_run(run_id)
 
+        # Retrieve active alarm rules
+        rules = self.repository.get_alarm_rules(active_only=True)
+        if not rules and run.config_snapshot_json:
+            try:
+                cfg_snap = json.loads(run.config_snapshot_json)
+                if "rules" in cfg_snap:
+                    rules = [AlarmRule.model_validate(r) for r in cfg_snap["rules"]]
+            except Exception:
+                pass
+        if not rules:
+            rules = get_default_alarm_rules()
+
         # Retrieve raw records for each channel
         records_by_channel: dict[str, list[MeasurementRecord]] = {}
         for ch in channels:
@@ -132,8 +150,10 @@ class PDFReportGenerator:
                 logger.warning("Could not compute complete analysis summary for report: %s", e)
                 summary = None
 
+        # Resolve generation timestamp
+        gen_timestamp = config.generation_timestamp or datetime.now(timezone.utc)
+
         # Resolve destination path
-        gen_timestamp = datetime.now(timezone.utc)
         if config.output_path:
             out_file = Path(config.output_path)
         else:
@@ -143,6 +163,9 @@ class PDFReportGenerator:
             out_file = reports_dir / f"ASTRA_Report_{run_id}_{ts_slug}.pdf"
 
         out_file.parent.mkdir(parents=True, exist_ok=True)
+
+        # Calculate exact quality metrics
+        quality_metrics = self.compute_quality_metrics(records_by_channel, channels, run)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             temp_path = Path(tmp_dir)
@@ -159,7 +182,9 @@ class PDFReportGenerator:
                 channels=channels,
                 records_by_channel=records_by_channel,
                 events=events,
+                rules=rules,
                 summary=summary,
+                quality_metrics=quality_metrics,
                 config=config,
                 gen_timestamp=gen_timestamp,
                 plot_images=plot_images,
@@ -200,6 +225,118 @@ class PDFReportGenerator:
         logger.info("PDF report compiled successfully: %s (SHA-256: %s)", out_file, sha256_hash[:12])
 
         return manifest
+
+    @staticmethod
+    def compute_quality_metrics(
+        records_by_channel: dict[str, list[MeasurementRecord]],
+        channels: list[ChannelConfig],
+        run: TestRunRecord | None = None,
+    ) -> dict[str, Any]:
+        """
+        Computes exact data quality metrics per channel and aggregate for the run:
+        missing-sample rate, duplicate count, out-of-order count, and dropout intervals.
+        """
+        metrics: dict[str, dict[str, Any]] = {}
+        total_valid = 0
+        total_missing = 0
+        total_duplicates = 0
+        total_out_of_order = 0
+        total_dropouts = 0
+        total_dropout_duration_s = 0.0
+
+        for ch in channels:
+            recs = records_by_channel.get(ch.channel_id, [])
+            n_total = len(recs)
+
+            expected_dt = 1.0 / ch.expected_rate_hz if ch.expected_rate_hz > 0 else 0.02
+            dropout_thresh = max(1.5, 1.5 * expected_dt)
+
+            missing_count = 0
+            duplicate_count = 0
+            out_of_order_count = 0
+            dropout_intervals: list[tuple[datetime, datetime, float]] = []
+
+            for i in range(1, n_total):
+                prev = recs[i - 1]
+                curr = recs[i]
+
+                # 1. Missing sequence gap
+                gap = curr.sequence_number - prev.sequence_number
+                if gap > 1:
+                    missing_count += (gap - 1)
+
+                # 2. Duplicate sequence
+                if curr.sequence_number == prev.sequence_number:
+                    duplicate_count += 1
+
+                # 3. Out-of-order sequence or reversed timestamp
+                if curr.sequence_number < prev.sequence_number or curr.source_timestamp < prev.source_timestamp:
+                    out_of_order_count += 1
+
+                # 4. Dropout interval
+                dt = (curr.source_timestamp - prev.source_timestamp).total_seconds()
+                if dt > dropout_thresh or bool(curr.quality_status & QualityStatus.STALE_DROPOUT.value):
+                    dropout_intervals.append((prev.source_timestamp, curr.source_timestamp, dt))
+
+            # Quality status bitmask inclusions
+            flagged_missing = sum(1 for r in recs if bool(r.quality_status & QualityStatus.MISSING_SEQ.value))
+            flagged_dups = sum(1 for r in recs if bool(r.quality_status & QualityStatus.DUPLICATE_SEQ.value))
+            flagged_ooo = sum(1 for r in recs if bool(r.quality_status & QualityStatus.OUT_OF_ORDER.value))
+
+            missing_count = max(missing_count, flagged_missing)
+            duplicate_count = max(duplicate_count, flagged_dups)
+            out_of_order_count = max(out_of_order_count, flagged_ooo)
+
+            expected_samples = n_total + missing_count
+            missing_rate = (missing_count / expected_samples * 100.0) if expected_samples > 0 else 0.0
+
+            n_flagged = sum(1 for r in recs if r.quality_status != 0)
+            n_valid = n_total - n_flagged
+            dropout_duration = sum(iv[2] for iv in dropout_intervals)
+
+            metrics[ch.channel_id] = {
+                "channel_id": ch.channel_id,
+                "total_samples": n_total,
+                "valid_samples": n_valid,
+                "missing_count": missing_count,
+                "missing_rate_pct": missing_rate,
+                "duplicate_count": duplicate_count,
+                "out_of_order_count": out_of_order_count,
+                "dropout_count": len(dropout_intervals),
+                "dropout_duration_s": dropout_duration,
+                "dropout_intervals": dropout_intervals,
+                "flagged_count": n_flagged,
+            }
+
+            total_valid += n_valid
+            total_missing += missing_count
+            total_duplicates += duplicate_count
+            total_out_of_order += out_of_order_count
+            total_dropouts += len(dropout_intervals)
+            total_dropout_duration_s += dropout_duration
+
+        # Reconcile with run summary counts if recorded
+        if run:
+            total_missing = max(total_missing, run.total_missing)
+            total_duplicates = max(total_duplicates, run.total_duplicates)
+
+        total_samples_all = sum(len(r) for r in records_by_channel.values())
+        total_exp = total_samples_all + total_missing
+        aggregate_missing_rate = (total_missing / total_exp * 100.0) if total_exp > 0 else 0.0
+
+        return {
+            "channels": metrics,
+            "aggregate": {
+                "total_samples": total_samples_all,
+                "valid_samples": total_valid,
+                "missing_count": total_missing,
+                "missing_rate_pct": aggregate_missing_rate,
+                "duplicate_count": total_duplicates,
+                "out_of_order_count": total_out_of_order,
+                "dropout_count": total_dropouts,
+                "dropout_duration_s": total_dropout_duration_s,
+            },
+        }
 
     def _render_plots(
         self,
@@ -280,7 +417,9 @@ class PDFReportGenerator:
         channels: list[ChannelConfig],
         records_by_channel: dict[str, list[MeasurementRecord]],
         events: list[EventRecord],
+        rules: list[AlarmRule],
         summary: RunAnalysisSummary | None,
+        quality_metrics: dict[str, Any],
         config: ReportConfig,
         gen_timestamp: datetime,
         plot_images: list[Path],
@@ -330,7 +469,7 @@ class PDFReportGenerator:
             "TableHeader",
             parent=styles["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=7.5,
+            fontSize=7.2,
             leading=9,
             textColor=colors.white,
         )
@@ -338,8 +477,8 @@ class PDFReportGenerator:
             "TableCell",
             parent=styles["Normal"],
             fontName="Helvetica",
-            fontSize=7.5,
-            leading=9.5,
+            fontSize=7.0,
+            leading=9.0,
             textColor=colors.HexColor("#1e293b"),
         )
         banner_text_style = ParagraphStyle(
@@ -479,45 +618,118 @@ class PDFReportGenerator:
         story.append(ch_table)
         story.append(Spacer(1, 8))
 
-        # 4. Quality & Data Completeness Metrics
-        story.append(Paragraph("3. Telemetry Quality & Completeness Audit", h2_style))
+        # 4. Active Advisory Alarm Rule Snapshot (REQ-REP-001 Sec. 2)
+        if config.include_rules and rules:
+            story.append(Paragraph("3. Active Advisory Alarm Rule Configuration Snapshot", h2_style))
+            rule_table_data = [
+                [
+                    Paragraph("<b>Rule ID</b>", th_style),
+                    Paragraph("<b>Channel</b>", th_style),
+                    Paragraph("<b>Type</b>", th_style),
+                    Paragraph("<b>Severity</b>", th_style),
+                    Paragraph("<b>Threshold</b>", th_style),
+                    Paragraph("<b>Persist (s)</b>", th_style),
+                    Paragraph("<b>Hysteresis</b>", th_style),
+                    Paragraph("<b>Description</b>", th_style),
+                ]
+            ]
+            for r in rules:
+                ch_target = r.channel_id or "SYSTEM"
+                rule_table_data.append(
+                    [
+                        Paragraph(r.rule_id, td_style),
+                        Paragraph(ch_target, td_style),
+                        Paragraph(r.rule_type.value if hasattr(r.rule_type, "value") else str(r.rule_type), td_style),
+                        Paragraph(f"<b>{r.severity.value}</b>", td_style),
+                        Paragraph(f"{r.threshold_value:.2f}", td_style),
+                        Paragraph(f"{r.persistence_seconds:.2f}", td_style),
+                        Paragraph(f"{r.hysteresis_value:.2f}", td_style),
+                        Paragraph(r.description or "-", td_style),
+                    ]
+                )
+            rule_col_w = [90, 48, 65, 45, 48, 44, 44, 120]
+            rule_table = Table(rule_table_data, colWidths=rule_col_w)
+            rule_table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#475569")),
+                        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                        ("TOPPADDING", (0, 0), (-1, -1), 3),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+                    ]
+                )
+            )
+            story.append(rule_table)
+            story.append(Spacer(1, 8))
+
+        # 5. Quality & Data Completeness Metrics (REQ-REP-001 Sec. 3)
+        story.append(Paragraph("4. Telemetry Quality & Completeness Audit", h2_style))
         qc_table_data = [
             [
                 Paragraph("<b>Channel ID</b>", th_style),
-                Paragraph("<b>Valid Samples</b>", th_style),
-                Paragraph("<b>Missing</b>", th_style),
+                Paragraph("<b>Samples</b>", th_style),
+                Paragraph("<b>Missing (Rate)</b>", th_style),
                 Paragraph("<b>Duplicates</b>", th_style),
-                Paragraph("<b>Flagged / Defective</b>", th_style),
-                Paragraph("<b>Completeness Rate</b>", th_style),
+                Paragraph("<b>Out-of-Order</b>", th_style),
+                Paragraph("<b>Dropouts (Dur)</b>", th_style),
                 Paragraph("<b>Integrity Status</b>", th_style),
             ]
         ]
+        ch_qm = quality_metrics["channels"]
         for ch in channels:
-            recs = records_by_channel.get(ch.channel_id, [])
-            n_total = len(recs)
-            n_flagged = sum(1 for r in recs if r.quality_status != 0)
-            n_valid = n_total - n_flagged
-            comp_rate = (n_valid / n_total * 100.0) if n_total > 0 else 100.0
-            status_text = "NOMINAL (100%)" if (n_flagged == 0 and n_total > 0) else ("DEGRADED" if n_flagged > 0 else "NO DATA")
+            m = ch_qm.get(ch.channel_id, {})
+            n_tot = m.get("total_samples", 0)
+            n_miss = m.get("missing_count", 0)
+            miss_rate = m.get("missing_rate_pct", 0.0)
+            n_dup = m.get("duplicate_count", 0)
+            n_ooo = m.get("out_of_order_count", 0)
+            n_drop = m.get("dropout_count", 0)
+            drop_dur = m.get("dropout_duration_s", 0.0)
+            n_flagged = m.get("flagged_count", 0)
+
+            miss_str = f"{n_miss} ({miss_rate:.2f}%)"
+            drop_str = f"{n_drop} ({drop_dur:.2f}s)" if n_drop > 0 else "0 (0.0s)"
+            status_text = "NOMINAL (100%)" if (n_flagged == 0 and n_miss == 0 and n_tot > 0) else ("DEGRADED" if n_flagged > 0 or n_miss > 0 else "NO DATA")
+
             qc_table_data.append(
                 [
                     Paragraph(ch.channel_id, td_style),
-                    Paragraph(str(n_valid), td_style),
-                    Paragraph(str(run.total_missing), td_style),
-                    Paragraph(str(run.total_duplicates), td_style),
-                    Paragraph(str(n_flagged), td_style),
-                    Paragraph(f"{comp_rate:.2f}%", td_style),
+                    Paragraph(str(n_tot), td_style),
+                    Paragraph(miss_str, td_style),
+                    Paragraph(str(n_dup), td_style),
+                    Paragraph(str(n_ooo), td_style),
+                    Paragraph(drop_str, td_style),
                     Paragraph(f"<b>{status_text}</b>", td_style),
                 ]
             )
-        qc_col_w = [60, 75, 60, 65, 80, 80, 84]
+
+        # Append aggregate total row
+        agg = quality_metrics["aggregate"]
+        agg_drop_str = f"{agg['dropout_count']} ({agg['dropout_duration_s']:.2f}s)" if agg['dropout_count'] > 0 else "0 (0.0s)"
+        qc_table_data.append(
+            [
+                Paragraph("<b>TOTAL / RUN</b>", td_style),
+                Paragraph(f"<b>{agg['total_samples']}</b>", td_style),
+                Paragraph(f"<b>{agg['missing_count']} ({agg['missing_rate_pct']:.2f}%)</b>", td_style),
+                Paragraph(f"<b>{agg['duplicate_count']}</b>", td_style),
+                Paragraph(f"<b>{agg['out_of_order_count']}</b>", td_style),
+                Paragraph(f"<b>{agg_drop_str}</b>", td_style),
+                Paragraph("<b>OVERALL RUN METRIC</b>", td_style),
+            ]
+        )
+
+        qc_col_w = [64, 55, 75, 55, 65, 85, 105]
         qc_table = Table(qc_table_data, colWidths=qc_col_w)
         qc_table.setStyle(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f766e")),
                     ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
-                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#f8fafc")]),
+                    ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#e2e8f0")),
                     ("TOPPADDING", (0, 0), (-1, -1), 3),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
                     ("LEFTPADDING", (0, 0), (-1, -1), 4),
@@ -528,9 +740,9 @@ class PDFReportGenerator:
         story.append(qc_table)
         story.append(Spacer(1, 8))
 
-        # 5. Signal Statistics (REQ-SIG-001)
+        # 6. Signal Statistics (REQ-REP-001 Sec. 4 & REQ-SIG-001)
         if config.include_stats and summary and summary.channel_stats:
-            story.append(Paragraph("4. Signal Time-Domain Statistics", h2_style))
+            story.append(Paragraph("5. Signal Time-Domain Statistics", h2_style))
             stats_table_data = [
                 [
                     Paragraph("<b>Channel</b>", th_style),
@@ -576,19 +788,19 @@ class PDFReportGenerator:
             story.append(stats_table)
             story.append(Spacer(1, 8))
 
-        # 6. Static Signal Plots
+        # 7. Static Signal Plots (REQ-REP-001 Sec. 6)
         if plot_images:
             story.append(KeepTogether([
-                Paragraph("5. Signal Trends & Spectral Diagnostics", h2_style),
+                Paragraph("6. Signal Trends & Spectral Diagnostics", h2_style),
                 Spacer(1, 2),
             ]))
             for img_path in plot_images:
                 story.append(Image(str(img_path), width=6.8 * inch, height=3.0 * inch))
                 story.append(Spacer(1, 6))
 
-        # 7. Advisory Alarm & Event History
+        # 8. Advisory Alarm & Event History (REQ-REP-001 Sec. 5)
         if config.include_events:
-            story.append(Paragraph("6. Advisory Alarm & Anomaly Event History", h2_style))
+            story.append(Paragraph("7. Advisory Alarm & Anomaly Event History", h2_style))
             if events:
                 evt_table_data = [
                     [
@@ -597,15 +809,41 @@ class PDFReportGenerator:
                         Paragraph("<b>Sev</b>", th_style),
                         Paragraph("<b>Obs vs Limit</b>", th_style),
                         Paragraph("<b>Detected (UTC)</b>", th_style),
+                        Paragraph("<b>Cleared (UTC)</b>", th_style),
+                        Paragraph("<b>Persist (s)</b>", th_style),
                         Paragraph("<b>Status</b>", th_style),
-                        Paragraph("<b>Reviewer Notes</b>", th_style),
+                        Paragraph("<b>Acknowledgement</b>", th_style),
+                        Paragraph("<b>Review Details & Notes</b>", th_style),
                     ]
                 ]
                 for ev in events:
                     ch_info = ev.channel_id or "SYSTEM"
                     obs_lim = f"{ev.observed_value:.2f} / {ev.configured_limit:.2f}"
                     det_str = ev.detected_timestamp.strftime("%H:%M:%S")
-                    rev_info = f"{ev.review_actor or '-'}: {ev.review_note or '-'}" if ev.review_actor else "-"
+                    clr_str = ev.cleared_timestamp.strftime("%H:%M:%S") if ev.cleared_timestamp else "Active"
+
+                    # Calculate persistence duration
+                    if ev.cleared_timestamp:
+                        duration_s = (ev.cleared_timestamp - ev.detected_timestamp).total_seconds()
+                        dur_str = f"{duration_s:.2f}s"
+                    else:
+                        dur_str = "Active"
+
+                    # Acknowledgement details
+                    if ev.acknowledgement_actor:
+                        ack_ts = ev.acknowledgement_timestamp.strftime("%H:%M:%S") if ev.acknowledgement_timestamp else ""
+                        ack_str = f"{ev.acknowledgement_actor} ({ack_ts})"
+                    else:
+                        ack_str = "-"
+
+                    # Review details
+                    if ev.review_actor:
+                        rev_ts = ev.review_timestamp.strftime("%H:%M:%S") if ev.review_timestamp else ""
+                        rev_note = ev.review_note or ""
+                        rev_str = f"<b>{ev.review_actor}</b> ({rev_ts}): {rev_note}"
+                    else:
+                        rev_str = "-"
+
                     evt_table_data.append(
                         [
                             Paragraph(ev.event_id, td_style),
@@ -613,11 +851,14 @@ class PDFReportGenerator:
                             Paragraph(f"<b>{ev.severity.value}</b>", td_style),
                             Paragraph(obs_lim, td_style),
                             Paragraph(det_str, td_style),
+                            Paragraph(clr_str, td_style),
+                            Paragraph(dur_str, td_style),
                             Paragraph(ev.lifecycle_status.value, td_style),
-                            Paragraph(rev_info, td_style),
+                            Paragraph(ack_str, td_style),
+                            Paragraph(rev_str, td_style),
                         ]
                     )
-                evt_col_w = [65, 85, 45, 65, 60, 65, 119]
+                evt_col_w = [55, 60, 35, 45, 40, 40, 40, 45, 65, 79]
                 evt_table = Table(evt_table_data, colWidths=evt_col_w)
                 evt_table.setStyle(
                     TableStyle(
@@ -627,8 +868,8 @@ class PDFReportGenerator:
                             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
                             ("TOPPADDING", (0, 0), (-1, -1), 3),
                             ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-                            ("LEFTPADDING", (0, 0), (-1, -1), 3),
-                            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 2),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 2),
                         ]
                     )
                 )
@@ -637,9 +878,9 @@ class PDFReportGenerator:
                 story.append(Paragraph("<i>No advisory alarms or anomaly events were triggered during this run.</i>", body_style))
             story.append(Spacer(1, 10))
 
-        # 8. Sign-off & Verification Block
+        # 9. Sign-off & Verification Block
         story.append(KeepTogether([
-            Paragraph("7. Test Sign-Off & Traceability Provenance", h2_style),
+            Paragraph("8. Test Sign-Off & Traceability Provenance", h2_style),
             Spacer(1, 4),
             Table(
                 [
@@ -667,12 +908,13 @@ class PDFReportGenerator:
             ),
         ]))
 
-        # Custom canvas with run metadata
+        # Custom canvas with run metadata and invariant reproducibility
         class RunNumberedCanvas(NumberedCanvas):
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 super().__init__(*args, **kwargs)
                 self.run_id = run.run_id
                 self.doc_title = config.title
+                self.gen_timestamp_str = gen_timestamp.strftime("%Y-%m-%d %H:%M:%S UTC")
 
         doc = SimpleDocTemplate(
             str(output_path),
