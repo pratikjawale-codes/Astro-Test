@@ -1139,7 +1139,11 @@ class RunAnalysisView(QWidget):
         for idx, ev in enumerate(evals):
             ts_str = ev.evaluated_timestamp.strftime("%Y-%m-%d %H:%M:%S")
             delay_str = f"{ev.detection_delay_seconds:.2f}s" if ev.detection_delay_seconds is not None else "N/A"
-            gate_str = "SATISFIED" if ev.satisfies_held_out_acceptance else ("PROXY" if ev.is_proxy_evaluation else "EXPLORATORY")
+            gate_str = (
+                "SATISFIED"
+                if ev.satisfies_held_out_acceptance
+                else ("PROXY" if ev.is_proxy_evaluation else ("NO FAULTS" if ev.ground_truth_count == 0 else "EXPLORATORY"))
+            )
             gate_item = QTableWidgetItem(gate_str)
             if ev.satisfies_held_out_acceptance:
                 gate_item.setForeground(Qt.GlobalColor.green)

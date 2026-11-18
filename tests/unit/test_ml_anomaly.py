@@ -1077,4 +1077,191 @@ def test_run_analysis_view_ui_baseline_selection_and_provenance(repo: TelemetryR
     assert view.table_ml_evaluations.rowCount() >= 1
     gate_item = view.table_ml_evaluations.item(0, 3)
     assert gate_item is not None
-    assert gate_item.text() in ("SATISFIED", "EXPLORATORY", "PROXY")
+    assert gate_item.text() in ("SATISFIED", "EXPLORATORY", "PROXY", "NO FAULTS")
+
+
+def test_ml_worker_rejects_non_synthetic_baseline_run(repo: TelemetryRepository):
+    """REQ-ML-001: Worker rejects non-synthetic baseline runs for held-out evaluation."""
+    eval_run_id = "RUN-EVAL-SYNTH"
+    base_run_id = "RUN-BASE-NONSYNTH"
+
+    repo.create_run(TestRunRecord(
+        run_id=eval_run_id, name="Synth Eval Run", operator="QA",
+        test_plan_version="1.0.0", software_version="0.1.0",
+        status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+    ))
+    repo.create_run(TestRunRecord(
+        run_id=base_run_id, name="Non-Synth Baseline Run", operator="QA",
+        test_plan_version="1.0.0", software_version="0.1.0",
+        status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=False,
+    ))
+
+    channel = ChannelConfig(
+        channel_id="CH-SYNTH-TEST", label="Test Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-ST", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(eval_run_id, [channel])
+    repo.register_channels(base_run_id, [channel])
+
+    repo.insert_raw_measurements_batch(_create_synthetic_records(eval_run_id, "CH-SYNTH-TEST", count=80))
+    repo.insert_raw_measurements_batch(_create_synthetic_records(base_run_id, "CH-SYNTH-TEST", count=80))
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+    worker = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=eval_run_id,
+        baseline_run_id=base_run_id,
+        channel_id="CH-SYNTH-TEST",
+        model_config=config,
+        allow_self_run=False,
+    )
+    errors: list[str] = []
+    worker.failed_evaluation.connect(errors.append)
+    worker.run()
+
+    assert len(errors) == 1
+    assert "REQ-ML-001 Violation: Baseline run 'RUN-BASE-NONSYNTH' is not marked as synthetic" in errors[0]
+
+
+def test_ml_worker_rejects_non_synthetic_evaluation_run(repo: TelemetryRepository):
+    """REQ-ML-001: Worker rejects non-synthetic evaluation runs for held-out evaluation."""
+    eval_run_id = "RUN-EVAL-NONSYNTH"
+    base_run_id = "RUN-BASE-SYNTH-OK"
+
+    repo.create_run(TestRunRecord(
+        run_id=eval_run_id, name="Non-Synth Eval Run", operator="QA",
+        test_plan_version="1.0.0", software_version="0.1.0",
+        status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=False,
+    ))
+    repo.create_run(TestRunRecord(
+        run_id=base_run_id, name="Synth Baseline Run", operator="QA",
+        test_plan_version="1.0.0", software_version="0.1.0",
+        status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+    ))
+
+    channel = ChannelConfig(
+        channel_id="CH-SYNTH-EVAL", label="Test Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-SE", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(eval_run_id, [channel])
+    repo.register_channels(base_run_id, [channel])
+
+    repo.insert_raw_measurements_batch(_create_synthetic_records(eval_run_id, "CH-SYNTH-EVAL", count=80))
+    repo.insert_raw_measurements_batch(_create_synthetic_records(base_run_id, "CH-SYNTH-EVAL", count=80))
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+    worker = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=eval_run_id,
+        baseline_run_id=base_run_id,
+        channel_id="CH-SYNTH-EVAL",
+        model_config=config,
+        allow_self_run=False,
+    )
+    errors: list[str] = []
+    worker.failed_evaluation.connect(errors.append)
+    worker.run()
+
+    assert len(errors) == 1
+    assert "REQ-ML-001 Violation: Evaluation run 'RUN-EVAL-NONSYNTH' is not marked as synthetic" in errors[0]
+
+
+def test_ml_worker_held_out_clean_run_with_no_ground_truth_fails_acceptance_gate(repo: TelemetryRepository):
+    """REQ-ML-001: A clean run with no injected faults or ground truth must NOT satisfy the held-out acceptance gate."""
+    eval_run_id = "RUN-EVAL-CLEAN-NOGT"
+    base_run_id = "RUN-BASE-CLEAN-OK"
+
+    for r_id in (eval_run_id, base_run_id):
+        repo.create_run(TestRunRecord(
+            run_id=r_id, name="Clean GT Test Run", operator="QA",
+            test_plan_version="1.0.0", software_version="0.1.0",
+            status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+        ))
+
+    channel = ChannelConfig(
+        channel_id="CH-CLEAN-GT", label="Clean GT Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-CGT", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(eval_run_id, [channel])
+    repo.register_channels(base_run_id, [channel])
+
+    # Both baseline and evaluation are 100% nominal (GOOD quality status, no faults)
+    repo.insert_raw_measurements_batch(_create_synthetic_records(eval_run_id, "CH-CLEAN-GT", count=100))
+    repo.insert_raw_measurements_batch(_create_synthetic_records(base_run_id, "CH-CLEAN-GT", count=100))
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+    worker = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=eval_run_id,
+        baseline_run_id=base_run_id,
+        channel_id="CH-CLEAN-GT",
+        model_config=config,
+        ground_truth_intervals=[],  # No explicit intervals provided
+        allow_self_run=False,
+    )
+    results: list[MLEvaluationMetrics] = []
+    worker.finished_evaluation.connect(lambda m, _: results.append(m))
+    worker.run()
+
+    assert len(results) == 1
+    m = results[0]
+    # Distinct synthetic baseline used, so is_held_out is True and not proxy
+    assert m.is_held_out is True
+    assert m.is_proxy_evaluation is False
+    assert m.ground_truth_count == 0
+    # But because there are NO ground truth faults, the held-out acceptance gate MUST NOT be satisfied!
+    assert m.satisfies_held_out_acceptance is False
+    assert "NO_FAULTS_INJECTED" in m.ground_truth_provenance
+
+
+def test_ml_worker_explicit_fault_injection_intervals_satisfy_gate(repo: TelemetryRepository):
+    """REQ-ML-001: Explicit fault injection intervals on a held-out run satisfy the acceptance gate."""
+    eval_run_id = "RUN-EVAL-EXPLICIT-OK"
+    base_run_id = "RUN-BASE-EXPLICIT-OK"
+
+    for r_id in (eval_run_id, base_run_id):
+        repo.create_run(TestRunRecord(
+            run_id=r_id, name="Explicit Fault Run", operator="QA",
+            test_plan_version="1.0.0", software_version="0.1.0",
+            status=RunState.COMPLETED, start_time=datetime.now(timezone.utc), is_synthetic=True,
+        ))
+
+    channel = ChannelConfig(
+        channel_id="CH-EXP-OK", label="Explicit Fault Channel", quantity="Pressure", raw_unit="V",
+        engineering_unit="bar", expected_rate_hz=10.0, min_range=0.0, max_range=100.0,
+        sensor_id="SN-EXP", source_adapter="SYNTHETIC", calibration_version="1.0.0",
+    )
+    repo.register_channels(eval_run_id, [channel])
+    repo.register_channels(base_run_id, [channel])
+
+    eval_recs = _create_synthetic_records(eval_run_id, "CH-EXP-OK", count=120, fault_indices=[60, 61, 62])
+    repo.insert_raw_measurements_batch(eval_recs)
+    repo.insert_raw_measurements_batch(_create_synthetic_records(base_run_id, "CH-EXP-OK", count=100))
+
+    fault_interval = [(eval_recs[60].source_timestamp, eval_recs[62].source_timestamp)]
+
+    config = MLModelConfig(model_type=MLModelType.STATISTICAL_ZSCORE, window_size=10)
+    worker = MLEvaluationWorker(
+        repository=repo,
+        evaluation_run_id=eval_run_id,
+        baseline_run_id=base_run_id,
+        channel_id="CH-EXP-OK",
+        model_config=config,
+        ground_truth_intervals=fault_interval,
+        allow_self_run=False,
+    )
+    results: list[MLEvaluationMetrics] = []
+    worker.finished_evaluation.connect(lambda m, _: results.append(m))
+    worker.run()
+
+    assert len(results) == 1
+    m = results[0]
+    assert m.is_held_out is True
+    assert m.is_proxy_evaluation is False
+    assert m.ground_truth_count > 0
+    assert m.satisfies_held_out_acceptance is True
+    assert m.ground_truth_provenance == "EXPLICIT_FAULT_INJECTION_INTERVALS"
+

@@ -284,8 +284,6 @@ class ModelEvaluator:
         """
         Computes formal evaluation metrics against ground-truth fault intervals.
         """
-        satisfies_acceptance = bool(is_held_out and not is_proxy_evaluation)
-
         total = len(predictions)
         if total == 0:
             return MLEvaluationMetrics(
@@ -297,7 +295,7 @@ class ModelEvaluator:
                 baseline_filtered_count=baseline_filtered_count,
                 is_held_out=is_held_out,
                 is_proxy_evaluation=is_proxy_evaluation,
-                satisfies_held_out_acceptance=satisfies_acceptance,
+                satisfies_held_out_acceptance=False,
                 ground_truth_provenance=ground_truth_provenance,
                 evaluation_run_id=evaluation_run_id,
                 channel_id=channel_id,
@@ -329,6 +327,12 @@ class ModelEvaluator:
 
         gt_count = sum(1 for gt in gt_flags if gt)
         pred_count = sum(1 for p in predictions if p.is_anomaly)
+
+        # REQ-ML-001 Held-Out Acceptance Gate:
+        # Requires a distinct clean baseline (is_held_out), no proxy quality-flag mapping (not is_proxy_evaluation),
+        # AND non-empty explicit fault-injected ground truth (gt_count > 0). Clean runs with zero faults cannot satisfy the gate.
+        has_explicit_faults = bool(len(ground_truth_intervals) > 0 and gt_count > 0)
+        satisfies_acceptance = bool(is_held_out and not is_proxy_evaluation and has_explicit_faults)
 
         # 3. Precision, Recall, and F1
         if (tp + fp) > 0:

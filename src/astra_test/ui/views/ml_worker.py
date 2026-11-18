@@ -79,6 +79,17 @@ class MLEvaluationWorker(QThread):
                     f"No measurement records found for evaluation run '{self.evaluation_run_id}' and channel '{self.channel_id}'."
                 )
 
+            # Verify evaluation run existence and synthetic status (REQ-ML-001)
+            eval_run = self.repository.get_run(self.evaluation_run_id)
+            if not eval_run:
+                raise ValueError(f"Evaluation run '{self.evaluation_run_id}' not found in database.")
+            if not eval_run.is_synthetic:
+                if not self.allow_self_run:
+                    raise ValueError(
+                        f"REQ-ML-001 Violation: Evaluation run '{self.evaluation_run_id}' is not marked as synthetic. "
+                        "Held-out evaluation requires a verified synthetic evaluation run."
+                    )
+
             # 2. Enforce REQ-ML-001 Baseline Validation
             baseline_records: list[MeasurementRecord] = []
             is_held_out = True
@@ -107,6 +118,12 @@ class MLEvaluationWorker(QThread):
                 base_run = self.repository.get_run(self.baseline_run_id)
                 if not base_run:
                     raise ValueError(f"Baseline run '{self.baseline_run_id}' not found in database.")
+                if not base_run.is_synthetic:
+                    if not self.allow_self_run:
+                        raise ValueError(
+                            f"REQ-ML-001 Violation: Baseline run '{self.baseline_run_id}' is not marked as synthetic. "
+                            "Held-out evaluation requires a verified distinct synthetic baseline run."
+                        )
 
                 self.progress.emit(f"Loading baseline records from run {self.baseline_run_id}...", 20)
                 raw_base = self.repository.get_raw_measurements(self.baseline_run_id, self.channel_id)
@@ -140,10 +157,16 @@ class MLEvaluationWorker(QThread):
                     )
 
                 baseline_records = clean_base
-                baseline_source = f"DISTINCT_SYNTHETIC_RUN: {self.baseline_run_id}"
+                is_synthetic_baseline = bool(base_run.is_synthetic)
+                is_synthetic_eval = bool(eval_run.is_synthetic)
+                if is_synthetic_baseline:
+                    baseline_source = f"DISTINCT_SYNTHETIC_RUN: {self.baseline_run_id}"
+                else:
+                    baseline_source = f"DISTINCT_NON_SYNTHETIC_RUN: {self.baseline_run_id}"
+
                 baseline_samples_used = len(clean_base)
                 baseline_filtered_count = contaminated_count
-                is_held_out = True
+                is_held_out = bool(is_synthetic_baseline and is_synthetic_eval)
 
             else:
                 # 2B. Explicitly Allowed Exploratory Self-Run Path (NO Held-Out Claim)
@@ -225,7 +248,7 @@ class MLEvaluationWorker(QThread):
                         gt_prov = "PROXY_QUALITY_FLAGS (UNVERIFIED PROXY - DOES NOT SATISFY HELD-OUT ACCEPTANCE)"
                     else:
                         is_proxy = False
-                        gt_prov = "NO_FAULTS_INJECTED (CLEAN RUN)"
+                        gt_prov = "NO_FAULTS_INJECTED (CLEAN RUN - ZERO GROUND TRUTH FAULTS)"
 
             # 6. Evaluate detection metrics with provenance
             self.progress.emit("Computing held-out precision, recall, and detection delay...", 85)
