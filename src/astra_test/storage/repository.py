@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from astra_test.contracts.annotation import RunAnnotation
 from astra_test.contracts.audit import AuditEvent
+from astra_test.contracts.analysis import RunAnalysisSummary
 from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
 from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
@@ -619,3 +620,35 @@ class TelemetryRepository:
             )
             for row in rows
         ]
+
+    # -------------------------------------------------------------------------
+    # 7. Signal Analysis & Diagnostics Persistence
+    # -------------------------------------------------------------------------
+    def save_analysis_summary(self, summary: RunAnalysisSummary) -> int:
+        """Stores a serialized RunAnalysisSummary in the analysis_results table."""
+        json_str = summary.model_dump_json()
+        ts_str = summary.analyzed_timestamp.isoformat()
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO analysis_results (
+                    run_id, analyzed_timestamp, software_version, summary_json, schema_version
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (summary.run_id, ts_str, summary.software_version, json_str, "1.3.0"),
+            )
+            return cur.lastrowid or 0
+
+    def get_analysis_summary(self, run_id: str) -> RunAnalysisSummary | None:
+        """Retrieves the most recent RunAnalysisSummary for a test run, or None."""
+        with self.db.cursor() as cur:
+            cur.execute(
+                "SELECT summary_json FROM analysis_results WHERE run_id = ? ORDER BY result_id DESC LIMIT 1",
+                (run_id,),
+            )
+            row = cur.fetchone()
+
+        if not row:
+            return None
+
+        return RunAnalysisSummary.model_validate_json(row["summary_json"])

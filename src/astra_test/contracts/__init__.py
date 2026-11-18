@@ -9,6 +9,12 @@ from .event import EventSeverity, EventLifecycleState, EventRecord
 from .alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
 from .annotation import RunAnnotation
 from .audit import AuditEvent
+from .analysis import (
+    SignalStatisticsResult,
+    SpectralAnalysisResult,
+    CrossChannelCorrelationResult,
+    RunAnalysisSummary,
+)
 
 __all__ = [
     "QualityStatus",
@@ -28,4 +34,8 @@ __all__ = [
     "get_default_alarm_rules",
     "RunAnnotation",
     "AuditEvent",
+    "SignalStatisticsResult",
+    "SpectralAnalysisResult",
+    "CrossChannelCorrelationResult",
+    "RunAnalysisSummary",
 ]

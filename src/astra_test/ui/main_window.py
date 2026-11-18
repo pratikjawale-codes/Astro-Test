@@ -338,11 +338,16 @@ class MainWindow(QMainWindow):
         self.view_alarm_centre.set_coordinator(self.coordinator)
         self.coordinator.alarm_summary_updated.connect(self._on_alarm_summary_updated)
 
+        # 9. Run Analysis View binding
+        self.view_run_analysis.set_coordinator(self.coordinator)
+
     def _on_navigation_clicked(self, view_id: int) -> None:
         if 0 <= view_id < self.views_stack.count():
             self.views_stack.setCurrentIndex(view_id)
             if view_id == 2:  # Test Runs View
                 self.view_test_runs.refresh_runs_table()
+            elif view_id == 6:  # Run Analysis View
+                self.view_run_analysis.refresh_runs_list()
 
     def _on_start_run_requested(self) -> None:
         self.coordinator.start_new_run("Live Operations Run", "Pratik Jawale")

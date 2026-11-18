@@ -46,6 +46,7 @@ def test_database_initialization_and_wal(tmp_path: Path):
     assert "1.0.0" in versions
     assert "1.1.0" in versions
     assert "1.2.0" in versions
+    assert "1.3.0" in versions
 
     mgr.close()
 
@@ -1057,3 +1058,93 @@ def test_storage_worker_strict_fifo_under_queue_saturation(tmp_path: Path):
     assert "zero inversion" in persisted_event.review_note
 
     mgr.close()
+
+
+def test_analysis_results_persistence(repo: TelemetryRepository):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verify that Signal Analysis dossiers (RunAnalysisSummary) can be persisted to SQLite
+    in the analysis_results table (schema v1.3.0) and retrieved intact.
+    """
+    from astra_test.contracts.analysis import (
+        CrossChannelCorrelationResult,
+        RunAnalysisSummary,
+        SignalStatisticsResult,
+        SpectralAnalysisResult,
+    )
+
+    run_id = "RUN-ANALYSIS-DB-01"
+    repo.create_run(TestRunRecord(run_id=run_id, name="Analysis Persistence Run", operator="Operator Analyst"))
+
+    # Initial query returns None
+    assert repo.get_analysis_summary(run_id) is None
+
+    t0 = datetime(2026, 11, 18, 14, 0, 0, tzinfo=timezone.utc)
+    t1 = t0 + timedelta(seconds=10)
+
+    stats = SignalStatisticsResult(
+        channel_id="CH-001",
+        sensor_id="PT-101",
+        sample_count=500,
+        sampling_rate_hz=50.0,
+        mean=5000.5,
+        variance=125.0,
+        std_dev=11.18,
+        rms=5000.51,
+        min_value=4950.0,
+        max_value=5050.0,
+        peak_to_peak=100.0,
+        slope=0.5,
+        median=5000.0,
+        mad=8.0,
+        engineering_unit="kPa",
+        start_timestamp=t0,
+        end_timestamp=t1,
+        duration_seconds=10.0,
+    )
+
+    spec = SpectralAnalysisResult(
+        channel_id="CH-001",
+        frequencies=[0.0, 5.0, 10.0, 15.0, 20.0],
+        psd=[1.0, 2.5, 100.0, 3.2, 0.8],
+        peak_frequency_hz=10.0,
+        peak_power=100.0,
+        sampling_rate_hz=50.0,
+        window="hann",
+        nperseg=256,
+        noverlap=128,
+        frequency_resolution_hz=0.195,
+        engineering_unit="kPa",
+    )
+
+    corr = CrossChannelCorrelationResult(
+        channel_a="CH-001",
+        channel_b="CH-002",
+        correlation_coefficient=0.885,
+        sample_count=500,
+    )
+
+    summary = RunAnalysisSummary(
+        run_id=run_id,
+        channel_stats={"CH-001": stats},
+        spectral_results={"CH-001": spec},
+        correlations=[corr],
+        software_version="0.1.0",
+        analyzed_timestamp=datetime.now(timezone.utc),
+    )
+
+    # Save to SQLite
+    row_id = repo.save_analysis_summary(summary)
+    assert row_id > 0
+
+    # Retrieve and verify round-trip fidelity
+    loaded = repo.get_analysis_summary(run_id)
+    assert loaded is not None
+    assert loaded.run_id == run_id
+    assert "CH-001" in loaded.channel_stats
+    assert loaded.channel_stats["CH-001"].mean == 5000.5
+    assert loaded.channel_stats["CH-001"].peak_to_peak == 100.0
+    assert loaded.spectral_results["CH-001"].peak_frequency_hz == 10.0
+    assert len(loaded.correlations) == 1
+    assert loaded.correlations[0].correlation_coefficient == 0.885
+

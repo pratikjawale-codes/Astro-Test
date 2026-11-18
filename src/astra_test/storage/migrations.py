@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("astra_test.storage.migrations")
 
-SCHEMA_VERSION = "1.2.0"
+SCHEMA_VERSION = "1.3.0"
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
@@ -67,7 +67,46 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.2.0")
         logger.info("Applied migration v1.2.0 (table_migrated=%s)", migrated)
 
+    # 4. Migration v1.3.0: Add analysis_results table for Stage 7 Signal Analysis
+    if "1.3.0" not in applied_versions:
+        migrated = _migrate_v1_2_0_to_v1_3_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.3.0", now_utc, "Add analysis_results table for signal statistics and spectral diagnostics"),
+        )
+        conn.commit()
+        applied.append("1.3.0")
+        logger.info("Applied migration v1.3.0 (table_created=%s)", migrated)
+
     return applied
+
+
+def _migrate_v1_2_0_to_v1_3_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates schema to v1.3.0 by ensuring analysis_results table exists.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS analysis_results (
+            result_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            analyzed_timestamp TEXT NOT NULL,
+            software_version TEXT NOT NULL DEFAULT '0.1.0',
+            summary_json TEXT NOT NULL,
+            schema_version TEXT NOT NULL DEFAULT '1.3.0',
+            FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_analysis_run 
+        ON analysis_results(run_id, analyzed_timestamp);
+        """
+    )
+    conn.commit()
+    return True
 
 
 def _migrate_v1_1_0_to_v1_2_0(conn: sqlite3.Connection) -> bool:

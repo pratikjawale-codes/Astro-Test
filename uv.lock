@@ -29,11 +29,14 @@ source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pandas" },
     { name = "pydantic" },
     { name = "pyqtgraph" },
     { name = "pyside6" },
     { name = "pytest" },
     { name = "pytest-qt" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
 [package.optional-dependencies]
@@ -48,6 +51,7 @@ analytics = [
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=1.26.0" },
+    { name = "pandas", specifier = ">=2.2.0" },
     { name = "pandas", marker = "extra == 'analytics'", specifier = ">=2.2.0" },
     { name = "pydantic", specifier = ">=2.7.0" },
     { name = "pyqtgraph", specifier = ">=0.13.0" },
@@ -56,6 +60,7 @@ requires-dist = [
     { name = "pytest-qt", specifier = ">=4.4.0" },
     { name = "reportlab", marker = "extra == 'analytics'", specifier = ">=4.2.0" },
     { name = "scikit-learn", marker = "extra == 'analytics'", specifier = ">=1.4.0" },
+    { name = "scipy", specifier = ">=1.13.0" },
     { name = "scipy", marker = "extra == 'analytics'", specifier = ">=1.13.0" },
 ]
 provides-extras = ["analytics"]

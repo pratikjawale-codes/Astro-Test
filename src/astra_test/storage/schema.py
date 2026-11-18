@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRA-TEST."""
 
-SCHEMA_VERSION = "1.2.0"
+SCHEMA_VERSION = "1.3.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -204,4 +204,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 CREATE INDEX IF NOT EXISTS idx_audit_lookup 
 ON audit_log(timestamp);
+
+-- 12. Signal Analysis Results
+CREATE TABLE IF NOT EXISTS analysis_results (
+    result_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    analyzed_timestamp TEXT NOT NULL,
+    software_version TEXT NOT NULL DEFAULT '0.1.0',
+    summary_json TEXT NOT NULL,
+    schema_version TEXT NOT NULL DEFAULT '1.3.0',
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_analysis_run 
+ON analysis_results(run_id, analyzed_timestamp);
 """
