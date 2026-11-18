@@ -17,6 +17,13 @@ from .analysis import (
     RunAnalysisSummary,
 )
 from .report import ReportConfig, ReportManifest
+from .ml import (
+    MANDATORY_ML_DISCLAIMER,
+    MLModelType,
+    MLModelConfig,
+    AnomalyScoreRecord,
+    MLEvaluationMetrics,
+)
 
 __all__ = [
     "QualityStatus",
@@ -43,4 +50,9 @@ __all__ = [
     "RunAnalysisSummary",
     "ReportConfig",
     "ReportManifest",
+    "MANDATORY_ML_DISCLAIMER",
+    "MLModelType",
+    "MLModelConfig",
+    "AnomalyScoreRecord",
+    "MLEvaluationMetrics",
 ]

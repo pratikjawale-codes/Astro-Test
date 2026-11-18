@@ -38,6 +38,7 @@ from astra_test.contracts.audit import AuditEvent
 from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.event import EventRecord
 from astra_test.contracts.measurement import MeasurementRecord
+from astra_test.contracts.ml import MANDATORY_ML_DISCLAIMER, MLEvaluationMetrics
 from astra_test.contracts.quality_status import QualityStatus
 from astra_test.contracts.report import ReportConfig, ReportManifest
 from astra_test.contracts.run import TestRunRecord
@@ -187,6 +188,9 @@ class PDFReportGenerator:
             dropout_cycle_threshold=self.DROPOUT_CYCLE_THRESHOLD,
         )
 
+        # 7. Retrieve exploratory ML evaluations (Stage 9)
+        ml_evaluations = self.repository.get_ml_evaluations(run_id)
+
         with tempfile.TemporaryDirectory() as tmp_dir:
             temp_path = Path(tmp_dir)
 
@@ -210,6 +214,7 @@ class PDFReportGenerator:
                 config=config,
                 gen_timestamp=gen_timestamp,
                 plot_images=plot_images,
+                ml_evaluations=ml_evaluations,
             )
 
         # Compute SHA-256 and byte size
@@ -459,6 +464,7 @@ class PDFReportGenerator:
         config: ReportConfig,
         gen_timestamp: datetime,
         plot_images: list[Path],
+        ml_evaluations: list[MLEvaluationMetrics] | None = None,
     ) -> None:
         """Assembles all report flowables and builds the PDF document."""
         printable_width = 504  # 612 - 2*54 pt margins
@@ -525,6 +531,14 @@ class PDFReportGenerator:
             leading=10.5,
             textColor=colors.HexColor("#b45309"),
             alignment=1,  # Center
+        )
+        ml_disclaimer_style = ParagraphStyle(
+            "MLDisclaimerText",
+            parent=styles["Normal"],
+            fontName="Helvetica",
+            fontSize=7.0,
+            leading=9.0,
+            textColor=colors.HexColor("#78350f"),
         )
 
         story: list[Any] = []
@@ -956,9 +970,85 @@ class PDFReportGenerator:
                 story.append(Paragraph("<i>No advisory alarms or anomaly events were triggered during this run.</i>", body_style))
             story.append(Spacer(1, 10))
 
-        # 9. Sign-off & Verification Block
+        # 9. Exploratory Machine Learning Anomaly Detection (REQ-ML-001, REQ-ML-002)
+        if ml_evaluations:
+            story.append(Paragraph("8. Exploratory Machine Learning Anomaly Detection (Advisory)", h2_style))
+            # Amber disclaimer callout box
+            disclaimer_box = Table(
+                [[Paragraph(f"<b>ADVISORY NOTICE:</b> {MANDATORY_ML_DISCLAIMER}", ml_disclaimer_style)]],
+                colWidths=[printable_width],
+            )
+            disclaimer_box.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fef3c7")),
+                        ("BOX", (0, 0), (-1, -1), 1, colors.HexColor("#f59e0b")),
+                        ("TOPPADDING", (0, 0), (-1, -1), 5),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                    ]
+                )
+            )
+            story.append(disclaimer_box)
+            story.append(Spacer(1, 6))
+
+            ml_table_data = [
+                [
+                    Paragraph("<b>Model</b>", th_style),
+                    Paragraph("<b>Channel</b>", th_style),
+                    Paragraph("<b>Samples</b>", th_style),
+                    Paragraph("<b>GT Count</b>", th_style),
+                    Paragraph("<b>Predicted</b>", th_style),
+                    Paragraph("<b>Precision</b>", th_style),
+                    Paragraph("<b>Recall</b>", th_style),
+                    Paragraph("<b>F1 Score</b>", th_style),
+                    Paragraph("<b>Delay (s)</b>", th_style),
+                    Paragraph("<b>FAR / 1k</b>", th_style),
+                ]
+            ]
+            for m in ml_evaluations:
+                delay_str = f"{m.detection_delay_seconds:.2f}s" if m.detection_delay_seconds is not None else "N/A"
+                ml_table_data.append(
+                    [
+                        Paragraph(f"<b>{m.model_name}</b>", td_style),
+                        Paragraph(m.channel_id, td_style),
+                        Paragraph(str(m.total_samples), td_style),
+                        Paragraph(str(m.ground_truth_count), td_style),
+                        Paragraph(str(m.predicted_count), td_style),
+                        Paragraph(f"{m.precision:.3f}", td_style),
+                        Paragraph(f"{m.recall:.3f}", td_style),
+                        Paragraph(f"{m.f1_score:.3f}", td_style),
+                        Paragraph(delay_str, td_style),
+                        Paragraph(f"{m.false_alarm_rate_per_1000:.2f}", td_style),
+                    ]
+                )
+            ml_col_w = [70, 48, 44, 46, 46, 50, 46, 46, 50, 58]
+            ml_table = Table(ml_table_data, colWidths=ml_col_w)
+            ml_table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#4338ca")),
+                        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                        ("TOPPADDING", (0, 0), (-1, -1), 3),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+                    ]
+                )
+            )
+            story.append(ml_table)
+            story.append(Spacer(1, 10))
+
+        # 10. Sign-off & Verification Block
+        signoff_title = (
+            "9. Test Sign-Off & Traceability Provenance"
+            if ml_evaluations
+            else "8. Test Sign-Off & Traceability Provenance"
+        )
         story.append(KeepTogether([
-            Paragraph("8. Test Sign-Off & Traceability Provenance", h2_style),
+            Paragraph(signoff_title, h2_style),
             Spacer(1, 4),
             Table(
                 [

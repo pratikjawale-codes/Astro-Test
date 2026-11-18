@@ -1,4 +1,4 @@
-"""Run Analysis & Spectral Diagnostics View (Stage 7)."""
+"""Run Analysis & Spectral Diagnostics View (Stage 7 & Stage 8) + Exploratory ML (Stage 9)."""
 
 import logging
 from datetime import datetime, timezone
@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -17,7 +18,9 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -31,7 +34,16 @@ from astra_test.contracts.analysis import (
     SignalStatisticsResult,
     SpectralAnalysisResult,
 )
+from astra_test.contracts.measurement import MeasurementRecord
+from astra_test.contracts.ml import (
+    MANDATORY_ML_DISCLAIMER,
+    AnomalyScoreRecord,
+    MLEvaluationMetrics,
+    MLModelConfig,
+    MLModelType,
+)
 from astra_test.ui.views.analysis_worker import AnalysisWorker
+from astra_test.ui.views.ml_worker import MLEvaluationWorker
 
 logger = logging.getLogger("astra_test.ui.run_analysis")
 
@@ -41,6 +53,7 @@ class RunAnalysisView(QWidget):
     Post-run mathematical signal analysis and spectral diagnostics dashboard.
     Implements REQ-009: summary statistics (mean, variance, std dev, RMS, peak-to-peak, slope),
     Welch Power Spectral Density (PSD) estimation, and cross-channel Pearson correlation.
+    Implements REQ-ML-001 & REQ-ML-002: Exploratory ML anomaly detection (Isolation Forest & Statistical Z-Score).
     """
     __test__ = False  # Prevent pytest from collecting this class as a test
 
@@ -48,9 +61,12 @@ class RunAnalysisView(QWidget):
         super().__init__(parent)
         self.coordinator = None
         self._current_summary: RunAnalysisSummary | None = None
-        self._current_records: dict[str, list] = {}
+        self._current_records: dict[str, list[MeasurementRecord]] = {}
         self._selected_channel = "CH-001"
         self._worker: AnalysisWorker | None = None
+        self._ml_worker: MLEvaluationWorker | None = None
+        self._current_ml_metrics: MLEvaluationMetrics | None = None
+        self._current_ml_predictions: list[AnomalyScoreRecord] = []
         self._is_truncated = False
 
         self._build_ui()
@@ -66,11 +82,17 @@ class RunAnalysisView(QWidget):
         self.cb_run.blockSignals(True)
         self.cb_run.clear()
 
+        # Also refresh baseline training run selector for ML
+        self.cb_ml_baseline.blockSignals(True)
+        self.cb_ml_baseline.clear()
+        self.cb_ml_baseline.addItem("(Self) Clean Inliers from Target Run", "")
+
         if self.coordinator and hasattr(self.coordinator, "repository"):
             try:
                 runs = self.coordinator.repository.list_runs()
                 for r in runs:
                     self.cb_run.addItem(f"{r.run_id} — {r.name}", r.run_id)
+                    self.cb_ml_baseline.addItem(f"{r.run_id} — {r.name}", r.run_id)
             except Exception as exc:
                 logger.warning("Failed to query runs from repository: %s", exc)
 
@@ -80,6 +102,17 @@ class RunAnalysisView(QWidget):
         elif self.cb_run.count() > 0:
             self.cb_run.setCurrentIndex(0)
         self.cb_run.blockSignals(False)
+        self.cb_ml_baseline.blockSignals(False)
+
+        # Refresh ML evaluations table for selected run
+        self.refresh_ml_evaluations()
+
+    def select_run(self, run_id: str) -> None:
+        """Programmatically select a run by its ID."""
+        idx = self.cb_run.findData(run_id)
+        if idx >= 0:
+            self.cb_run.setCurrentIndex(idx)
+        self.refresh_ml_evaluations()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -94,9 +127,9 @@ class RunAnalysisView(QWidget):
 
         title_vbox = QVBoxLayout()
         title_vbox.setSpacing(2)
-        lbl_title = QLabel("SIGNAL ANALYSIS & SPECTRAL DIAGNOSTICS")
+        lbl_title = QLabel("SIGNAL ANALYSIS & EXPLORATORY ANOMALY DETECTION")
         lbl_title.setStyleSheet("color: #f8fafc; font-size: 15px; font-weight: 700; letter-spacing: 0.5px;")
-        lbl_subtitle = QLabel("Post-run mathematical evaluation: summary statistics, time trends, Welch PSD spectrum, and cross-channel correlations")
+        lbl_subtitle = QLabel("Post-run mathematical diagnostics: statistics, Welch PSD, cross-correlations, and unsupervised ML anomaly evaluation")
         lbl_subtitle.setStyleSheet("color: #94a3b8; font-size: 11px;")
         title_vbox.addWidget(lbl_title)
         title_vbox.addWidget(lbl_subtitle)
@@ -115,6 +148,7 @@ class RunAnalysisView(QWidget):
         self.cb_run = QComboBox()
         self.cb_run.setMinimumWidth(240)
         self.cb_run.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; font-weight: 600;")
+        self.cb_run.currentIndexChanged.connect(self._on_run_selection_changed)
         controls_layout.addWidget(self.cb_run)
 
         self.btn_analyze = QPushButton("COMPUTE ANALYSIS")
@@ -156,7 +190,49 @@ class RunAnalysisView(QWidget):
 
         layout.addLayout(controls_layout)
 
-        # 2B. Spectral & Quality Configuration Controls
+        # 3. Main Tabs: Signal & Spectral Diagnostics vs Exploratory ML
+        self.tabs = QTabWidget()
+        self.tabs.setStyleSheet("""
+            QTabWidget::pane {
+                border: 1px solid #334155;
+                background-color: #0f172a;
+                border-radius: 6px;
+            }
+            QTabBar::tab {
+                background-color: #1e293b;
+                color: #94a3b8;
+                padding: 6px 16px;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
+                font-weight: 700;
+                font-size: 11px;
+                margin-right: 2px;
+            }
+            QTabBar::tab:selected {
+                background-color: #0284c7;
+                color: #ffffff;
+            }
+        """)
+
+        # Tab 1: Signal & Spectral Diagnostics
+        tab_signal = QWidget()
+        self._build_signal_tab(tab_signal)
+        self.tabs.addTab(tab_signal, "Signal & Spectral Diagnostics")
+
+        # Tab 2: Exploratory ML Anomaly Detection (Stage 9)
+        tab_ml = QWidget()
+        self._build_ml_tab(tab_ml)
+        self.tabs.addTab(tab_ml, "Exploratory ML Anomaly Detection")
+
+        layout.addWidget(self.tabs, 1)
+
+    def _build_signal_tab(self, parent: QWidget) -> None:
+        """Constructs Tab 1: Signal Statistics, PSD Spectrum, and Correlation Matrix."""
+        sig_layout = QVBoxLayout(parent)
+        sig_layout.setContentsMargins(10, 10, 10, 10)
+        sig_layout.setSpacing(10)
+
+        # Spectral Configuration Controls
         config_frame = QFrame()
         config_frame.setStyleSheet("background-color: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 4px 8px;")
         config_layout = QHBoxLayout(config_frame)
@@ -202,9 +278,9 @@ class RunAnalysisView(QWidget):
         config_layout.addWidget(self.cb_sample_limit)
 
         config_layout.addStretch(1)
-        layout.addWidget(config_frame)
+        sig_layout.addWidget(config_frame)
 
-        # 3. Metric Summary Cards
+        # Metric Summary Cards
         cards_layout = QHBoxLayout()
         cards_layout.setSpacing(10)
         self.card_mean = self._create_metric_card("MEAN (x_bar)", "—", "#38bdf8", "Central tendency level")
@@ -220,13 +296,13 @@ class RunAnalysisView(QWidget):
         cards_layout.addWidget(self.card_pk_to_pk)
         cards_layout.addWidget(self.card_slope)
         cards_layout.addWidget(self.card_rate)
-        layout.addLayout(cards_layout)
+        sig_layout.addLayout(cards_layout)
 
-        # 4. Plots Splitter (Time Series & Welch PSD)
+        # Plots Splitter
         plots_splitter = QSplitter(Qt.Orientation.Horizontal)
         plots_splitter.setChildrenCollapsible(False)
 
-        # 4A. Time-series Plot
+        # Time-series Plot
         ts_card = QFrame()
         ts_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px;")
         ts_vbox = QVBoxLayout(ts_card)
@@ -254,10 +330,9 @@ class RunAnalysisView(QWidget):
         self.plot_ts.addItem(self.ts_h_line, ignoreBounds=True)
         self.plot_ts.scene().sigMouseMoved.connect(self._on_ts_mouse_moved)
         ts_vbox.addWidget(self.plot_ts, 1)
-
         plots_splitter.addWidget(ts_card)
 
-        # 4B. Welch PSD Spectrum Plot
+        # Welch PSD Spectrum Plot
         psd_card = QFrame()
         psd_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px;")
         psd_vbox = QVBoxLayout(psd_card)
@@ -282,15 +357,15 @@ class RunAnalysisView(QWidget):
         self.psd_peak_line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#ef4444", width=1.5, style=Qt.PenStyle.DashLine))
         self.plot_psd.addItem(self.psd_peak_line, ignoreBounds=True)
         psd_vbox.addWidget(self.plot_psd, 1)
-
         plots_splitter.addWidget(psd_card)
-        layout.addWidget(plots_splitter, 1)
 
-        # 5. Tables Row: Detailed Statistics Table & Cross-Channel Correlation Matrix
+        sig_layout.addWidget(plots_splitter, 1)
+
+        # Detailed Tables
         tables_layout = QHBoxLayout()
         tables_layout.setSpacing(10)
 
-        # 5A. Detailed Statistics Table
+        # Stats Table
         table_card = QFrame()
         table_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 6px;")
         t_vbox = QVBoxLayout(table_card)
@@ -310,24 +385,16 @@ class RunAnalysisView(QWidget):
         self.table_stats.verticalHeader().setVisible(False)
         self.table_stats.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                color: #e2e8f0;
-                gridline-color: #1e293b;
-                border: 1px solid #1e293b;
-                font-size: 11px;
+                background-color: #0f172a; color: #e2e8f0; gridline-color: #1e293b; border: 1px solid #1e293b; font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
-                padding: 4px;
-                border: none;
-                font-weight: 700;
+                background-color: #1e293b; color: #94a3b8; padding: 4px; border: none; font-weight: 700;
             }
         """)
         t_vbox.addWidget(self.table_stats)
         tables_layout.addWidget(table_card, 1)
 
-        # 5B. Cross-Channel Correlation Matrix
+        # Correlation Table
         corr_card = QFrame()
         corr_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 6px;")
         c_vbox = QVBoxLayout(corr_card)
@@ -344,24 +411,199 @@ class RunAnalysisView(QWidget):
         self.table_corr.verticalHeader().setVisible(False)
         self.table_corr.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                color: #e2e8f0;
-                gridline-color: #1e293b;
-                border: 1px solid #1e293b;
-                font-size: 11px;
+                background-color: #0f172a; color: #e2e8f0; gridline-color: #1e293b; border: 1px solid #1e293b; font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
-                padding: 4px;
-                border: none;
-                font-weight: 700;
+                background-color: #1e293b; color: #94a3b8; padding: 4px; border: none; font-weight: 700;
             }
         """)
         c_vbox.addWidget(self.table_corr)
         tables_layout.addWidget(corr_card, 1)
 
-        layout.addLayout(tables_layout)
+        sig_layout.addLayout(tables_layout)
+
+    def _build_ml_tab(self, parent: QWidget) -> None:
+        """Constructs Tab 2: Exploratory ML Anomaly Detection (Stage 9)."""
+        ml_layout = QVBoxLayout(parent)
+        ml_layout.setContentsMargins(10, 10, 10, 10)
+        ml_layout.setSpacing(10)
+
+        # 1. Mandatory Disclaimer Banner (REQ-ML-002)
+        disclaimer_frame = QFrame()
+        disclaimer_frame.setStyleSheet("background-color: #451a03; border: 1px solid #d97706; border-radius: 6px; padding: 6px 12px;")
+        d_layout = QVBoxLayout(disclaimer_frame)
+        d_layout.setContentsMargins(0, 0, 0, 0)
+        d_layout.setSpacing(2)
+
+        lbl_disc_title = QLabel("ADVISORY EXPLORATORY DETECTION ONLY")
+        lbl_disc_title.setStyleSheet("color: #fef3c7; font-weight: 800; font-size: 11px; letter-spacing: 0.5px;")
+        lbl_disc_body = QLabel(
+            "Machine learning anomaly scores and predictions are exploratory decision-support indicators. "
+            "They do NOT represent probability of physical component failure, structural damage, or safety shutdown authority. "
+            "All decisions remain subject to deterministic rules and qualified human engineering review."
+        )
+        lbl_disc_body.setStyleSheet("color: #fde68a; font-size: 10px;")
+        lbl_disc_body.setWordWrap(True)
+        d_layout.addWidget(lbl_disc_title)
+        d_layout.addWidget(lbl_disc_body)
+        ml_layout.addWidget(disclaimer_frame)
+
+        # 2. ML Parameter Controls Row
+        ml_ctrl_frame = QFrame()
+        ml_ctrl_frame.setStyleSheet("background-color: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 4px 8px;")
+        ctrl_layout = QHBoxLayout(ml_ctrl_frame)
+        ctrl_layout.setContentsMargins(6, 4, 6, 4)
+        ctrl_layout.setSpacing(10)
+
+        ctrl_layout.addWidget(QLabel("Baseline Run:"))
+        self.cb_ml_baseline = QComboBox()
+        self.cb_ml_baseline.setMinimumWidth(220)
+        self.cb_ml_baseline.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.cb_ml_baseline.addItem("(Self) Clean Inliers from Target Run", "")
+        ctrl_layout.addWidget(self.cb_ml_baseline)
+
+        ctrl_layout.addWidget(QLabel("Model:"))
+        self.cb_ml_model_type = QComboBox()
+        self.cb_ml_model_type.addItems(["Isolation Forest (Unsupervised)", "Statistical Rolling Z-Score"])
+        self.cb_ml_model_type.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        ctrl_layout.addWidget(self.cb_ml_model_type)
+
+        ctrl_layout.addWidget(QLabel("Window (W):"))
+        self.spn_ml_window = QSpinBox()
+        self.spn_ml_window.setRange(3, 500)
+        self.spn_ml_window.setValue(20)
+        self.spn_ml_window.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        ctrl_layout.addWidget(self.spn_ml_window)
+
+        ctrl_layout.addWidget(QLabel("Contamination:"))
+        self.spn_ml_contamination = QDoubleSpinBox()
+        self.spn_ml_contamination.setRange(0.01, 0.50)
+        self.spn_ml_contamination.setSingleStep(0.01)
+        self.spn_ml_contamination.setValue(0.05)
+        self.spn_ml_contamination.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        ctrl_layout.addWidget(self.spn_ml_contamination)
+
+        self.btn_run_ml = QPushButton("RUN ML EVALUATION")
+        self.btn_run_ml.setStyleSheet("""
+            QPushButton {
+                background-color: #7c3aed; color: white; border: none; border-radius: 4px; padding: 6px 14px; font-weight: 700; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #6d28d9; }
+            QPushButton:disabled { background-color: #334155; color: #64748b; }
+        """)
+        self.btn_run_ml.clicked.connect(self.run_ml_evaluation)
+        ctrl_layout.addWidget(self.btn_run_ml)
+
+        self.lbl_ml_status = QLabel("Ready")
+        self.lbl_ml_status.setStyleSheet("color: #a78bfa; font-size: 11px; font-weight: 600;")
+        ctrl_layout.addWidget(self.lbl_ml_status)
+        ctrl_layout.addStretch(1)
+        ml_layout.addWidget(ml_ctrl_frame)
+
+        # 3. Metric Summary Cards
+        ml_cards_layout = QHBoxLayout()
+        ml_cards_layout.setSpacing(10)
+        self.card_ml_precision = self._create_metric_card("PRECISION (TP / [TP+FP])", "—", "#10b981", "Fraction of predicted anomalies that are real faults")
+        self.card_ml_recall = self._create_metric_card("RECALL (TP / [TP+FN])", "—", "#38bdf8", "Fraction of ground-truth faults detected")
+        self.card_ml_f1 = self._create_metric_card("F1-SCORE", "—", "#a855f7", "Harmonic mean of precision and recall")
+        self.card_ml_delay = self._create_metric_card("DETECTION DELAY", "—", "#f59e0b", "Time elapsed from fault onset to first detection")
+        self.card_ml_far = self._create_metric_card("FALSE ALARM RATE", "—", "#ec4899", "False alarms per 1,000 normal samples")
+        self.card_ml_detections = self._create_metric_card("CONFUSION MATRIX", "—", "#94a3b8", "TP / FP / FN / TN counts")
+
+        ml_cards_layout.addWidget(self.card_ml_precision)
+        ml_cards_layout.addWidget(self.card_ml_recall)
+        ml_cards_layout.addWidget(self.card_ml_f1)
+        ml_cards_layout.addWidget(self.card_ml_delay)
+        ml_cards_layout.addWidget(self.card_ml_far)
+        ml_cards_layout.addWidget(self.card_ml_detections)
+        ml_layout.addLayout(ml_cards_layout)
+
+        # 4. Plots Splitter (Waveform with Anomaly Overlays & Continuous Anomaly Scores)
+        ml_plots_splitter = QSplitter(Qt.Orientation.Horizontal)
+        ml_plots_splitter.setChildrenCollapsible(False)
+
+        # 4A. Signal Waveform + Anomaly Scatter Plot
+        wf_card = QFrame()
+        wf_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px;")
+        wf_vbox = QVBoxLayout(wf_card)
+        wf_vbox.setContentsMargins(10, 8, 10, 8)
+        wf_vbox.setSpacing(6)
+
+        wf_header = QHBoxLayout()
+        self.lbl_ml_wf_title = QLabel("SIGNAL WAVEFORM & ANOMALY DETECTIONS")
+        self.lbl_ml_wf_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 12px;")
+        wf_header.addWidget(self.lbl_ml_wf_title)
+        wf_header.addStretch(1)
+        wf_vbox.addLayout(wf_header)
+
+        self.plot_ml_signal = pg.PlotWidget()
+        self.plot_ml_signal.showGrid(x=True, y=True, alpha=0.25)
+        self.plot_ml_signal.setLabel("bottom", "Elapsed Time", units="s")
+        self.plot_ml_signal.setLabel("left", "Engineering Value")
+        self.curve_ml_signal = self.plot_ml_signal.plot(pen=pg.mkPen(color="#38bdf8", width=1.8))
+        self.scatter_ml_anomalies = pg.ScatterPlotItem(
+            size=9, pen=pg.mkPen("#ef4444", width=1.5), brush=pg.mkBrush(239, 68, 68, 220), symbol="o"
+        )
+        self.plot_ml_signal.addItem(self.scatter_ml_anomalies)
+        wf_vbox.addWidget(self.plot_ml_signal, 1)
+        ml_plots_splitter.addWidget(wf_card)
+
+        # 4B. Anomaly Scores Plot
+        score_card = QFrame()
+        score_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px;")
+        sc_vbox = QVBoxLayout(score_card)
+        sc_vbox.setContentsMargins(10, 8, 10, 8)
+        sc_vbox.setSpacing(6)
+
+        sc_header = QHBoxLayout()
+        self.lbl_ml_score_title = QLabel("CONTINUOUS ANOMALY SCORE [0.0 - 1.0]")
+        self.lbl_ml_score_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 12px;")
+        sc_header.addWidget(self.lbl_ml_score_title)
+        sc_header.addStretch(1)
+        sc_vbox.addLayout(sc_header)
+
+        self.plot_ml_scores = pg.PlotWidget()
+        self.plot_ml_scores.showGrid(x=True, y=True, alpha=0.25)
+        self.plot_ml_scores.setLabel("bottom", "Elapsed Time", units="s")
+        self.plot_ml_scores.setLabel("left", "Anomaly Confidence", units="norm")
+        self.plot_ml_scores.setYRange(0.0, 1.05)
+        self.curve_ml_scores = self.plot_ml_scores.plot(pen=pg.mkPen(color="#a855f7", width=1.8))
+        self.line_ml_thresh = pg.InfiniteLine(angle=0, movable=False, pen=pg.mkPen("#ef4444", style=Qt.PenStyle.DashLine, width=1.5))
+        self.line_ml_thresh.setValue(0.5)
+        self.plot_ml_scores.addItem(self.line_ml_thresh)
+        sc_vbox.addWidget(self.plot_ml_scores, 1)
+        ml_plots_splitter.addWidget(score_card)
+
+        ml_layout.addWidget(ml_plots_splitter, 1)
+
+        # 5. History Table of ML Evaluations
+        eval_tbl_card = QFrame()
+        eval_tbl_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 6px;")
+        et_vbox = QVBoxLayout(eval_tbl_card)
+        et_vbox.setContentsMargins(6, 6, 6, 6)
+        et_vbox.setSpacing(6)
+        lbl_et_title = QLabel("ARCHIVED ML EVALUATIONS FOR RUN (SQLITE REPOSITORY)")
+        lbl_et_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 11px;")
+        et_vbox.addWidget(lbl_et_title)
+
+        self.table_ml_evaluations = QTableWidget()
+        self.table_ml_evaluations.setColumnCount(11)
+        self.table_ml_evaluations.setHorizontalHeaderLabels([
+            "Evaluation Time", "Model", "Channel", "Samples", "GT Faults",
+            "Predicted", "Precision", "Recall", "F1-Score", "Delay (s)", "FAR / 1k"
+        ])
+        self.table_ml_evaluations.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table_ml_evaluations.verticalHeader().setVisible(False)
+        self.table_ml_evaluations.setStyleSheet("""
+            QTableWidget {
+                background-color: #0f172a; color: #e2e8f0; gridline-color: #1e293b; border: 1px solid #1e293b; font-size: 11px;
+            }
+            QHeaderView::section {
+                background-color: #1e293b; color: #94a3b8; padding: 4px; border: none; font-weight: 700;
+            }
+        """)
+        et_vbox.addWidget(self.table_ml_evaluations)
+        ml_layout.addWidget(eval_tbl_card)
 
     def _create_metric_card(self, title: str, init_val: str, accent_color: str, tooltip: str) -> QFrame:
         card = QFrame()
@@ -388,15 +630,8 @@ class RunAnalysisView(QWidget):
         vbox.addWidget(lbl_v)
         return card
 
-    def select_run(self, run_id: str) -> None:
-        """Programmatic helper to select a run by run_id."""
-        for i in range(self.cb_run.count()):
-            if self.cb_run.itemData(i) == run_id:
-                self.cb_run.setCurrentIndex(i)
-                return
-
     def select_channel(self, channel_id: str) -> None:
-        """Programmatic helper to select active channel."""
+        """Programmatically select a channel by its ID."""
         idx = self.cb_channel.findText(channel_id)
         if idx >= 0:
             self.cb_channel.setCurrentIndex(idx)
@@ -714,6 +949,155 @@ class RunAnalysisView(QWidget):
         self.ts_h_line.setPos(mouse_point.y())
         self.lbl_ts_cursor.setText(f"t={mouse_point.x():.2f}s, y={mouse_point.y():.2f}")
 
+    def _on_run_selection_changed(self) -> None:
+        self.refresh_ml_evaluations()
+
+    # -------------------------------------------------------------------------
+    # Exploratory ML Anomaly Detection Actions (Stage 9)
+    # -------------------------------------------------------------------------
+    def run_ml_evaluation(self, sync: bool = False) -> MLEvaluationMetrics | None:
+        """
+        Executes exploratory ML anomaly detection and evaluation against ground truth.
+        Supports async QThread execution by default, or sync=True for tests.
+        """
+        eval_run_id = self.cb_run.currentData()
+        if not eval_run_id:
+            self.lbl_ml_status.setText("Select an evaluation test run first.")
+            return None
+
+        baseline_run_id = self.cb_ml_baseline.currentData()
+        channel_id = self.cb_channel.currentText() or "CH-001"
+        is_iforest = "Isolation" in self.cb_ml_model_type.currentText()
+        model_type = MLModelType.ISOLATION_FOREST if is_iforest else MLModelType.STATISTICAL_ZSCORE
+        model_name = "IsolationForest" if is_iforest else "StatisticalRollingZScore"
+
+        config = MLModelConfig(
+            model_type=model_type,
+            model_name=model_name,
+            window_size=self.spn_ml_window.value(),
+            contamination=self.spn_ml_contamination.value(),
+            z_threshold=3.0,
+            n_estimators=100,
+            random_state=42,
+        )
+
+        repo = self.coordinator.repository if self.coordinator else None
+        if not repo:
+            self.lbl_ml_status.setText("Repository unavailable.")
+            return None
+
+        self.btn_run_ml.setEnabled(False)
+        self.lbl_ml_status.setText(f"Starting {model_name} evaluation...")
+
+        self._ml_worker = MLEvaluationWorker(
+            repository=repo,
+            evaluation_run_id=eval_run_id,
+            baseline_run_id=baseline_run_id if baseline_run_id else None,
+            channel_id=channel_id,
+            model_config=config,
+            operator="Lead Analyst",
+            parent=self,
+        )
+
+        if sync:
+            self._ml_worker.run()
+            evals = repo.get_ml_evaluations(eval_run_id)
+            if evals:
+                metrics = evals[0]
+                self._current_ml_metrics = metrics
+                eval_records = repo.get_raw_measurements(eval_run_id, channel_id)
+                last_preds = getattr(self._ml_worker, "last_predictions", [])
+                self._update_ml_display(metrics, last_preds, eval_records)
+                self.refresh_ml_evaluations()
+                self.btn_run_ml.setEnabled(True)
+                return metrics
+            self.btn_run_ml.setEnabled(True)
+            return None
+
+        self._ml_worker.progress.connect(lambda msg, pct: self.lbl_ml_status.setText(f"{msg} ({pct}%)"))
+        self._ml_worker.finished_evaluation.connect(self._on_ml_evaluation_finished)
+        self._ml_worker.failed_evaluation.connect(self._on_ml_evaluation_failed)
+        self._ml_worker.start()
+        return None
+
+    def _on_ml_evaluation_finished(self, metrics: MLEvaluationMetrics, predictions: list[AnomalyScoreRecord]) -> None:
+        self.btn_run_ml.setEnabled(True)
+        self.lbl_ml_status.setText("ML Evaluation complete.")
+        self._current_ml_metrics = metrics
+        self._current_ml_predictions = predictions
+
+        repo = self.coordinator.repository if self.coordinator else None
+        records = repo.get_raw_measurements(metrics.evaluation_run_id, metrics.channel_id) if repo else []
+        self._update_ml_display(metrics, predictions, records)
+        self.refresh_ml_evaluations()
+
+    def _on_ml_evaluation_failed(self, error_msg: str) -> None:
+        self.btn_run_ml.setEnabled(True)
+        self.lbl_ml_status.setText(f"Evaluation failed: {error_msg}")
+        QMessageBox.critical(self, "ML Evaluation Error", f"Anomaly detection evaluation failed:\n{error_msg}")
+
+    def _update_ml_display(
+        self,
+        metrics: MLEvaluationMetrics,
+        predictions: list[AnomalyScoreRecord],
+        records: list[MeasurementRecord],
+    ) -> None:
+        """Updates ML metric cards, waveform plot with anomaly scatter, and score curves."""
+        self.card_ml_precision.lbl_val.setText(f"{metrics.precision * 100.0:.1f}%")
+        self.card_ml_recall.lbl_val.setText(f"{metrics.recall * 100.0:.1f}%")
+        self.card_ml_f1.lbl_val.setText(f"{metrics.f1_score:.3f}")
+        delay_str = f"{metrics.detection_delay_seconds:.3f} s" if metrics.detection_delay_seconds is not None else "N/A"
+        self.card_ml_delay.lbl_val.setText(delay_str)
+        self.card_ml_far.lbl_val.setText(f"{metrics.false_alarm_rate_per_1000:.1f} / 1k")
+        self.card_ml_detections.lbl_val.setText(f"TP:{metrics.true_positives} FP:{metrics.false_positives} FN:{metrics.false_negatives}")
+
+        if records:
+            t0 = records[0].source_timestamp
+            times = [(r.source_timestamp - t0).total_seconds() for r in records]
+            vals = [r.engineering_value for r in records]
+            self.curve_ml_signal.setData(times, vals)
+            self.plot_ml_signal.autoRange()
+
+            # Scatter anomaly markers
+            if predictions:
+                anom_times = [times[i] for i, p in enumerate(predictions) if p.is_anomaly and i < len(times)]
+                anom_vals = [vals[i] for i, p in enumerate(predictions) if p.is_anomaly and i < len(vals)]
+                self.scatter_ml_anomalies.setData(anom_times, anom_vals)
+
+                # Continuous anomaly score curve
+                scores = [p.normalized_score for p in predictions]
+                self.curve_ml_scores.setData(times[: len(scores)], scores)
+                self.plot_ml_scores.autoRange()
+
+    def refresh_ml_evaluations(self) -> None:
+        """Populates the archived ML evaluations table for the currently selected test run."""
+        run_id = self.cb_run.currentData()
+        if not run_id or not self.coordinator or not hasattr(self.coordinator, "repository"):
+            self.table_ml_evaluations.setRowCount(0)
+            return
+
+        evals: list[MLEvaluationMetrics] = self.coordinator.repository.get_ml_evaluations(run_id)
+        self.table_ml_evaluations.setRowCount(len(evals))
+
+        for idx, ev in enumerate(evals):
+            ts_str = ev.evaluated_timestamp.strftime("%Y-%m-%d %H:%M:%S")
+            delay_str = f"{ev.detection_delay_seconds:.2f}s" if ev.detection_delay_seconds is not None else "N/A"
+
+            self.table_ml_evaluations.setItem(idx, 0, QTableWidgetItem(ts_str))
+            self.table_ml_evaluations.setItem(idx, 1, QTableWidgetItem(ev.model_name))
+            self.table_ml_evaluations.setItem(idx, 2, QTableWidgetItem(ev.channel_id))
+            self.table_ml_evaluations.setItem(idx, 3, QTableWidgetItem(str(ev.total_samples)))
+            self.table_ml_evaluations.setItem(idx, 4, QTableWidgetItem(str(ev.ground_truth_count)))
+            self.table_ml_evaluations.setItem(idx, 5, QTableWidgetItem(str(ev.predicted_count)))
+            self.table_ml_evaluations.setItem(idx, 6, QTableWidgetItem(f"{ev.precision * 100:.1f}%"))
+            self.table_ml_evaluations.setItem(idx, 7, QTableWidgetItem(f"{ev.recall * 100:.1f}%"))
+            self.table_ml_evaluations.setItem(idx, 8, QTableWidgetItem(f"{ev.f1_score:.3f}"))
+            self.table_ml_evaluations.setItem(idx, 9, QTableWidgetItem(delay_str))
+            self.table_ml_evaluations.setItem(idx, 10, QTableWidgetItem(f"{ev.false_alarm_rate_per_1000:.1f}"))
+
+    # -------------------------------------------------------------------------
+    # Export Helpers
+    # -------------------------------------------------------------------------
     def _on_export_csv_clicked(self) -> None:
         if not self._current_summary:
             QMessageBox.information(self, "No Analysis", "Please run analysis first before exporting.")

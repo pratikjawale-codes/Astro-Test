@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRA-TEST."""
 
-SCHEMA_VERSION = "1.4.0"
+SCHEMA_VERSION = "1.5.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -237,4 +237,35 @@ CREATE TABLE IF NOT EXISTS reports (
 
 CREATE INDEX IF NOT EXISTS idx_reports_run 
 ON reports(run_id, generated_timestamp);
+
+-- 14. Machine Learning Anomaly Detection Evaluations (Stage 9)
+CREATE TABLE IF NOT EXISTS ml_evaluations (
+    evaluation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    model_version TEXT NOT NULL DEFAULT '1.0.0',
+    model_type TEXT NOT NULL,
+    baseline_run_id TEXT,
+    evaluated_timestamp TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    total_samples INTEGER NOT NULL,
+    ground_truth_count INTEGER NOT NULL,
+    predicted_count INTEGER NOT NULL,
+    true_positives INTEGER NOT NULL,
+    false_positives INTEGER NOT NULL,
+    false_negatives INTEGER NOT NULL,
+    true_negatives INTEGER NOT NULL,
+    precision REAL NOT NULL,
+    recall REAL NOT NULL,
+    f1_score REAL NOT NULL,
+    false_alarm_rate REAL NOT NULL,
+    detection_delay_s REAL,
+    disclaimer TEXT NOT NULL,
+    metrics_json TEXT NOT NULL,
+    schema_version TEXT NOT NULL DEFAULT '1.5.0',
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_ml_eval_run 
+ON ml_evaluations(run_id, evaluated_timestamp);
 """

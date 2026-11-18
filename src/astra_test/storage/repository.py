@@ -11,6 +11,7 @@ from astra_test.contracts.analysis import RunAnalysisSummary
 from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
 from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
+from astra_test.contracts.ml import MLEvaluationMetrics
 from astra_test.contracts.report import ReportManifest
 from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.storage.connection import DatabaseManager
@@ -841,4 +842,61 @@ class TelemetryRepository:
             )
             for row in rows
         ]
+
+    # -------------------------------------------------------------------------
+    # 9. Exploratory Machine Learning Anomaly Detection (Stage 9)
+    # -------------------------------------------------------------------------
+    def save_ml_evaluation(self, evaluation: MLEvaluationMetrics) -> int:
+        """Stores a completed ML anomaly evaluation record in the ml_evaluations table."""
+        json_str = evaluation.model_dump_json()
+        ts_str = evaluation.evaluated_timestamp.isoformat()
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO ml_evaluations (
+                    run_id, model_name, model_version, model_type, baseline_run_id,
+                    evaluated_timestamp, channel_id, total_samples, ground_truth_count,
+                    predicted_count, true_positives, false_positives, false_negatives,
+                    true_negatives, precision, recall, f1_score, false_alarm_rate,
+                    detection_delay_s, disclaimer, metrics_json, schema_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    evaluation.evaluation_run_id,
+                    evaluation.model_name,
+                    evaluation.model_version,
+                    evaluation.model_type.value,
+                    evaluation.baseline_run_id,
+                    ts_str,
+                    evaluation.channel_id,
+                    evaluation.total_samples,
+                    evaluation.ground_truth_count,
+                    evaluation.predicted_count,
+                    evaluation.true_positives,
+                    evaluation.false_positives,
+                    evaluation.false_negatives,
+                    evaluation.true_negatives,
+                    evaluation.precision,
+                    evaluation.recall,
+                    evaluation.f1_score,
+                    evaluation.false_alarm_rate_per_1000,
+                    evaluation.detection_delay_seconds,
+                    evaluation.disclaimer,
+                    json_str,
+                    evaluation.schema_version,
+                ),
+            )
+            return cur.lastrowid or 0
+
+    def get_ml_evaluations(self, run_id: str) -> list[MLEvaluationMetrics]:
+        """Retrieves all ML evaluation metric records for the specified test run."""
+        with self.db.cursor() as cur:
+            cur.execute(
+                "SELECT metrics_json FROM ml_evaluations WHERE run_id = ? ORDER BY evaluated_timestamp DESC",
+                (run_id,),
+            )
+            rows = cur.fetchall()
+
+        return [MLEvaluationMetrics.model_validate_json(row["metrics_json"]) for row in rows]
+
 

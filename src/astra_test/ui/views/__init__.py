@@ -9,6 +9,7 @@ from .sensor_registry_view import SensorRegistryView
 from .run_analysis_view import RunAnalysisView
 from .reports_view import ReportsView
 from .admin_view import AdminAuditView
+from .ml_worker import MLEvaluationWorker
 
 __all__ = [
     "OperationsOverviewView",
@@ -20,4 +21,5 @@ __all__ = [
     "RunAnalysisView",
     "ReportsView",
     "AdminAuditView",
+    "MLEvaluationWorker",
 ]

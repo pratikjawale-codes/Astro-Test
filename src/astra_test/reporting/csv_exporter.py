@@ -19,6 +19,7 @@ from astra_test.contracts.audit import AuditEvent
 from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.event import EventRecord
 from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
+from astra_test.contracts.ml import MLEvaluationMetrics
 from astra_test.contracts.report import ReportConfig, ReportManifest
 from astra_test.contracts.run import TestRunRecord
 from astra_test.storage.repository import TelemetryRepository
@@ -48,6 +49,7 @@ class CSVBundleExporter:
         events = self.repository.get_events_for_run(run_id)
         derived_measurements = self.repository.get_derived_measurements(run_id)
         audit_logs = self.repository.get_audit_logs_for_run(run_id, limit=None)
+        ml_evaluations = self.repository.get_ml_evaluations(run_id)
 
         # Retrieve raw records per channel
         records_by_channel: dict[str, list[MeasurementRecord]] = {}
@@ -108,7 +110,11 @@ class CSVBundleExporter:
             # 7. audit_log.csv
             self._write_audit_log_csv(temp_path / "audit_log.csv", audit_logs)
 
-            # 8. manifest.json
+            # 8. ml_evaluations.csv (if any evaluations exist)
+            if ml_evaluations:
+                self._write_ml_evaluations_csv(temp_path / "ml_evaluations.csv", ml_evaluations)
+
+            # 9. manifest.json
             self._write_manifest_json(
                 manifest_path=temp_path / "manifest.json",
                 bundle_files=list(temp_path.glob("*.csv")),
@@ -119,6 +125,7 @@ class CSVBundleExporter:
                 derived_count=len(derived_measurements),
                 event_count=len(events),
                 audit_count=len(audit_logs),
+                ml_eval_count=len(ml_evaluations),
             )
 
             # Package to target (ZIP archive or folder copy)
@@ -431,6 +438,64 @@ class CSVBundleExporter:
                     log.reason or "",
                 ])
 
+    def _write_ml_evaluations_csv(self, path: Path, evaluations: list[MLEvaluationMetrics]) -> None:
+        """Writes exploratory ML evaluation records matching 100% of SQLite ml_evaluations columns."""
+        with path.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f, lineterminator="\n")
+            writer.writerow([
+                "model_name",
+                "model_type",
+                "model_version",
+                "baseline_run_id",
+                "evaluation_run_id",
+                "channel_id",
+                "evaluated_timestamp",
+                "total_samples",
+                "ground_truth_count",
+                "predicted_count",
+                "true_positives",
+                "false_positives",
+                "false_negatives",
+                "true_negatives",
+                "precision",
+                "recall",
+                "f1_score",
+                "false_alarm_rate_per_1000",
+                "false_alarm_rate_per_hour",
+                "detection_delay_seconds",
+                "features_used",
+                "hyperparameters",
+                "disclaimer",
+                "schema_version",
+            ])
+            for m in evaluations:
+                writer.writerow([
+                    m.model_name,
+                    m.model_type.value,
+                    m.model_version,
+                    m.baseline_run_id or "",
+                    m.evaluation_run_id,
+                    m.channel_id,
+                    m.evaluated_timestamp.isoformat(),
+                    m.total_samples,
+                    m.ground_truth_count,
+                    m.predicted_count,
+                    m.true_positives,
+                    m.false_positives,
+                    m.false_negatives,
+                    m.true_negatives,
+                    m.precision,
+                    m.recall,
+                    m.f1_score,
+                    m.false_alarm_rate_per_1000,
+                    m.false_alarm_rate_per_hour,
+                    m.detection_delay_seconds if m.detection_delay_seconds is not None else "",
+                    json.dumps(m.features_used),
+                    json.dumps(m.hyperparameters),
+                    m.disclaimer,
+                    m.schema_version,
+                ])
+
     def _write_manifest_json(
         self,
         manifest_path: Path,
@@ -442,6 +507,7 @@ class CSVBundleExporter:
         derived_count: int,
         event_count: int,
         audit_count: int = 0,
+        ml_eval_count: int = 0,
     ) -> None:
         file_entries: dict[str, dict[str, Any]] = {}
         for f in bundle_files:
@@ -450,6 +516,15 @@ class CSVBundleExporter:
                 "size_bytes": len(b),
                 "sha256": hashlib.sha256(b).hexdigest(),
             }
+
+        counts = {
+            "measurements_raw": total_records,
+            "measurements_derived": derived_count,
+            "events": event_count,
+            "audit_logs": audit_count,
+        }
+        if ml_eval_count > 0:
+            counts["ml_evaluations"] = ml_eval_count
 
         manifest_data = {
             "run_id": run.run_id,
@@ -460,12 +535,7 @@ class CSVBundleExporter:
             "is_synthetic": True,
             "is_truncated": False,
             "safety_notice": "SYNTHETIC — NOT ASTROBASE DATA • MONITORING ONLY • NO ACTUATION AUTHORITY",
-            "record_counts": {
-                "measurements_raw": total_records,
-                "measurements_derived": derived_count,
-                "events": event_count,
-                "audit_logs": audit_count,
-            },
+            "record_counts": counts,
             "bundle_files": file_entries,
         }
         manifest_path.write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")

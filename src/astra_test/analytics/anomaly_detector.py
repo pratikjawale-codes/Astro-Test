@@ -1,0 +1,381 @@
+"""Exploratory Machine Learning Anomaly Detection Engine (Stage 9).
+
+Implements REQ-ML-001, REQ-ML-002, Blueprint Sec. 10 & 29:
+- Statistical baseline detector (rolling Z-score and MAD).
+- Unsupervised Isolation Forest detector using scikit-learn.
+- Time-series feature engineering (rolling mean, std, RMS, slope, peak-to-peak).
+- Held-out evaluation against ground-truth synthetic fault injection intervals.
+- Metrics: Precision, Recall, F1-Score, False Alarm Rate, and Detection Delay.
+- Mandatory labeling: 'ADVISORY EXPLORATORY DETECTION ONLY'.
+"""
+
+import logging
+from datetime import datetime, timezone
+from typing import Any
+import numpy as np
+from sklearn.ensemble import IsolationForest
+
+from astra_test.contracts.measurement import MeasurementRecord
+from astra_test.contracts.ml import (
+    MANDATORY_ML_DISCLAIMER,
+    AnomalyScoreRecord,
+    MLEvaluationMetrics,
+    MLModelConfig,
+    MLModelType,
+)
+
+logger = logging.getLogger("astra_test.analytics.ml")
+
+
+class FeatureExtractor:
+    """
+    Computes time-series sliding window features for exploratory anomaly detection.
+    Features: value, rolling_mean, rolling_std, rolling_rms, rolling_slope, rolling_pk_to_pk.
+    """
+
+    @staticmethod
+    def extract_features(
+        records: list[MeasurementRecord],
+        config: MLModelConfig,
+    ) -> tuple[np.ndarray, list[str]]:
+        """
+        Extracts feature matrix X from measurement records.
+        Returns:
+            (X, feature_names) where X has shape (len(records), len(config.features)).
+        """
+        if not records:
+            return np.empty((0, len(config.features))), config.features
+
+        values = np.array([r.engineering_value for r in records], dtype=np.float64)
+        timestamps_s = np.array(
+            [(r.source_timestamp - records[0].source_timestamp).total_seconds() for r in records],
+            dtype=np.float64,
+        )
+        n = len(values)
+        w = max(3, min(config.window_size, n))
+
+        # 1. Rolling statistics calculation
+        feature_dict: dict[str, np.ndarray] = {}
+
+        if "value" in config.features:
+            feature_dict["value"] = values
+
+        if "rolling_mean" in config.features or "rolling_std" in config.features or "rolling_rms" in config.features or "rolling_pk_to_pk" in config.features:
+            rolling_means = np.zeros(n, dtype=np.float64)
+            rolling_stds = np.zeros(n, dtype=np.float64)
+            rolling_rmss = np.zeros(n, dtype=np.float64)
+            rolling_pk_to_pks = np.zeros(n, dtype=np.float64)
+
+            for i in range(n):
+                start_idx = max(0, i - w + 1)
+                window_slice = values[start_idx : i + 1]
+                m = float(np.mean(window_slice))
+                rolling_means[i] = m
+                rolling_stds[i] = float(np.std(window_slice, ddof=1)) if len(window_slice) > 1 else 0.0
+                rolling_rmss[i] = float(np.sqrt(np.mean(window_slice**2)))
+                rolling_pk_to_pks[i] = float(np.ptp(window_slice)) if len(window_slice) > 1 else 0.0
+
+            if "rolling_mean" in config.features:
+                feature_dict["rolling_mean"] = rolling_means
+            if "rolling_std" in config.features:
+                feature_dict["rolling_std"] = rolling_stds
+            if "rolling_rms" in config.features:
+                feature_dict["rolling_rms"] = rolling_rmss
+            if "rolling_pk_to_pk" in config.features:
+                feature_dict["rolling_pk_to_pk"] = rolling_pk_to_pks
+
+        if "rolling_slope" in config.features:
+            slopes = np.zeros(n, dtype=np.float64)
+            for i in range(n):
+                start_idx = max(0, i - w + 1)
+                if i - start_idx >= 1:
+                    dt = timestamps_s[i] - timestamps_s[start_idx]
+                    slopes[i] = (values[i] - values[start_idx]) / dt if dt > 1e-9 else 0.0
+                else:
+                    slopes[i] = 0.0
+            feature_dict["rolling_slope"] = slopes
+
+        # Assemble requested feature columns
+        cols = []
+        for feat in config.features:
+            if feat in feature_dict:
+                cols.append(feature_dict[feat])
+            else:
+                cols.append(values)  # Fallback to value if unrecognized
+
+        X = np.column_stack(cols)
+        # Ensure finite values
+        X = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
+        return X, config.features
+
+
+class StatisticalBaselineDetector:
+    """
+    Level 2 Baseline Anomaly Detector: Rolling Z-Score & Baseline Statistics.
+    Evaluates deviation from baseline mean and variance.
+    """
+
+    def __init__(self, config: MLModelConfig | None = None) -> None:
+        self.config = config or MLModelConfig(
+            model_type=MLModelType.STATISTICAL_ZSCORE,
+            model_name="StatisticalZScoreBaseline",
+        )
+        self.baseline_mean: float | None = None
+        self.baseline_std: float | None = None
+
+    def fit(self, baseline_records: list[MeasurementRecord]) -> None:
+        """Computes baseline reference statistics on clean normal run measurements."""
+        if not baseline_records:
+            raise ValueError("Cannot fit StatisticalBaselineDetector on empty baseline records.")
+        vals = [r.engineering_value for r in baseline_records]
+        self.baseline_mean = float(np.mean(vals))
+        self.baseline_std = float(np.std(vals, ddof=1)) if len(vals) > 1 else 1.0
+        if self.baseline_std < 1e-6:
+            self.baseline_std = 1.0  # Prevent division by near-zero
+
+    def predict(self, evaluation_records: list[MeasurementRecord]) -> list[AnomalyScoreRecord]:
+        """Calculates point anomaly scores and flags deviations exceeding threshold."""
+        if not evaluation_records:
+            return []
+
+        results: list[AnomalyScoreRecord] = []
+        vals = np.array([r.engineering_value for r in evaluation_records], dtype=np.float64)
+        n = len(vals)
+        w = max(3, min(self.config.window_size, n))
+
+        # Use fitted baseline if available, otherwise sliding window
+        use_fixed = self.baseline_mean is not None and self.baseline_std is not None
+
+        for i, rec in enumerate(evaluation_records):
+            if use_fixed:
+                mu = self.baseline_mean
+                sigma = self.baseline_std
+            else:
+                start_idx = max(0, i - w + 1)
+                window = vals[start_idx : i + 1]
+                mu = float(np.mean(window))
+                sigma = float(np.std(window, ddof=1)) if len(window) > 1 else 1.0
+                if sigma < 1e-6:
+                    sigma = 1.0
+
+            z_score = abs(rec.engineering_value - mu) / sigma
+            # Standardize normalized score to [0.0, 1.0] where 1.0 is highest anomaly confidence
+            norm_score = float(min(1.0, z_score / (2.0 * self.config.z_threshold)))
+            is_anomaly = bool(z_score >= self.config.z_threshold)
+
+            results.append(
+                AnomalyScoreRecord(
+                    run_id=rec.run_id,
+                    channel_id=rec.channel_id,
+                    sequence_number=rec.sequence_number,
+                    timestamp=rec.source_timestamp,
+                    raw_score=float(z_score),
+                    normalized_score=norm_score,
+                    is_anomaly=is_anomaly,
+                    model_name=self.config.model_name,
+                    model_version=self.config.model_version,
+                )
+            )
+
+        return results
+
+
+class IsolationForestDetector:
+    """
+    Level 4 Unsupervised Machine Learning Detector using scikit-learn Isolation Forest.
+    Strictly trained on normal baseline runs and evaluated on held-out fault runs.
+    """
+
+    def __init__(self, config: MLModelConfig | None = None) -> None:
+        self.config = config or MLModelConfig(
+            model_type=MLModelType.ISOLATION_FOREST,
+            model_name="IsolationForest",
+        )
+        self.model: IsolationForest | None = None
+        self.feature_names: list[str] = []
+        self._score_mean: float = 0.0
+        self._score_std: float = 1.0
+
+    def fit(self, baseline_records: list[MeasurementRecord]) -> None:
+        """Trains Isolation Forest on clean baseline telemetry with zero test leakage."""
+        if not baseline_records:
+            raise ValueError("Cannot fit IsolationForestDetector on empty baseline records.")
+
+        X_train, self.feature_names = FeatureExtractor.extract_features(baseline_records, self.config)
+        if len(X_train) < 5:
+            raise ValueError(f"Insufficient baseline samples ({len(X_train)}) to fit Isolation Forest.")
+
+        self.model = IsolationForest(
+            n_estimators=self.config.n_estimators,
+            contamination=self.config.contamination,
+            random_state=self.config.random_state,
+            n_jobs=1,
+        )
+        self.model.fit(X_train)
+
+        # Baseline decision function statistics for normalization
+        scores = self.model.decision_function(X_train)
+        self._score_mean = float(np.mean(scores))
+        self._score_std = float(np.std(scores)) if len(scores) > 1 and np.std(scores) > 1e-6 else 1.0
+
+    def predict(self, evaluation_records: list[MeasurementRecord]) -> list[AnomalyScoreRecord]:
+        """Inferences on evaluation run and outputs anomaly scores and detection flags."""
+        if not evaluation_records:
+            return []
+        if self.model is None:
+            raise RuntimeError("IsolationForestDetector must be fitted on baseline records before calling predict().")
+
+        X_eval, _ = FeatureExtractor.extract_features(evaluation_records, self.config)
+        # scikit-learn: decision_function < 0 is anomaly, > 0 is inlier
+        raw_decisions = self.model.decision_function(X_eval)
+        preds = self.model.predict(X_eval)  # -1 = anomaly, 1 = normal
+
+        results: list[AnomalyScoreRecord] = []
+        for i, rec in enumerate(evaluation_records):
+            dec_score = float(raw_decisions[i])
+            # Sigmoid normalization mapping negative decisions to high anomaly scores [0, 1]
+            # When dec_score == 0 (boundary), norm_score = 0.5
+            # When dec_score < 0 (outlier), norm_score -> 1.0
+            norm_score = float(1.0 / (1.0 + np.exp(10.0 * dec_score)))
+            is_anomaly = bool(preds[i] == -1)
+
+            results.append(
+                AnomalyScoreRecord(
+                    run_id=rec.run_id,
+                    channel_id=rec.channel_id,
+                    sequence_number=rec.sequence_number,
+                    timestamp=rec.source_timestamp,
+                    raw_score=dec_score,
+                    normalized_score=norm_score,
+                    is_anomaly=is_anomaly,
+                    model_name=self.config.model_name,
+                    model_version=self.config.model_version,
+                )
+            )
+
+        return results
+
+
+class ModelEvaluator:
+    """
+    Evaluates detector predictions against ground-truth synthetic fault intervals.
+    Calculates precision, recall, F1, false alarm rates, and detection delays.
+    """
+
+    @staticmethod
+    def evaluate(
+        predictions: list[AnomalyScoreRecord],
+        ground_truth_intervals: list[tuple[datetime, datetime]],
+        sample_rate_hz: float = 50.0,
+        model_name: str = "IsolationForest",
+        model_type: MLModelType = MLModelType.ISOLATION_FOREST,
+        baseline_run_id: str | None = None,
+        evaluation_run_id: str = "",
+        channel_id: str = "",
+        features_used: list[str] | None = None,
+        hyperparameters: dict[str, Any] | None = None,
+    ) -> MLEvaluationMetrics:
+        """
+        Computes formal evaluation metrics against ground-truth fault intervals.
+        """
+        total = len(predictions)
+        if total == 0:
+            return MLEvaluationMetrics(
+                model_name=model_name,
+                model_type=model_type,
+                baseline_run_id=baseline_run_id,
+                evaluation_run_id=evaluation_run_id,
+                channel_id=channel_id,
+                total_samples=0,
+                ground_truth_count=0,
+                predicted_count=0,
+                true_positives=0,
+                false_positives=0,
+                false_negatives=0,
+                true_negatives=0,
+                precision=0.0,
+                recall=0.0,
+                f1_score=0.0,
+                false_alarm_rate_per_1000=0.0,
+                false_alarm_rate_per_hour=0.0,
+            )
+
+        # 1. Determine ground truth label for each sample
+        gt_flags: list[bool] = []
+        for p in predictions:
+            in_fault = any(start <= p.timestamp <= end for start, end in ground_truth_intervals)
+            gt_flags.append(in_fault)
+
+        # 2. Confusion matrix counts
+        tp = sum(1 for p, gt in zip(predictions, gt_flags) if p.is_anomaly and gt)
+        fp = sum(1 for p, gt in zip(predictions, gt_flags) if p.is_anomaly and not gt)
+        fn = sum(1 for p, gt in zip(predictions, gt_flags) if not p.is_anomaly and gt)
+        tn = sum(1 for p, gt in zip(predictions, gt_flags) if not p.is_anomaly and not gt)
+
+        gt_count = sum(1 for gt in gt_flags if gt)
+        pred_count = sum(1 for p in predictions if p.is_anomaly)
+
+        # 3. Precision, Recall, and F1
+        if (tp + fp) > 0:
+            precision = float(tp / (tp + fp))
+        else:
+            precision = 1.0 if gt_count == 0 else 0.0
+
+        if (tp + fn) > 0:
+            recall = float(tp / (tp + fn))
+        else:
+            recall = 1.0 if pred_count == 0 else 0.0
+
+        if (precision + recall) > 0.0:
+            f1 = float(2.0 * (precision * recall) / (precision + recall))
+        else:
+            f1 = 0.0
+
+        # 4. False Alarm Rate
+        normal_samples = tn + fp
+        if normal_samples > 0:
+            far_per_1000 = float((fp / normal_samples) * 1000.0)
+            nominal_rate = max(1.0, sample_rate_hz)
+            duration_normal_hours = normal_samples / (nominal_rate * 3600.0)
+            far_per_hour = float(fp / duration_normal_hours) if duration_normal_hours > 0 else 0.0
+        else:
+            far_per_1000 = 0.0
+            far_per_hour = 0.0
+
+        # 5. Detection Delay (seconds from fault onset to first positive prediction)
+        delays: list[float] = []
+        for start, end in ground_truth_intervals:
+            first_detection_ts = None
+            for p in predictions:
+                if p.timestamp >= start and p.timestamp <= end and p.is_anomaly:
+                    first_detection_ts = p.timestamp
+                    break
+            if first_detection_ts is not None:
+                delay_sec = max(0.0, (first_detection_ts - start).total_seconds())
+                delays.append(delay_sec)
+
+        mean_delay = float(np.mean(delays)) if delays else None
+
+        return MLEvaluationMetrics(
+            model_name=model_name,
+            model_type=model_type,
+            baseline_run_id=baseline_run_id,
+            evaluation_run_id=evaluation_run_id,
+            channel_id=channel_id,
+            total_samples=total,
+            ground_truth_count=gt_count,
+            predicted_count=pred_count,
+            true_positives=tp,
+            false_positives=fp,
+            false_negatives=fn,
+            true_negatives=tn,
+            precision=precision,
+            recall=recall,
+            f1_score=f1,
+            false_alarm_rate_per_1000=far_per_1000,
+            false_alarm_rate_per_hour=far_per_hour,
+            detection_delay_seconds=mean_delay,
+            features_used=features_used or [],
+            hyperparameters=hyperparameters or {},
+            disclaimer=MANDATORY_ML_DISCLAIMER,
+        )
