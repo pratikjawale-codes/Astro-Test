@@ -107,22 +107,34 @@ class TelemetryCoordinator(QObject):
         source_hashes: list[str] = []
         source_path: str | None = None
         archived_source_path: str | None = None
+        loaded_hash: str | None = None
         if hasattr(self.source, "file_hash") and self.source.file_hash:
-            source_hashes.append(str(self.source.file_hash))
+            loaded_hash = str(self.source.file_hash)
+            source_hashes.append(loaded_hash)
         if hasattr(self.source, "csv_path") and self.source.csv_path:
             source_path = str(self.source.csv_path)
-            try:
-                from astra_test.acquisition.csv_replay_source import archive_source_file, compute_file_sha256
-                if not source_hashes and Path(source_path).exists():
-                    h = compute_file_sha256(Path(source_path))
-                    source_hashes.append(h)
-                    self.source.file_hash = h
-                if Path(source_path).exists():
-                    archived = archive_source_file(source_path, run_id=run_id)
-                    self.source.archived_copy_path = archived
-                    archived_source_path = str(archived)
-            except Exception as exc:
-                logger.warning("Could not archive source file for run %s: %s", run_id, exc)
+            from astra_test.acquisition.csv_replay_source import archive_source_file, compute_file_sha256
+            src_file_path = Path(source_path)
+            if not src_file_path.exists():
+                raise FileNotFoundError(f"Source file not found for run {run_id}: {source_path}")
+
+            current_disk_hash = compute_file_sha256(src_file_path)
+            if not source_hashes:
+                source_hashes.append(current_disk_hash)
+                self.source.file_hash = current_disk_hash
+                loaded_hash = current_disk_hash
+            elif loaded_hash and current_disk_hash != loaded_hash:
+                err_msg = (
+                    f"Source file content on disk changed since connection/loading: "
+                    f"loaded SHA-256={loaded_hash}, current disk SHA-256={current_disk_hash}. "
+                    f"Run creation blocked to prevent provenance divergence; please reconnect or reload source."
+                )
+                logger.error("Run creation blocked for %s: %s", run_id, err_msg)
+                raise ValueError(err_msg)
+
+            archived = archive_source_file(source_path, run_id=run_id, expected_hash=loaded_hash)
+            self.source.archived_copy_path = archived
+            archived_source_path = str(archived)
 
         snapshot_dict = {
             "channels": [ch.model_dump(mode="json") for ch in self.channels.values()],

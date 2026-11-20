@@ -33,10 +33,14 @@ def archive_source_file(
     source_path: Path | str,
     run_id: str,
     archive_dir: Path | str = "data/imported_sources",
+    expected_hash: str | None = None,
 ) -> Path:
     """
     Saves a byte-for-byte controlled archival copy of the source CSV file
     alongside its SHA-256 hash so provenance can be reconstructed.
+    If expected_hash is provided, verifies that source_path matches expected_hash
+    (e.g., matching the hash computed when replay data was loaded into memory).
+    If they differ, raises ValueError to prevent divergent provenance.
     """
     src_p = Path(source_path)
     if not src_p.exists():
@@ -44,6 +48,13 @@ def archive_source_file(
     dest_dir = Path(archive_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     file_hash = compute_file_sha256(src_p)
+    if expected_hash and file_hash != expected_hash:
+        raise ValueError(
+            f"Source file content changed on disk since connection/loading: "
+            f"expected SHA-256 {expected_hash}, found {file_hash} at archive time. "
+            f"Run creation blocked to prevent provenance divergence; please reconnect or reload source."
+        )
+
     dest_file = dest_dir / f"{run_id}_{file_hash[:12]}_{src_p.name}"
     if dest_file.exists() and compute_file_sha256(dest_file) == file_hash:
         logger.info("Controlled archival copy already exists: %s", dest_file)
@@ -145,6 +156,10 @@ class CsvReplaySource(BaseAcquisitionSource):
                 logger.exception("Failed to parse CSV replay file: %s", exc)
                 self._status = SourceStatus.ERROR
                 return False
+
+    def reload(self) -> bool:
+        """Reloads the CSV file from disk, updates SHA-256 hash, and re-validates rows."""
+        return self.connect()
 
     def disconnect(self) -> None:
         self.stop_stream()

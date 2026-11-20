@@ -108,6 +108,6 @@ AstroBase/
 │       └── ui/                # PySide6 main window & views
 ├── tests/
 │   ├── conftest.py            # Shared test fixtures (pytest-qt)
-│   ├── unit/                  # Comprehensive unit tests (231 tests)
+│   ├── unit/                  # Comprehensive unit tests (232 tests)
 │   └── integration/           # Stage 4 persistence & Stage 10 hardening lifecycle tests (12 tests)
 ```

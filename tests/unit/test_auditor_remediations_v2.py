@@ -875,3 +875,67 @@ def test_csv_activation_and_run_start_single_controlled_archive(qapp: QApplicati
     except Exception:
         pass
 
+
+def test_coordinator_blocks_run_when_csv_modified_after_connection(tmp_path: Path) -> None:
+    """
+    Verifies that if the source CSV file is modified on disk after CsvReplaySource.connect()
+    hashes and loads it, TelemetryCoordinator.start_new_run() detects the hash divergence,
+    blocks run creation, raises ValueError, and prevents archiving a mismatched file.
+    Also verifies that reconnecting/reloading allows run creation to succeed with the new hash.
+    """
+    db_file = tmp_path / "test_csv_divergence.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+
+    csv_file = tmp_path / "telemetry_temp.csv"
+    headers = [
+        "run_id", "channel_id", "sensor_id", "sequence_number",
+        "source_timestamp", "receive_timestamp",
+        "raw_value", "raw_unit", "engineering_value", "engineering_unit", "quality_status"
+    ]
+    with open(csv_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerow(["RUN-01", "CH-001", "PT-01", "1", "2026-11-20T10:00:00Z", "2026-11-20T10:00:00Z", "1.0", "V", "100.0", "kPa", "0"])
+
+    csv_source = CsvReplaySource(csv_file, default_timezone=timezone.utc, is_synthetic=False)
+    assert csv_source.connect() is True
+    initial_hash = csv_source.file_hash
+    assert initial_hash is not None
+
+    # Now simulate an external change to the CSV file on disk AFTER connect()
+    with open(csv_file, "a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["RUN-01", "CH-001", "PT-01", "2", "2026-11-20T10:00:01Z", "2026-11-20T10:00:01Z", "1.1", "V", "110.0", "kPa", "0"])
+
+    modified_hash = compute_file_sha256(csv_file)
+    assert modified_hash != initial_hash
+
+    coordinator.set_acquisition_source(csv_source)
+
+    # Attempting to start run MUST be blocked with ValueError
+    with pytest.raises(ValueError, match="Source file content on disk changed since connection/loading"):
+        coordinator.start_new_run(run_name="Divergence Run", operator="Operator")
+
+    # Verify no run was created or activated in coordinator or repository
+    assert coordinator._active_run is None
+    assert coordinator.repository.list_runs() == []
+
+    # Verify reconnecting re-hashes the new file and allows clean run creation
+    assert csv_source.reload() is True
+    assert csv_source.file_hash == modified_hash
+
+    run_id = coordinator.start_new_run(run_name="Clean Run After Reconnect", operator="Operator")
+    assert coordinator._active_run is not None
+    assert coordinator._active_run.run_id == run_id
+    assert coordinator._active_run.source_file_hashes == [modified_hash]
+    assert coordinator._active_run.archived_source_path is not None
+    assert Path(coordinator._active_run.archived_source_path).exists()
+    assert compute_file_sha256(Path(coordinator._active_run.archived_source_path)) == modified_hash
+
+    coordinator.stop_run()
+    # Cleanup created archive file from test
+    try:
+        Path(coordinator._active_run.archived_source_path).unlink(missing_ok=True)
+    except Exception:
+        pass
+

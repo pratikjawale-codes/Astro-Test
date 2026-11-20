@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QStatusBar,
@@ -383,14 +384,22 @@ class MainWindow(QMainWindow):
                     self.view_admin.refresh_audit_table()
 
     def _on_start_run_requested(self) -> None:
-        self.coordinator.start_new_run("Live Operations Run", "Pratik Jawale")
+        try:
+            self.coordinator.start_new_run("Live Operations Run", "Pratik Jawale")
+        except Exception as exc:
+            logger.error("Failed to start run: %s", exc)
+            QMessageBox.critical(self, "Run Start Blocked", f"Could not start run:\n\n{exc}")
 
     def _on_create_run_custom(self, name: str, operator: str, seed: int) -> None:
-        self.coordinator.simulator.seed = seed
-        self.coordinator.start_new_run(name, operator)
-        # Switch to Operations Overview
-        self.nav_button_group.button(0).setChecked(True)
-        self.views_stack.setCurrentIndex(0)
+        try:
+            self.coordinator.simulator.seed = seed
+            self.coordinator.start_new_run(name, operator)
+            # Switch to Operations Overview
+            self.nav_button_group.button(0).setChecked(True)
+            self.views_stack.setCurrentIndex(0)
+        except Exception as exc:
+            logger.error("Failed to start custom run: %s", exc)
+            QMessageBox.critical(self, "Run Start Blocked", f"Could not start run:\n\n{exc}")
 
     def _on_run_state_changed(self, state_str: str) -> None:
         self.lbl_run_state.setText(f"RUN: {state_str}")
