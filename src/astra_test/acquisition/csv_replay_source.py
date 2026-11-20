@@ -45,6 +45,10 @@ def archive_source_file(
     dest_dir.mkdir(parents=True, exist_ok=True)
     file_hash = compute_file_sha256(src_p)
     dest_file = dest_dir / f"{run_id}_{file_hash[:12]}_{src_p.name}"
+    if dest_file.exists() and compute_file_sha256(dest_file) == file_hash:
+        logger.info("Controlled archival copy already exists: %s", dest_file)
+        return dest_file
+
     shutil.copy2(src_p, dest_file)
     dest_hash = compute_file_sha256(dest_file)
     if dest_hash != file_hash:

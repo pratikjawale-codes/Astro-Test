@@ -106,6 +106,7 @@ class TelemetryCoordinator(QObject):
         # Link source file provenance and hash if acquiring from file/replay
         source_hashes: list[str] = []
         source_path: str | None = None
+        archived_source_path: str | None = None
         if hasattr(self.source, "file_hash") and self.source.file_hash:
             source_hashes.append(str(self.source.file_hash))
         if hasattr(self.source, "csv_path") and self.source.csv_path:
@@ -119,6 +120,7 @@ class TelemetryCoordinator(QObject):
                 if Path(source_path).exists():
                     archived = archive_source_file(source_path, run_id=run_id)
                     self.source.archived_copy_path = archived
+                    archived_source_path = str(archived)
             except Exception as exc:
                 logger.warning("Could not archive source file for run %s: %s", run_id, exc)
 
@@ -131,6 +133,8 @@ class TelemetryCoordinator(QObject):
             snapshot_dict["source_file_hashes"] = source_hashes
         if source_path:
             snapshot_dict["source_file_path"] = source_path
+        if archived_source_path:
+            snapshot_dict["archived_source_path"] = archived_source_path
 
         config_snapshot_json = json.dumps(snapshot_dict)
 
@@ -144,11 +148,13 @@ class TelemetryCoordinator(QObject):
             is_synthetic=is_synthetic,
             source_file_hashes=source_hashes,
             source_file_path=source_path,
+            archived_source_path=archived_source_path,
         )
 
         # Persist run and channels into SQLite
         self.repository.create_run(self._active_run)
         if source_hashes:
+            archive_detail = f", archived copy: {Path(archived_source_path).name}" if archived_source_path else ""
             self.repository.log_audit(
                 AuditEvent(
                     actor=operator,
@@ -156,7 +162,7 @@ class TelemetryCoordinator(QObject):
                     object_type="RUN",
                     object_id=run_id,
                     timestamp=datetime.now(timezone.utc),
-                    reason=f"Linked source file provenance ({source_path}) with SHA-256: {source_hashes[0]}",
+                    reason=f"Linked source file provenance ({source_path}{archive_detail}) with SHA-256: {source_hashes[0]}",
                 )
             )
         self.repository.register_channels(run_id, list(self.channels.values()))

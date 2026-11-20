@@ -229,11 +229,18 @@ class PDFReportGenerator:
 
         # Extract source hashes from run if available
         source_hashes = list(getattr(run, "source_file_hashes", []) or [])
-        if not source_hashes and run.config_snapshot_json:
+        source_path_val = getattr(run, "source_file_path", None)
+        archived_path_val = getattr(run, "archived_source_path", None)
+        if (not source_hashes or not source_path_val or not archived_path_val) and run.config_snapshot_json:
             try:
                 snap = json.loads(run.config_snapshot_json)
                 if isinstance(snap, dict):
-                    source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_hashes:
+                        source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_path_val:
+                        source_path_val = snap.get("source_file_path")
+                    if not archived_path_val:
+                        archived_path_val = snap.get("archived_source_path")
             except Exception:
                 pass
 
@@ -250,6 +257,9 @@ class PDFReportGenerator:
             total_records=total_records,
             is_synthetic=run.is_synthetic,
             source_file_hashes=source_hashes,
+            source_file_path=source_path_val,
+            archived_source_path=archived_path_val,
+            original_source_path=source_path_val,
         )
 
         # Immutable Audit Log
@@ -655,13 +665,17 @@ class PDFReportGenerator:
         # Sourced File Provenance / In-Memory Lineage Row
         source_hashes = list(getattr(run, "source_file_hashes", []) or [])
         source_path_val = getattr(run, "source_file_path", None)
-        if not source_hashes and run.config_snapshot_json:
+        archived_path_val = getattr(run, "archived_source_path", None)
+        if (not source_hashes or not source_path_val or not archived_path_val) and run.config_snapshot_json:
             try:
                 snap = json.loads(run.config_snapshot_json)
                 if isinstance(snap, dict):
-                    source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_hashes:
+                        source_hashes = snap.get("source_file_hashes", []) or []
                     if not source_path_val:
                         source_path_val = snap.get("source_file_path")
+                    if not archived_path_val:
+                        archived_path_val = snap.get("archived_source_path")
             except Exception:
                 pass
 
@@ -669,13 +683,23 @@ class PDFReportGenerator:
             hash_display = source_hashes[0]
             if len(source_hashes) > 1:
                 hash_display = f"{source_hashes[0][:16]}... (+{len(source_hashes)-1} more)"
-            src_ref = str(Path(source_path_val).name) if source_path_val else "External CSV Replay"
+            # Use the controlled archived copy as the primary source reference
+            controlled_ref = str(Path(archived_path_val).name) if archived_path_val else (str(Path(source_path_val).name) if source_path_val else "External CSV Replay")
+            orig_ref = str(Path(source_path_val).name) if source_path_val else "—"
+
             provenance_data.append([
                 Paragraph("<b>Source SHA-256:</b>", body_style),
                 Paragraph(f"<font size=5.5 fontName='Helvetica-Oblique'>{hash_display}</font>", body_style),
                 Paragraph("<b>Source File Ref:</b>", body_style),
-                Paragraph(src_ref, body_style),
+                Paragraph(f"<font size=5.5>{controlled_ref}</font>", body_style),
             ])
+            if orig_ref != "—" and orig_ref != controlled_ref:
+                provenance_data.append([
+                    Paragraph("<b>Original Source Ref:</b>", body_style),
+                    Paragraph(f"<font size=6>{orig_ref}</font>", body_style),
+                    Paragraph("<b>Archival Copy:</b>", body_style),
+                    Paragraph("Controlled Byte-for-Byte Copy", body_style),
+                ])
         else:
             provenance_data.append([
                 Paragraph("<b>Data Lineage:</b>", body_style),

@@ -87,6 +87,9 @@ class ReportManifest(BaseModel):
 
     # Traceability & Lineage Linkages
     source_file_hashes: list[str] = Field(default_factory=list, description="Hashes of imported or replayed source files")
+    source_file_path: str | None = Field(default=None, description="Path to primary imported or replayed source file")
+    archived_source_path: str | None = Field(default=None, description="Path to byte-for-byte controlled archival copy")
+    original_source_path: str | None = Field(default=None, description="Path to original source file before archival")
     processing_analysis_ids: list[str] = Field(default_factory=list, description="Analysis result IDs referenced")
     formula_ids_versions: list[str] = Field(default_factory=list, description="Formula IDs and versions used in report")
     material_property_ids: list[str] = Field(default_factory=list, description="Material property record IDs cited")

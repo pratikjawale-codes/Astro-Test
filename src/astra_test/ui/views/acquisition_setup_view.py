@@ -543,10 +543,6 @@ class AcquisitionSetupView(BasePlaceholderView):
             return
 
         try:
-            # Preserve controlled byte-for-byte archival copy of original CSV
-            timestamp_tag = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-            archived_path = archive_source_file(path_str, run_id=f"IMPORT-{timestamp_tag}")
-
             csv_source = CsvReplaySource(
                 path_str,
                 playback_speed=1.0,
@@ -554,7 +550,6 @@ class AcquisitionSetupView(BasePlaceholderView):
                 encoding=enc,
                 default_timezone=tz_sel,
                 is_synthetic=is_syn,
-                archived_copy_path=archived_path,
             )
             if not csv_source.connect():
                 self.lbl_active_source_status.setText("Error: CSV file failed connection/parsing")
@@ -565,13 +560,13 @@ class AcquisitionSetupView(BasePlaceholderView):
                 self._active_csv_source = csv_source
                 file_name = Path(path_str).name
                 syn_label = "Synthetic" if is_syn else "Physical/Imported"
-                self.lbl_active_source_status.setText(f"● Active: CsvReplaySource ({file_name} • {syn_label} • Archival Copy Preserved)")
+                self.lbl_active_source_status.setText(f"● Active: CsvReplaySource ({file_name} • {syn_label})")
                 self.lbl_active_source_status.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 700; padding-left: 8px;")
                 # Switch dropdown selection to CSV
                 self.source_selector.blockSignals(True)
                 self.source_selector.setCurrentIndex(1)
                 self.source_selector.blockSignals(False)
-                logger.info("Activated CSV replay source for next runs: %s (archived to %s)", file_name, archived_path)
+                logger.info("Activated CSV replay source for next runs: %s", file_name)
         except Exception as exc:
             logger.error("Failed to activate CSV replay source: %s", exc)
             self.lbl_active_source_status.setText(f"Activation Failed: {exc}")

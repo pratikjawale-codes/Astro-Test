@@ -12,6 +12,7 @@ Verifies:
 """
 
 import csv
+import json
 import math
 import queue
 import tempfile
@@ -41,6 +42,7 @@ from astra_test.storage.connection import DatabaseManager
 from astra_test.storage.repository import TelemetryRepository
 from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
 from astra_test.ui.views.admin_view import AdminAuditView
+from astra_test.ui.views.acquisition_setup_view import AcquisitionSetupView
 from astra_test.ui.views.sensor_registry_view import SensorRegistryView
 from astra_test.validation.validation_engine import ValidationEngine
 
@@ -688,18 +690,25 @@ def test_coordinator_links_csv_source_provenance_to_run_and_manifest(tmp_path: P
     assert coordinator._active_run.is_synthetic is False
     assert len(coordinator._active_run.source_file_hashes) == 1
     assert coordinator._active_run.source_file_hashes[0] == compute_file_sha256(csv_file)
+    assert coordinator._active_run.archived_source_path is not None
+    assert Path(coordinator._active_run.archived_source_path).exists()
+    assert coordinator._active_run.source_file_path == str(csv_file)
 
-    # Check that repo persisted and reloads source_file_hashes
+    # Check that repo persisted and reloads source_file_hashes and paths
     reloaded = coordinator.repository.get_run(run_id)
     assert reloaded is not None
     assert reloaded.source_file_hashes == coordinator._active_run.source_file_hashes
+    assert reloaded.source_file_path == str(csv_file)
+    assert reloaded.archived_source_path == coordinator._active_run.archived_source_path
 
-    # Generate PDF report and verify manifest inherits source_file_hashes
+    # Generate PDF report and verify manifest inherits source_file_hashes and archived path
     pdf_gen = PDFReportGenerator(repository=coordinator.repository)
     pdf_out = tmp_path / "replay_report.pdf"
     cfg = ReportConfig(run_id=run_id, operator="Flight Operator", output_path=pdf_out)
     manifest = pdf_gen.generate_report(run_id, config=cfg)
     assert manifest.source_file_hashes == reloaded.source_file_hashes
+    assert manifest.archived_source_path == reloaded.archived_source_path
+    assert manifest.original_source_path == str(csv_file)
     assert manifest.is_synthetic is False
 
     coordinator.stop_run()
@@ -782,3 +791,87 @@ def test_signal_statistics_reports_sampling_rate_none_for_insufficient_samples()
     stats_zero_dur = SignalAnalyzer.compute_channel_statistics([rec_single, rec2])
     assert stats_zero_dur.duration_seconds == 0.0
     assert stats_zero_dur.sampling_rate_hz is None
+
+
+def test_csv_activation_and_run_start_single_controlled_archive(qapp: QApplication, tmp_path: Path) -> None:
+    """
+    Verifies that activating a CSV in AcquisitionSetupView does NOT create an orphaned
+    IMPORT-... archive copy, and that starting a run creates exactly one controlled
+    archive copy tied to the run_id, with both original and archived paths persisted.
+    """
+    db_file = tmp_path / "test_single_archive.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+    setup_view = AcquisitionSetupView()
+    setup_view.set_coordinator(coordinator)
+
+    # Create dummy source CSV
+    csv_file = tmp_path / "telemetry_flight_input.csv"
+    headers = [
+        "run_id", "channel_id", "sensor_id", "sequence_number",
+        "source_timestamp", "receive_timestamp",
+        "raw_value", "raw_unit", "engineering_value", "engineering_unit", "quality_status"
+    ]
+    with open(csv_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerow(["RUN-ARCHIVE", "CH-001", "PT-01", "1", "2026-11-20T10:00:00Z", "2026-11-20T10:00:00Z", "1.0", "V", "100.0", "kPa", "0"])
+
+    archive_dir = Path("data/imported_sources")
+    before_files = set(archive_dir.glob("*")) if archive_dir.exists() else set()
+
+    # Configure setup view and activate
+    setup_view.csv_path_input.setText(str(csv_file))
+    setup_view._on_activate_csv_source()
+
+    # Verify no new file created upon activation
+    after_activation_files = set(archive_dir.glob("*")) if archive_dir.exists() else set()
+    new_activation_files = after_activation_files - before_files
+    assert len(new_activation_files) == 0, f"Activation should not create archive copies, but created: {new_activation_files}"
+
+    # Now start run
+    run_id = coordinator.start_new_run(run_name="Single Archive Run", operator="Flight Operator")
+    assert coordinator._active_run is not None
+    archived_copy = coordinator._active_run.archived_source_path
+    assert archived_copy is not None
+    assert Path(archived_copy).exists()
+    assert run_id in Path(archived_copy).name
+    assert coordinator._active_run.source_file_path == str(csv_file)
+
+    # Verify only exactly one archive file created for this run
+    after_run_files = set(archive_dir.glob("*")) if archive_dir.exists() else set()
+    new_run_files = after_run_files - before_files
+    assert len(new_run_files) == 1, f"Expected exactly 1 archive file created for run, found: {new_run_files}"
+
+    # Verify persistence reloads both original and archived paths
+    reloaded = coordinator.repository.get_run(run_id)
+    assert reloaded is not None
+    assert reloaded.archived_source_path == archived_copy
+    assert reloaded.source_file_path == str(csv_file)
+
+    # Verify CSV bundle export includes both paths
+    csv_exporter = CSVBundleExporter(repository=coordinator.repository)
+    bundle_out = tmp_path / "bundle_archive_test"
+    cfg = ReportConfig(run_id=run_id, operator="Flight Operator", output_path=bundle_out)
+    manifest = csv_exporter.export_bundle(run_id, config=cfg)
+    assert manifest.archived_source_path == archived_copy
+    assert manifest.original_source_path == str(csv_file)
+
+    prov_csv = bundle_out / "run_provenance.csv"
+    assert prov_csv.exists()
+    prov_text = prov_csv.read_text(encoding="utf-8")
+    assert "archived_source_path" in prov_text
+    assert Path(archived_copy).name in prov_text
+
+    manifest_json = bundle_out / "manifest.json"
+    assert manifest_json.exists()
+    meta = json.loads(manifest_json.read_text(encoding="utf-8"))
+    assert meta["archived_source_path"] == archived_copy
+    assert meta["source_file_path"] == str(csv_file)
+
+    coordinator.stop_run()
+    # Cleanup created archive file from test
+    try:
+        Path(archived_copy).unlink(missing_ok=True)
+    except Exception:
+        pass
+

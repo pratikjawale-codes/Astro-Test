@@ -215,7 +215,7 @@ class TelemetryRepository:
     # -------------------------------------------------------------------------
     def create_run(self, run: TestRunRecord) -> None:
         """Creates a new test run record in the database."""
-        # Ensure source_file_hashes and source_file_path are merged into config_snapshot_json
+        # Ensure source_file_hashes, source_file_path, and archived_source_path are merged into config_snapshot_json
         cfg_snap_str = run.config_snapshot_json
         try:
             snap_dict = json.loads(cfg_snap_str) if cfg_snap_str.strip() not in ("", "{}") else {}
@@ -223,6 +223,8 @@ class TelemetryRepository:
                 snap_dict["source_file_hashes"] = run.source_file_hashes
             if run.source_file_path and "source_file_path" not in snap_dict:
                 snap_dict["source_file_path"] = run.source_file_path
+            if run.archived_source_path and "archived_source_path" not in snap_dict:
+                snap_dict["archived_source_path"] = run.archived_source_path
             if snap_dict:
                 cfg_snap_str = json.dumps(snap_dict)
         except Exception:
@@ -302,12 +304,14 @@ class TelemetryRepository:
 
         src_hashes = []
         src_path = None
+        archived_path = None
         if row["config_snapshot_json"]:
             try:
                 snap = json.loads(row["config_snapshot_json"])
                 if isinstance(snap, dict):
                     src_hashes = snap.get("source_file_hashes", [])
                     src_path = snap.get("source_file_path")
+                    archived_path = snap.get("archived_source_path")
             except Exception:
                 pass
 
@@ -329,6 +333,7 @@ class TelemetryRepository:
             is_synthetic=bool(row["is_synthetic"]),
             source_file_hashes=src_hashes,
             source_file_path=src_path,
+            archived_source_path=archived_path,
         )
 
     def list_runs(self) -> list[TestRunRecord]:
@@ -341,12 +346,14 @@ class TelemetryRepository:
         for row in rows:
             src_hashes = []
             src_path = None
+            archived_path = None
             if row["config_snapshot_json"]:
                 try:
                     snap = json.loads(row["config_snapshot_json"])
                     if isinstance(snap, dict):
                         src_hashes = snap.get("source_file_hashes", [])
                         src_path = snap.get("source_file_path")
+                        archived_path = snap.get("archived_source_path")
                 except Exception:
                     pass
             results.append(
@@ -368,6 +375,7 @@ class TelemetryRepository:
                     is_synthetic=bool(row["is_synthetic"]),
                     source_file_hashes=src_hashes,
                     source_file_path=src_path,
+                    archived_source_path=archived_path,
                 )
             )
         return results

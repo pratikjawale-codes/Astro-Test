@@ -51,3 +51,4 @@ class TestRunRecord(BaseModel):
     is_synthetic: bool = Field(default=True, description="Strictly True for prototype")
     source_file_hashes: list[str] = Field(default_factory=list, description="Hashes of imported source files")
     source_file_path: str | None = Field(default=None, description="Path to primary imported or replayed source file")
+    archived_source_path: str | None = Field(default=None, description="Path to byte-for-byte controlled archival copy")

@@ -154,11 +154,18 @@ class CSVBundleExporter:
 
         # Extract source hashes from run if available
         source_hashes = list(getattr(run, "source_file_hashes", []) or [])
-        if not source_hashes and run.config_snapshot_json:
+        source_path_val = getattr(run, "source_file_path", None)
+        archived_path_val = getattr(run, "archived_source_path", None)
+        if (not source_hashes or not source_path_val or not archived_path_val) and run.config_snapshot_json:
             try:
                 snap = json.loads(run.config_snapshot_json)
                 if isinstance(snap, dict):
-                    source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_hashes:
+                        source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_path_val:
+                        source_path_val = snap.get("source_file_path")
+                    if not archived_path_val:
+                        archived_path_val = snap.get("archived_source_path")
             except Exception:
                 pass
 
@@ -174,6 +181,9 @@ class CSVBundleExporter:
             total_records=total_records,
             is_synthetic=run.is_synthetic,
             source_file_hashes=source_hashes,
+            source_file_path=source_path_val,
+            archived_source_path=archived_path_val,
+            original_source_path=source_path_val,
         )
 
         # Immutable Audit Log
@@ -207,13 +217,17 @@ class CSVBundleExporter:
 
         source_hashes = list(getattr(run, "source_file_hashes", []) or [])
         source_path_val = getattr(run, "source_file_path", None)
-        if not source_hashes and run.config_snapshot_json:
+        archived_path_val = getattr(run, "archived_source_path", None)
+        if (not source_hashes or not source_path_val or not archived_path_val) and run.config_snapshot_json:
             try:
                 snap = json.loads(run.config_snapshot_json)
                 if isinstance(snap, dict):
-                    source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_hashes:
+                        source_hashes = snap.get("source_file_hashes", []) or []
                     if not source_path_val:
                         source_path_val = snap.get("source_file_path")
+                    if not archived_path_val:
+                        archived_path_val = snap.get("archived_source_path")
             except Exception:
                 pass
         src_hashes_str = ";".join(source_hashes) if source_hashes else ""
@@ -237,6 +251,7 @@ class CSVBundleExporter:
                 "is_synthetic",
                 "source_file_hashes",
                 "source_file_path",
+                "archived_source_path",
                 "exported_timestamp",
                 "disclaimer",
             ])
@@ -257,6 +272,7 @@ class CSVBundleExporter:
                 1 if run.is_synthetic else 0,
                 src_hashes_str,
                 source_path_val or "",
+                archived_path_val or "",
                 gen_timestamp.isoformat(),
                 disclaimer,
             ])
@@ -579,11 +595,18 @@ class CSVBundleExporter:
             safety_notice = "IMPORTED TELEMETRY DATA • PRESERVED PROVENANCE • MONITORING ONLY • NO ACTUATION AUTHORITY"
 
         source_hashes = list(getattr(run, "source_file_hashes", []) or [])
-        if not source_hashes and run.config_snapshot_json:
+        source_path_val = getattr(run, "source_file_path", None)
+        archived_path_val = getattr(run, "archived_source_path", None)
+        if (not source_hashes or not source_path_val or not archived_path_val) and run.config_snapshot_json:
             try:
                 snap = json.loads(run.config_snapshot_json)
                 if isinstance(snap, dict):
-                    source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_hashes:
+                        source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_path_val:
+                        source_path_val = snap.get("source_file_path")
+                    if not archived_path_val:
+                        archived_path_val = snap.get("archived_source_path")
             except Exception:
                 pass
 
@@ -597,6 +620,8 @@ class CSVBundleExporter:
             "is_truncated": False,
             "safety_notice": safety_notice,
             "source_file_hashes": source_hashes,
+            "source_file_path": source_path_val,
+            "archived_source_path": archived_path_val,
             "record_counts": counts,
             "bundle_files": file_entries,
         }
