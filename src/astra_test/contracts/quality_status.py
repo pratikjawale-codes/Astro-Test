@@ -1,11 +1,47 @@
-"""Quality status bitmask flags for ASTRA-TEST telemetry."""
+"""Quality status contracts and flag dictionary for ASTRA-TEST telemetry.
 
-from enum import IntFlag
+Defines:
+- QualityClassification (VALID, SUSPECT, INVALID, UNKNOWN)
+- QualityFlag string enums for explicit metrology and communication status
+- QualityStatus bitmask for high-performance bitwise checks and backward compatibility
+"""
+
+from enum import Enum, IntFlag
+
+
+class QualityClassification(str, Enum):
+    """Summary quality classification."""
+    VALID = "VALID"
+    SUSPECT = "SUSPECT"
+    INVALID = "INVALID"
+    UNKNOWN = "UNKNOWN"
+
+
+class QualityFlag(str, Enum):
+    """
+    Standardized quality flag dictionary.
+    Every flagged condition is explicit and never silently modifies raw values.
+    """
+    MISSING_SAMPLE = "MISSING_SAMPLE"
+    DUPLICATE_SEQUENCE = "DUPLICATE_SEQUENCE"
+    OUT_OF_ORDER = "OUT_OF_ORDER"
+    STALE_DATA = "STALE_DATA"
+    NON_FINITE = "NON_FINITE"
+    MALFORMED = "MALFORMED"
+    OUT_OF_RANGE = "OUT_OF_RANGE"
+    SATURATED = "SATURATED"
+    FLATLINE = "FLATLINE"
+    COMMUNICATION_LOSS = "COMMUNICATION_LOSS"
+    BUFFER_OVERRUN = "BUFFER_OVERRUN"
+    UNSYNCHRONISED = "UNSYNCHRONISED"
+    INCOMPLETE_CAPTURE = "INCOMPLETE_CAPTURE"
+    MANUAL_ORIGIN = "MANUAL_ORIGIN"
+    SYNTHETIC_ORIGIN = "SYNTHETIC_ORIGIN"
 
 
 class QualityStatus(IntFlag):
     """
-    Bitmask representation of telemetry data quality.
+    Bitmask representation of telemetry data quality (preserved for backward compatibility).
     0x0000 = Nominal (GOOD).
     Non-zero bits describe specific defects detected in the sample.
     """
@@ -34,4 +70,35 @@ class QualityStatus(IntFlag):
         for member in QualityStatus:
             if member != QualityStatus.GOOD and member in self:
                 flags.append(member.name)
+        return flags
+
+    def to_quality_classification(self) -> QualityClassification:
+        """Maps legacy bitmask to QualityClassification."""
+        if self == QualityStatus.GOOD:
+            return QualityClassification.VALID
+        if self & (QualityStatus.NON_FINITE | QualityStatus.MALFORMED):
+            return QualityClassification.INVALID
+        return QualityClassification.SUSPECT
+
+    def to_quality_flags(self) -> list[QualityFlag]:
+        """Maps legacy bitmask to QualityFlag string enums."""
+        flags: list[QualityFlag] = []
+        if self & QualityStatus.OUT_OF_RANGE:
+            flags.append(QualityFlag.OUT_OF_RANGE)
+        if self & QualityStatus.NON_FINITE:
+            flags.append(QualityFlag.NON_FINITE)
+        if self & QualityStatus.DUPLICATE_SEQ:
+            flags.append(QualityFlag.DUPLICATE_SEQUENCE)
+        if self & QualityStatus.OUT_OF_ORDER:
+            flags.append(QualityFlag.OUT_OF_ORDER)
+        if self & QualityStatus.MISSING_SEQ:
+            flags.append(QualityFlag.MISSING_SAMPLE)
+        if self & QualityStatus.STALE_DROPOUT:
+            flags.append(QualityFlag.STALE_DATA)
+        if self & QualityStatus.FLATLINE:
+            flags.append(QualityFlag.FLATLINE)
+        if self & QualityStatus.MALFORMED:
+            flags.append(QualityFlag.MALFORMED)
+        if self & QualityStatus.TIME_SKEW_FUTURE:
+            flags.append(QualityFlag.UNSYNCHRONISED)
         return flags

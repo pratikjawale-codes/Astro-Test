@@ -20,10 +20,14 @@ from astra_test.ui.views import (
     AcquisitionSetupView,
     AdminAuditView,
     AlarmCentreView,
+    HomeDashboardView,
     LiveMonitoringView,
+    MaterialRegistryView,
+    MLAdvisoryView,
     OperationsOverviewView,
     ReportsView,
     RunAnalysisView,
+    RunComparisonView,
     SensorRegistryView,
     TestRunsView,
 )
@@ -232,27 +236,33 @@ class MainWindow(QMainWindow):
 
         self.views_stack = QStackedWidget()
 
-        # Instantiate dedicated views
-        self.view_operations = OperationsOverviewView(self)
+        # Instantiate 11 formal views in the navigation stack
+        self.view_home = HomeDashboardView(self)
+        self.view_operations = self.view_home.view_operations
+        self.view_live_monitoring = self.view_home.view_live_monitoring
         self.view_acq_setup = AcquisitionSetupView(self)
         self.view_test_runs = TestRunsView(repository=self.coordinator.repository, parent=self)
-        self.view_live_monitoring = LiveMonitoringView(self)
-        self.view_alarm_centre = AlarmCentreView(self)
         self.view_sensor_registry = SensorRegistryView(self)
+        self.view_materials = MaterialRegistryView(self)
         self.view_run_analysis = RunAnalysisView(self)
+        self.view_run_comparison = RunComparisonView(self)
+        self.view_ml_advisory = MLAdvisoryView(self)
+        self.view_alarm_centre = AlarmCentreView(self)
         self.view_reports = ReportsView(self)
         self.view_admin = AdminAuditView(repository=self.coordinator.repository, parent=self)
 
         nav_items = [
-            ("01. Operations Overview", self.view_operations),
-            ("02. Acquisition Setup", self.view_acq_setup),
-            ("03. Test Runs", self.view_test_runs),
-            ("04. Live Monitoring", self.view_live_monitoring),
-            ("05. Alarm & Event Centre", self.view_alarm_centre),
-            ("06. Sensor Registry", self.view_sensor_registry),
-            ("07. Run Analysis", self.view_run_analysis),
-            ("08. Reports & Export", self.view_reports),
-            ("09. Administration & Audit", self.view_admin),
+            ("01. Home / Dashboard", self.view_home),
+            ("02. Sources & Acquisition", self.view_acq_setup),
+            ("03. Run Manager", self.view_test_runs),
+            ("04. Channel & Sensor Registry", self.view_sensor_registry),
+            ("05. Material & Component Registry", self.view_materials),
+            ("06. Analysis Workspace", self.view_run_analysis),
+            ("07. Run Comparison", self.view_run_comparison),
+            ("08. ML Advisory", self.view_ml_advisory),
+            ("09. Event & Diagnostics", self.view_alarm_centre),
+            ("10. Report Builder", self.view_reports),
+            ("11. Settings & Data Management", self.view_admin),
         ]
 
         for index, (label_text, view_widget) in enumerate(nav_items):
@@ -310,8 +320,8 @@ class MainWindow(QMainWindow):
 
     def _connect_coordinator_signals(self) -> None:
         """Connects the telemetry coordinator signals to views and status bar."""
-        # 1. Telemetry samples to pyqtgraph curves
-        self.coordinator.sample_received.connect(self.view_live_monitoring.add_sample)
+        # 1. Telemetry samples to pyqtgraph curves (with raw volts support)
+        self.coordinator.sample_received[str, float, float, float].connect(self.view_live_monitoring.add_sample)
 
         # 2. Telemetry card updates to Operations Overview
         self.coordinator.telemetry_summary_updated.connect(self.view_operations.update_channel_data)
@@ -324,6 +334,7 @@ class MainWindow(QMainWindow):
 
         # 5. Stale channels watchdog
         self.coordinator.channels_stale.connect(self.view_operations.mark_channels_stale)
+        self.coordinator.channels_stale.connect(self.view_live_monitoring.mark_channels_stale)
 
         # 6. Operations View Run Controls
         self.view_operations.run_control.start_requested.connect(self._on_start_run_requested)
@@ -341,20 +352,33 @@ class MainWindow(QMainWindow):
         # 9. Run Analysis View binding
         self.view_run_analysis.set_coordinator(self.coordinator)
 
-        # 10. Reports & Export View binding (Stage 8)
+        # 10. Run Comparison View binding (UI-07)
+        self.view_run_comparison.set_coordinator(self.coordinator)
+
+        # 11. ML Advisory View binding (UI-08)
+        self.view_ml_advisory.set_coordinator(self.coordinator)
+
+        # 12. Reports & Export View binding (Stage 8 / UI-10)
         self.view_reports.set_coordinator(self.coordinator)
+
+        # 13. Acquisition Setup View binding (UI-02)
+        self.view_acq_setup.set_coordinator(self.coordinator)
 
     def _on_navigation_clicked(self, view_id: int) -> None:
         if 0 <= view_id < self.views_stack.count():
             self.views_stack.setCurrentIndex(view_id)
-            if view_id == 2:  # Test Runs View
+            if view_id == 2:  # UI-03 Run Manager
                 self.view_test_runs.refresh_runs_table()
-            elif view_id == 6:  # Run Analysis View
+            elif view_id == 5:  # UI-06 Analysis Workspace
                 self.view_run_analysis.refresh_runs_list()
-            elif view_id == 7:  # Reports & Export View
+            elif view_id == 6:  # UI-07 Run Comparison
+                self.view_run_comparison.refresh_runs()
+            elif view_id == 7:  # UI-08 ML Advisory
+                self.view_ml_advisory.refresh_runs()
+            elif view_id == 9:  # UI-10 Report Builder
                 self.view_reports.refresh_runs_list()
                 self.view_reports.refresh_history_table()
-            elif view_id == 8:  # Admin & Audit View
+            elif view_id == 10:  # UI-11 Settings & Data Management
                 if hasattr(self.view_admin, "refresh_audit_table"):
                     self.view_admin.refresh_audit_table()
 

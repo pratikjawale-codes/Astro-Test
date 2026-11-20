@@ -1,11 +1,11 @@
 # ASTRA-TEST — Verification & Test Strategy
 
 **Document ID:** TP-ASTRA-001  
-**Version:** 1.0.0-DRAFT  
-**Status:** DRAFT FOR APPROVAL (Stage 0 Deliverable)  
+**Version:** 1.0.0-APPROVED  
+**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
 **Date:** 18 November 2026  
 **Author:** Lead Software & Systems Engineer (Coding Agent)  
-**Governance Authority:** Blueprint Section 13, 31; Python-First Addendum Section 1, 5
+**Governance Authority:** ASTRA-TEST Verification Baseline
 
 ---
 
@@ -74,7 +74,7 @@ All analytical calculations must match independent references within documented 
 
 | Stage | Deliverable | Exit Criteria (What Must Pass) |
 | :---: | :--- | :--- |
-| **0** | SRS, Data Contracts, Architecture, Schemas, Open Decisions | Owner approval (`ASTRA APPROVE`); all hardware unknowns marked OPEN. |
+| **0** | SRS, Data Contracts, Architecture, Schemas, Open Decisions | CONFIRMED & APPROVED BY PROJECT OWNER (Pratik Jawale) — Stage 0 Exit Gate Passed. |
 | **1** | Python project foundation, PySide6 shell, pytest configuration | App launches from command line; pytest smoke tests pass; honest empty states. |
 | **2** | Deterministic synthetic simulator & fault injection | Fixed seed produces identical outputs; fault scenarios pass pytest assertions. |
 | **3** | Acquisition adapter interface & validation pipeline | Known synthetic stream reconciles with validated records; quality flags tested. |

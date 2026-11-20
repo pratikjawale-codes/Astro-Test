@@ -10,7 +10,8 @@ from astra_test.contracts.audit import AuditEvent
 from astra_test.contracts.analysis import RunAnalysisSummary
 from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
-from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
+from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord, SequenceOrigin
+from astra_test.contracts.quality_status import QualityFlag
 from astra_test.contracts.ml import MLEvaluationMetrics
 from astra_test.contracts.report import ReportManifest
 from astra_test.contracts.run import RunState, TestRunRecord
@@ -238,6 +239,7 @@ class TelemetryRepository:
         """
         Inserts a batch of raw measurement records.
         Strictly append-only: duplicate primary keys raise an IntegrityError.
+        Preserves the full expanded measurement contract and canonical SI fields.
         """
         if not records:
             return 0
@@ -246,7 +248,7 @@ class TelemetryRepository:
             (
                 r.run_id,
                 r.channel_id,
-                r.sensor_id,
+                r.sensor_id or f"PT-{r.channel_id}",
                 r.sequence_number,
                 r.source_timestamp.isoformat(),
                 r.receive_timestamp.isoformat(),
@@ -254,10 +256,25 @@ class TelemetryRepository:
                 r.raw_unit,
                 r.engineering_value,
                 r.engineering_unit,
-                r.quality_status,
+                int(r.quality_status),
                 r.calibration_version,
                 r.acquisition_source,
                 r.schema_version,
+                r.measurement_id or "",
+                r.source_id,
+                r.sequence_origin.value if hasattr(r.sequence_origin, "value") else str(r.sequence_origin),
+                str(r.source_timestamp_raw) if r.source_timestamp_raw is not None else None,
+                r.receive_monotonic_ns,
+                r.clock_id,
+                r.raw_payload_hash,
+                r.canonical_value,
+                r.canonical_unit,
+                r.transform_chain_id,
+                json.dumps([f.value if hasattr(f, "value") else str(f) for f in r.quality_flags]),
+                r.adapter_version or "1.0.0",
+                r.firmware_version,
+                r.batch_id,
+                r.ingest_timestamp_utc.isoformat() if r.ingest_timestamp_utc else None,
             )
             for r in records
         ]
@@ -268,8 +285,12 @@ class TelemetryRepository:
                 INSERT INTO measurements_raw (
                     run_id, channel_id, sensor_id, sequence_number, source_timestamp, receive_timestamp,
                     raw_value, raw_unit, engineering_value, engineering_unit,
-                    quality_status, calibration_version, acquisition_source, schema_version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    quality_status, calibration_version, acquisition_source, schema_version,
+                    measurement_id, source_id, sequence_origin, source_timestamp_raw,
+                    receive_monotonic_ns, clock_id, raw_payload_hash, canonical_value,
+                    canonical_unit, transform_chain_id, quality_flags, adapter_version,
+                    firmware_version, batch_id, ingest_timestamp_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows,
             )
@@ -278,17 +299,22 @@ class TelemetryRepository:
     def get_raw_measurements(
         self,
         run_id: str,
-        channel_id: str,
+        channel_id: str | None = None,
         start_time: datetime | None = None,
         end_time: datetime | None = None,
         limit: int | None = None,
     ) -> list[MeasurementRecord]:
         """
-        Retrieves raw measurement records for a channel within a time range.
-        If limit is None, all records for the run and channel are retrieved without truncation.
+        Retrieves raw measurement records for a run and optional channel within a time range.
+        If limit is None, all matching records are retrieved without truncation.
+        Restores full expanded measurement contract fields with complete fidelity.
         """
-        query = "SELECT * FROM measurements_raw WHERE run_id = ? AND channel_id = ?"
-        params: list[str | int] = [run_id, channel_id]
+        query = "SELECT * FROM measurements_raw WHERE run_id = ?"
+        params: list[str | int] = [run_id]
+
+        if channel_id:
+            query += " AND channel_id = ?"
+            params.append(channel_id)
 
         if start_time:
             query += " AND source_timestamp >= ?"
@@ -297,7 +323,7 @@ class TelemetryRepository:
             query += " AND source_timestamp <= ?"
             params.append(end_time.isoformat())
 
-        query += " ORDER BY sequence_number ASC"
+        query += " ORDER BY sequence_number ASC, channel_id ASC"
         if limit is not None:
             query += " LIMIT ?"
             params.append(limit)
@@ -306,8 +332,22 @@ class TelemetryRepository:
             cursor.execute(query, params)
             rows = cursor.fetchall()
 
-        return [
-            MeasurementRecord(
+        records: list[MeasurementRecord] = []
+        for row in rows:
+            row_keys = row.keys()
+            qflags_raw = row["quality_flags"] if "quality_flags" in row_keys else "[]"
+            try:
+                qflags_list = [QualityFlag(q) for q in json.loads(qflags_raw)] if qflags_raw else []
+            except Exception:
+                qflags_list = []
+
+            seq_orig_raw = row["sequence_origin"] if "sequence_origin" in row_keys else "ADAPTER"
+            try:
+                seq_origin = SequenceOrigin(seq_orig_raw)
+            except Exception:
+                seq_origin = SequenceOrigin.ADAPTER
+
+            rec = MeasurementRecord(
                 run_id=row["run_id"],
                 channel_id=row["channel_id"],
                 sensor_id=row["sensor_id"],
@@ -322,9 +362,25 @@ class TelemetryRepository:
                 calibration_version=row["calibration_version"],
                 acquisition_source=row["acquisition_source"],
                 schema_version=row["schema_version"],
+                measurement_id=row["measurement_id"] if ("measurement_id" in row_keys and row["measurement_id"]) else "",
+                source_id=row["source_id"] if "source_id" in row_keys else None,
+                sequence_origin=seq_origin,
+                source_timestamp_raw=row["source_timestamp_raw"] if "source_timestamp_raw" in row_keys else None,
+                receive_monotonic_ns=row["receive_monotonic_ns"] if "receive_monotonic_ns" in row_keys else None,
+                clock_id=row["clock_id"] if "clock_id" in row_keys else None,
+                raw_payload_hash=row["raw_payload_hash"] if "raw_payload_hash" in row_keys else None,
+                canonical_value=row["canonical_value"] if "canonical_value" in row_keys else None,
+                canonical_unit=row["canonical_unit"] if "canonical_unit" in row_keys else None,
+                transform_chain_id=row["transform_chain_id"] if "transform_chain_id" in row_keys else None,
+                quality_flags=qflags_list,
+                adapter_version=row["adapter_version"] if "adapter_version" in row_keys else "1.0.0",
+                firmware_version=row["firmware_version"] if "firmware_version" in row_keys else None,
+                batch_id=row["batch_id"] if "batch_id" in row_keys else None,
+                ingest_timestamp_utc=datetime.fromisoformat(row["ingest_timestamp_utc"]) if ("ingest_timestamp_utc" in row_keys and row["ingest_timestamp_utc"]) else None,
             )
-            for row in rows
-        ]
+            records.append(rec)
+
+        return records
 
     def get_sample_count(self, run_id: str, channel_id: str | None = None) -> int:
         """Returns total sample count for a run and optional channel."""
@@ -337,6 +393,31 @@ class TelemetryRepository:
             else:
                 cursor.execute("SELECT COUNT(*) FROM measurements_raw WHERE run_id = ?", (run_id,))
             return cursor.fetchone()[0]
+
+    def get_channel_summary_stats(self, run_id: str, channel_id: str) -> dict[str, float | int | None]:
+        """Returns aggregate statistical metrics (count, min, max, mean) directly from SQLite."""
+        with self.db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT 
+                    COUNT(*),
+                    MIN(engineering_value),
+                    MAX(engineering_value),
+                    AVG(engineering_value)
+                FROM measurements_raw
+                WHERE run_id = ? AND channel_id = ?
+                """,
+                (run_id, channel_id),
+            )
+            row = cursor.fetchone()
+            if not row or row[0] == 0:
+                return {"count": 0, "min": None, "max": None, "mean": None}
+            return {
+                "count": int(row[0]),
+                "min": float(row[1]) if row[1] is not None else None,
+                "max": float(row[2]) if row[2] is not None else None,
+                "mean": float(row[3]) if row[3] is not None else None,
+            }
 
     # -------------------------------------------------------------------------
     # 4. Derived Measurements

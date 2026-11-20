@@ -174,7 +174,7 @@ def test_cross_channel_correlation():
 def test_analyze_run_and_exports(tmp_path: Path):
     """
     CRITICAL ACCEPTANCE TEST:
-    Verify full run analysis dossier calculation and CSV / JSON exports.
+    Verify full run analysis summary calculation and CSV / JSON exports.
     """
     t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
     ch1 = [_create_synthetic_record(5000.0 + i * 2.0, i + 1, t0 + timedelta(seconds=i * 0.02), "CH-001") for i in range(100)]
@@ -265,7 +265,7 @@ def test_run_analysis_view_end_to_end_computation_and_plots(qapp: QApplication, 
     3. Populates cards and detailed tables.
     4. Renders time-series waveform curve and spectral PSD curve with peak frequency marker.
     5. Updates display upon switching channels.
-    6. Successfully exports CSV and JSON dossiers.
+    6. Successfully exports CSV and JSON summaries.
     """
     db_file = tmp_path / "ui_analysis_test.db"
     coordinator = TelemetryCoordinator(db_path=db_file)

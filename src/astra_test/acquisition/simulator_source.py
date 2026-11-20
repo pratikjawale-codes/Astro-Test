@@ -6,6 +6,7 @@ import time
 from typing import Callable
 
 from astra_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
+from astra_test.contracts.hardware import AcquisitionState, AdapterDiagnostics
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.simulator.deterministic_simulator import DeterministicSimulator
 
@@ -67,10 +68,41 @@ class SimulatorSource(BaseAcquisitionSource):
             self._thread.start()
             logger.info("SimulatorSource streaming started at %.1f Hz.", self.sample_rate_hz)
 
+    @property
+    def diagnostics(self) -> AdapterDiagnostics:
+        """Operational diagnostics and health status for SimulatorSource."""
+        state_map = {
+            SourceStatus.DISCONNECTED: AcquisitionState.DISCONNECTED,
+            SourceStatus.CONNECTING: AcquisitionState.CONFIG_VALIDATED,
+            SourceStatus.CONNECTED: AcquisitionState.ARMED,
+            SourceStatus.STREAMING: AcquisitionState.ACQUIRING,
+            SourceStatus.PAUSED: AcquisitionState.ARMED,
+            SourceStatus.ERROR: AcquisitionState.ERROR,
+            SourceStatus.COMPLETED: AcquisitionState.CLOSED,
+        }
+        return AdapterDiagnostics(
+            adapter_id=self.source_id,
+            device_identity_verified=True,
+            connection_state=state_map.get(self._status, AcquisitionState.DISCONNECTED),
+            read_only_capability_confirmed=True,
+            driver_version="SIMULATOR_2.0",
+            firmware_version=None,
+            buffer_overrun_count=0,
+            clock_sync_status="SYNCHRONIZED_UTC",
+            eligible_for_physical_acquisition=False,
+        )
+
     def stop_stream(self) -> None:
         self._stop_event.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=1.0)
+        # Flush any remaining delayed samples in the buffer so none are lost on stop
+        if self.simulator.has_pending_delayed:
+            drained = self.simulator.drain_delayed_samples()
+            for rec in drained:
+                if self._callback:
+                    self._callback(rec)
+                    self._samples_emitted += 1
         with self._lock:
             if self._status == SourceStatus.STREAMING:
                 self._status = SourceStatus.CONNECTED

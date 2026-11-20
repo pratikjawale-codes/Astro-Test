@@ -106,8 +106,8 @@ AstroBase/
 │       ├── analytics/         # SignalAnalyzer & AnomalyDetector engines
 │       ├── reporting/         # PDF generator & CSV bundle exporter
 │       └── ui/                # PySide6 main window & views
-└── tests/
-    ├── conftest.py            # Shared test fixtures (pytest-qt)
-    ├── unit/                  # Comprehensive unit tests (137 tests)
-    └── integration/           # Stage 10 hardening & full demo lifecycle tests (8 tests)
+├── tests/
+│   ├── conftest.py            # Shared test fixtures (pytest-qt)
+│   ├── unit/                  # Comprehensive unit tests (204 tests)
+│   └── integration/           # Stage 10 hardening & full demo lifecycle tests (8 tests)
 ```

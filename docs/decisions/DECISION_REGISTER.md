@@ -1,28 +1,28 @@
 # ASTRA-TEST — Open Decisions & Risk Register
 
 **Document ID:** DR-ASTRA-001  
-**Version:** 1.0.0-DRAFT  
-**Status:** DRAFT FOR APPROVAL (Stage 0 Deliverable)  
+**Version:** 1.0.0-APPROVED  
+**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
 **Date:** 18 November 2026  
 **Author:** Lead Software & Systems Engineer (Coding Agent)  
-**Governance Authority:** Blueprint Section 16, 21, 33; Python-First Addendum Section 8
+**Governance Authority:** ASTRA-TEST Technical Decision Baseline
 
 ---
 
 ## 1. Open Engineering Decisions Register (Strictly Unresolved — Do Not Guess)
 
-Per Section 21 and Section 33 of the ASTRA-TEST Blueprint, the following engineering parameters cannot be filled with guessed or invented values. They are strictly recorded as **OPEN** until supported by an authorised specification or measured physical test bench data.
+Per project engineering standards, the following engineering parameters cannot be filled with guessed or invented values. They are strictly recorded as **OPEN** until supported by an authorised specification or measured physical test bench data.
 
 | Decision ID | Item / Parameter | Current Status | Required Evidence Before Setting | Release 1 Prototype Handling |
 | :---: | :--- | :---: | :--- | :--- |
-| **OD-001** | Physical DAQ hardware model & manufacturer | **OPEN / DEFERRED** | Exact instrument/DAQ model (e.g. NI PXIe, Advantech, Keysight) and official vendor C/Python SDK documentation. | Deferred to future post-MVP milestone. Simulator and CSV replay used exclusively. |
-| **OD-002** | Physical interface & OS device driver | **OPEN / DEFERRED** | Specific PCI/PCIe/PXI/VXI/LXI/Ethernet interface specifications and Windows kernel driver availability. | Isolate all acquisition behind `BaseAcquisitionSource` abstract interface. |
-| **OD-003** | Real sensor types, ranges & pin mapping | **OPEN / CANNOT CONFIRM** | Authorised facility sensor map, transducer datasheets, and physical harness connection tables. | Use 4 illustrative synthetic channels (`CH-001` to `CH-004`), explicitly labelled `SYNTHETIC`. |
-| **OD-004** | Calibration curves & polynomial coefficients | **OPEN / CANNOT CONFIRM** | Traceable calibration certificates, uncertainty budgets, and valid calibration dates. | Use linear baseline ($y = 1.0x + 0.0$) tagged `CAL-SYNTH-V1.0`. Never fabricate coefficients. |
-| **OD-005** | Production sampling rates & anti-aliasing | **OPEN / CANNOT CONFIRM** | Signal bandwidth requirements, physical sensor dynamic response, and analogue hardware filter specifications. | Use illustrative rates (10 Hz to 500 Hz) for software load testing only. |
-| **OD-006** | Real propulsion operational alarm thresholds | **OPEN / CANNOT CONFIRM** | Approved propulsion engineering limits, redlines, and system operating procedures. | Use clearly labelled synthetic demonstration thresholds. Alarms are advisory only. |
+| **OD-001** | Physical DAQ hardware model & manufacturer | **APPROVED (Option A)** | Project Owner instruction: Option A approved. Vendor hardware procurement deferred to future hardware bench phase. | Deterministic synthetic simulator and CSV replay source used exclusively for Release 1. |
+| **OD-002** | Physical interface & OS device driver | **APPROVED (Option A+B)** | Project Owner instruction: Option A+B approved. Abstract DAQ interface isolating simulation and CSV playback. | Isolate all acquisition behind `BaseAcquisitionSource` abstract interface. Physical kernel drivers blocked. |
+| **OD-003** | Real sensor types, ranges & pin mapping | **APPROVED (Recommended)** | Project Owner instruction: Recommended approved. 4 synthetic channels with honest physical ranges. | Use 4 illustrative synthetic channels (`CH-001` to `CH-004`), explicitly labelled `SYNTHETIC — NOT ASTROBASE DATA`. |
+| **OD-004** | Calibration curves & polynomial coefficients | **APPROVED** | Project Owner instruction: Approved. Traceable calibration certificates blocked pending physical sensors. | Use linear baseline ($y = 1.0x + 0.0$) tagged `CAL-SYNTH-V1.0`. Never fabricate coefficients. |
+| **OD-005** | Production sampling rates & anti-aliasing | **APPROVED** | Project Owner instruction: Approved. Illustrative rates for software performance benchmarking. | Use illustrative rates (10 Hz to 500 Hz) for software load and ring buffer throughput testing. |
+| **OD-006** | Real propulsion operational alarm thresholds | **APPROVED & PROCEED** | Project Owner instruction: Approved and proceed. Strict passive monitoring separation confirmed. | Use clearly labelled synthetic demonstration thresholds. Alarms are advisory only with zero actuator authority. |
 | **OD-007** | Target PC hardware benchmark & throughput SLA | **APPROVED / RESOLVED** | Empirical automated benchmark evidence in `test_high_throughput_storage_sla_benchmark`: asserts throughput > 1,000 samples/sec, per-batch transaction write latency < 25.0 ms (both mean and Nearest-Rank P95), and heap memory < 50 MB; operational targets (<15% CPU, <250MB RSS) documented in `docs/DEMO_RUNBOOK.md`. | Stage 10 hardening benchmark verified: exceeds 400 samples/sec NFR-002 SLA by > 250% with zero UI blocking. |
-| **OD-008** | Multi-user roles & security authentication | **OPEN / DEFERRED** | Approved security policy, operator authorization matrix, and network environment constraints. | Single-operator local desktop application for Release 1. Role-based access deferred. |
+| **OD-008** | Multi-user roles & security authentication | **APPROVED (Deferred)** | Project Owner instruction: Single-operator local desktop deployment for Release 1 prototype. | Single-operator local desktop application for Release 1. Role-based access deferred to future release. |
 | **OD-009** | Windows packaging & distribution | **APPROVED / RESOLVED** | Target workstation deployment requirements and execution policies verified. | Python virtual environment standard execution; PyInstaller standalone `--onedir` specification documented in `docs/DEMO_RUNBOOK.md`. |
 | **OD-010** | **Total Project Budget & Licensing** | **APPROVED / BINDING** | Project Owner instruction: 100% Free & Open-Source ($0 total spend). | Use strictly free, open-source libraries (LGPLv3/MIT/BSD/Apache 2.0). Zero paid APIs, zero cloud subscriptions, zero commercial licenses. Local PC execution only. |
 

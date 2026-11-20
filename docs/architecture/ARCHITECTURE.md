@@ -1,11 +1,11 @@
 # ASTRA-TEST — System Architecture & Component Design
 
 **Document ID:** ARCH-ASTRA-001  
-**Version:** 1.0.0-DRAFT  
-**Status:** DRAFT FOR APPROVAL (Stage 0 Deliverable)  
+**Version:** 1.0.0-APPROVED  
+**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
 **Date:** 18 November 2026  
 **Author:** Lead Software & Systems Engineer (Coding Agent)  
-**Governance Authority:** Blueprint Section 04, 08; Python-First Addendum Section 1, 2
+**Governance Authority:** ASTRA-TEST Engineering Architecture Baseline
 
 ---
 

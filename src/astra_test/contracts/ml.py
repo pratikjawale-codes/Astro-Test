@@ -1,6 +1,6 @@
-"""Data contracts for Exploratory Machine Learning Anomaly Detection (Stage 9).
+"""Data contracts for Exploratory Machine Learning Anomaly Detection.
 
-Per REQ-ML-001, REQ-ML-002, Blueprint Sec. 10 & 29:
+Per REQ-ML-001, REQ-ML-002:
 - Statistical baseline and unsupervised Isolation Forest anomaly detection.
 - Held-out evaluation against ground-truth synthetic fault injections.
 - Strict labeling and disclaimers: 'ADVISORY EXPLORATORY DETECTION ONLY'.

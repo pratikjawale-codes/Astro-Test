@@ -1,6 +1,6 @@
-"""Exploratory Machine Learning Anomaly Detection Engine (Stage 9).
+"""Exploratory Machine Learning Anomaly Detection Engine.
 
-Implements REQ-ML-001, REQ-ML-002, Blueprint Sec. 10 & 29:
+Implements REQ-ML-001, REQ-ML-002:
 - Statistical baseline detector (rolling Z-score and MAD).
 - Unsupervised Isolation Forest detector using scikit-learn.
 - Time-series feature engineering (rolling mean, std, RMS, slope, peak-to-peak).

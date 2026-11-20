@@ -55,6 +55,27 @@ class LiveMonitoringView(QWidget):
         self.combo_window.currentIndexChanged.connect(self._on_window_changed)
         toolbar.addWidget(self.combo_window)
 
+        # Unit Toggle (REQ-UI-002: Raw vs. Engineering Unit Toggling)
+        toolbar.addWidget(QLabel("Units:"))
+        self.combo_units = QComboBox()
+        self.combo_units.addItems(["Engineering Units", "Raw Volts (V)"])
+        self.combo_units.currentIndexChanged.connect(self._on_units_changed)
+        toolbar.addWidget(self.combo_units)
+
+        # Auto-range All Y axes
+        btn_autorange = QPushButton("AUTO-RANGE ALL")
+        btn_autorange.setStyleSheet("""
+            background-color: #1e293b;
+            color: #94a3b8;
+            border: 1px solid #334155;
+            border-radius: 4px;
+            padding: 5px 10px;
+            font-weight: 600;
+            font-size: 11px;
+        """)
+        btn_autorange.clicked.connect(self.auto_range_all)
+        toolbar.addWidget(btn_autorange)
+
         # Pause / Inspect Toggle
         self.btn_pause = QPushButton("PAUSE VIEW")
         self.btn_pause.setCheckable(True)
@@ -109,6 +130,7 @@ class LiveMonitoringView(QWidget):
                 channel_id=cid,
                 title=name,
                 unit=unit,
+                raw_unit="V",
                 curve_color=color,
                 parent=self,
             )
@@ -117,10 +139,33 @@ class LiveMonitoringView(QWidget):
 
         layout.addLayout(grid, 1)
 
-    def add_sample(self, channel_id: str, t_offset_s: float, value: float) -> None:
+    def add_sample(self, channel_id: str, t_offset_s: float, value: float, raw_value: float | None = None) -> None:
         """Adds a sample point to the target channel plot buffer."""
         if channel_id in self.plot_widgets:
-            self.plot_widgets[channel_id].add_point(t_offset_s, value)
+            self.plot_widgets[channel_id].add_point(t_offset_s, value, raw_value)
+
+    def mark_channels_stale(self, stale_channel_ids: list[str]) -> None:
+        """Flags specified channels as stale upon watchdog dropout (REQ-VAL-004)."""
+        for cid in stale_channel_ids:
+            if cid in self.plot_widgets:
+                self.plot_widgets[cid].mark_stale()
+
+    def set_display_mode(self, mode: str) -> None:
+        """Sets display mode ('ENGINEERING' or 'RAW') across all channel plots."""
+        idx = 0 if mode.upper() == "ENGINEERING" else 1
+        self.combo_units.setCurrentIndex(idx)
+        for widget in self.plot_widgets.values():
+            widget.set_display_mode(mode)
+
+    def auto_range_all(self) -> None:
+        """Auto-ranges the vertical axes across all live plot curves."""
+        for widget in self.plot_widgets.values():
+            widget.auto_range_y()
+
+    def _on_units_changed(self, index: int) -> None:
+        mode = "ENGINEERING" if index == 0 else "RAW"
+        for widget in self.plot_widgets.values():
+            widget.set_display_mode(mode)
 
     def _redraw_plots(self) -> None:
         """Periodic 30 Hz timer slot to update pyqtgraph curves."""

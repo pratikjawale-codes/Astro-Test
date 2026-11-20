@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class SignalStatisticsResult(BaseModel):
     """
     Summary statistics for a single telemetry channel across an acquired test run.
-    Conforms to REQ-009 and Section 09 of the ASTRA-TEST Blueprint.
+    Conforms to REQ-009 signal statistics specifications.
     """
     model_config = ConfigDict(frozen=True)
 
@@ -41,7 +41,7 @@ class FFTAnalysisResult(BaseModel):
     """
     Single-sided Discrete Fourier Transform (FFT) amplitude spectrum for a single channel.
     X[k] = sum(x[n] * exp(-j * 2*pi*k*n / N)).
-    Conforms to Section 09 of the ASTRA-TEST Blueprint.
+    Conforms to signal processing specifications.
     """
     model_config = ConfigDict(frozen=True)
 
@@ -91,7 +91,7 @@ class CrossChannelCorrelationResult(BaseModel):
 
 class RunAnalysisSummary(BaseModel):
     """
-    Complete analysis dossier for an entire test run across all monitored channels.
+    Complete analysis summary for an entire test run across all monitored channels.
     """
     model_config = ConfigDict(frozen=True)
 

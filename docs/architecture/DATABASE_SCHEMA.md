@@ -1,11 +1,11 @@
 # ASTRA-TEST — SQLite Database Schema & Persistence Design
 
 **Document ID:** DB-ASTRA-001  
-**Version:** 1.0.0-DRAFT  
-**Status:** DRAFT FOR APPROVAL (Stage 0 Deliverable)  
+**Version:** 1.0.0-APPROVED  
+**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
 **Date:** 18 November 2026  
 **Author:** Lead Software & Systems Engineer (Coding Agent)  
-**Governance Authority:** Blueprint Section 11; Python-First Addendum Section 1, 7
+**Governance Authority:** ASTRA-TEST Persistence Architecture Baseline
 
 ---
 

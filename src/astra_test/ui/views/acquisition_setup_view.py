@@ -1,53 +1,110 @@
-"""Acquisition Setup and Channel Mapping View."""
+"""Acquisition Setup, Channel Mapping, and CSV Import / Labelled Data View."""
 
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from astra_test.acquisition.csv_replay_source import CsvReplaySource
+from astra_test.acquisition.simulator_source import SimulatorSource
+from astra_test.contracts.annotation import RunAnnotation
 from astra_test.contracts.channel import get_default_synthetic_channels
+from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astra_test.contracts.quality_status import QualityFlag, QualityStatus
 from .base_placeholder import BasePlaceholderView
+
+logger = logging.getLogger("astra_test.ui.acq_setup")
 
 
 class AcquisitionSetupView(BasePlaceholderView):
     """
     Acquisition Setup View: Configuration interface for data sources,
     hardware/synthetic channel mapping, sampling rates, physical units,
-    and deterministic source adapter parameters (REQ-SIM-001, REQ-SIM-002, REQ-VAL-001).
+    CSV replay integrity validation, and manual ground-truth telemetry entry.
+    Governing Requirements: REQ-SIM-001, REQ-SIM-002, REQ-VAL-001.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(
             view_title="Acquisition Setup & Channel Mapping",
-            description="Hardware and synthetic source configuration, transducer channel mapping, sampling rates, and deterministic fault injection parameters.",
+            description="Hardware and synthetic source configuration, transducer channel mapping, sampling rates, CSV replay validation, and ground-truth entry.",
             target_stage="Stage 2 (Simulator) & Stage 3 (Acquisition)",
             requirements=["REQ-SIM-001", "REQ-SIM-002", "REQ-VAL-001"],
             parent=parent,
         )
+        self.coordinator = None
+        self._manual_records: list[dict] = []
+        self._active_csv_source: CsvReplaySource | None = None
         self._build_acquisition_ui()
 
+    def set_coordinator(self, coordinator: Any) -> None:
+        """Binds the central telemetry coordinator to enable live acquisition source swapping."""
+        self.coordinator = coordinator
+        self.refresh_runs_list()
+
+    def refresh_runs_list(self) -> None:
+        """Refreshes the run selector for manual ground-truth annotations."""
+        if not hasattr(self, "combo_target_run"):
+            return
+        self.combo_target_run.blockSignals(True)
+        self.combo_target_run.clear()
+        self.combo_target_run.addItem("(Benchmark Baseline Run)", "RUN-MANUAL-BENCHMARK")
+
+        if self.coordinator and hasattr(self.coordinator, "repository"):
+            try:
+                runs = self.coordinator.repository.list_runs()
+                for r in runs:
+                    self.combo_target_run.addItem(f"{r.run_id} — {r.name}", r.run_id)
+            except Exception as exc:
+                logger.debug("Failed to list runs in AcquisitionSetupView: %s", exc)
+
+        self.combo_target_run.blockSignals(False)
+
     def _build_acquisition_ui(self) -> None:
-        # Get existing layout from BasePlaceholderView
         base_layout = self.layout()
         if base_layout is None:
             base_layout = QVBoxLayout(self)
         base_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        base_layout.setContentsMargins(20, 20, 20, 20)
-        base_layout.setSpacing(14)
+        base_layout.setContentsMargins(16, 16, 16, 16)
+        base_layout.setSpacing(12)
+
+        # Scroll area for clean layout
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("background-color: transparent;")
+
+        container = QWidget()
+        container.setStyleSheet("background-color: transparent;")
+        c_layout = QVBoxLayout(container)
+        c_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        c_layout.setContentsMargins(0, 0, 0, 0)
+        c_layout.setSpacing(12)
 
         # 1. Header Card
         header_card = QFrame()
         header_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
         hc_layout = QVBoxLayout(header_card)
         hc_layout.setContentsMargins(12, 10, 12, 10)
-        hc_layout.setSpacing(6)
+        hc_layout.setSpacing(8)
 
         title = QLabel("TELEMETRY CHANNEL MAPPING & SOURCE TOPOLOGY")
         title.setStyleSheet("color: #38bdf8; font-size: 14px; font-weight: 700; letter-spacing: 0.8px;")
@@ -55,17 +112,52 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         desc = QLabel(
             "Governing Requirements: REQ-SIM-001 (Deterministic Telemetry), REQ-SIM-002 (Fault Injection), "
-            "REQ-VAL-001 (Range & Quality Validation). Telemetry source is locked to passive synthetic simulation."
+            "REQ-VAL-001 (Range & Quality Validation). Configures active acquisition topology, transducer calibrations, "
+            "CSV replay integrity verification, and operator-confirmed ground-truth annotations."
         )
         desc.setStyleSheet("color: #94a3b8; font-size: 11px;")
         desc.setWordWrap(True)
         hc_layout.addWidget(desc)
-        base_layout.addWidget(header_card)
 
-        # 2. Channel Configuration Table
-        table_card = QFrame()
-        table_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
-        tc_layout = QVBoxLayout(table_card)
+        # Source Selection Bar
+        src_row = QHBoxLayout()
+        src_row.setSpacing(10)
+        src_lbl = QLabel("Active Ingestion Source:")
+        src_lbl.setStyleSheet("color: #f1f5f9; font-weight: 600; font-size: 12px;")
+        src_row.addWidget(src_lbl)
+
+        self.source_selector = QComboBox()
+        self.source_selector.addItems([
+            "Deterministic Synthetic Simulator (Standard DAQ Simulation)",
+            "CSV Telemetry Replay Source (File Import & Playback)",
+            "Manual Ground-Truth Labelled Annotator (Verification & QA)",
+        ])
+        self.source_selector.setStyleSheet("""
+            QComboBox {
+                background-color: #1e293b;
+                border: 1px solid #334155;
+                border-radius: 4px;
+                color: #e2e8f0;
+                padding: 4px 8px;
+                font-size: 11px;
+                min-width: 380px;
+            }
+        """)
+        self.source_selector.currentIndexChanged.connect(self._on_source_mode_changed)
+        src_row.addWidget(self.source_selector)
+
+        self.lbl_active_source_status = QLabel("● Active: SimulatorSource (SIM_SOURCE_01)")
+        self.lbl_active_source_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 700; padding-left: 8px;")
+        src_row.addWidget(self.lbl_active_source_status)
+        src_row.addStretch()
+        hc_layout.addLayout(src_row)
+
+        c_layout.addWidget(header_card)
+
+        # 2. Channel Configuration Table Card
+        self.table_card = QFrame()
+        self.table_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        tc_layout = QVBoxLayout(self.table_card)
         tc_layout.setContentsMargins(12, 10, 12, 10)
         tc_layout.setSpacing(8)
 
@@ -110,9 +202,175 @@ class AcquisitionSetupView(BasePlaceholderView):
             self.table.setItem(row, 7, QTableWidgetItem(ch.source_adapter))
 
         tc_layout.addWidget(self.table)
-        base_layout.addWidget(table_card, 1)
+        c_layout.addWidget(self.table_card)
 
-        # 3. Fault Injection & Source Architecture Card
+        # 3. CSV Import & Integrity Verification Card
+        self.csv_card = QFrame()
+        self.csv_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        csv_layout = QVBoxLayout(self.csv_card)
+        csv_layout.setContentsMargins(12, 10, 12, 10)
+        csv_layout.setSpacing(8)
+
+        csv_title = QLabel("CSV TELEMETRY REPLAY & INTEGRITY PREVIEW")
+        csv_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        csv_layout.addWidget(csv_title)
+
+        csv_file_row = QHBoxLayout()
+        csv_file_row.setSpacing(8)
+        self.csv_path_input = QLineEdit()
+        self.csv_path_input.setPlaceholderText("Select CSV telemetry file path for replay...")
+        self.csv_path_input.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #e2e8f0; padding: 4px;")
+        csv_file_row.addWidget(self.csv_path_input, 1)
+
+        self.btn_browse_csv = QPushButton("Browse CSV...")
+        self.btn_browse_csv.setStyleSheet("background-color: #2563eb; color: #ffffff; border-radius: 4px; padding: 4px 10px; font-weight: 600;")
+        self.btn_browse_csv.clicked.connect(self._on_browse_csv)
+        csv_file_row.addWidget(self.btn_browse_csv)
+
+        self.btn_inspect_csv = QPushButton("Validate & Preview")
+        self.btn_inspect_csv.setStyleSheet("background-color: #059669; color: #ffffff; border-radius: 4px; padding: 4px 10px; font-weight: 600;")
+        self.btn_inspect_csv.clicked.connect(self._on_inspect_csv)
+        csv_file_row.addWidget(self.btn_inspect_csv)
+
+        self.btn_activate_csv = QPushButton("Activate CSV for Runs")
+        self.btn_activate_csv.setStyleSheet("background-color: #0284c7; color: #ffffff; border-radius: 4px; padding: 4px 12px; font-weight: 700;")
+        self.btn_activate_csv.clicked.connect(self._on_activate_csv_source)
+        csv_file_row.addWidget(self.btn_activate_csv)
+
+        csv_layout.addLayout(csv_file_row)
+
+        # Integrity badges row
+        badges_row = QHBoxLayout()
+        badges_row.setSpacing(12)
+        self.lbl_hash = QLabel("SHA-256: Not calculated")
+        self.lbl_hash.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #38bdf8; padding: 4px 8px; font-family: monospace; font-size: 11px;")
+        badges_row.addWidget(self.lbl_hash)
+
+        self.lbl_size = QLabel("File Size: — (Limit: 100 MB)")
+        self.lbl_size.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #94a3b8; padding: 4px 8px; font-size: 11px;")
+        badges_row.addWidget(self.lbl_size)
+
+        self.lbl_rows = QLabel("Rows: — (Limit: 500k)")
+        self.lbl_rows.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #94a3b8; padding: 4px 8px; font-size: 11px;")
+        badges_row.addWidget(self.lbl_rows)
+
+        self.lbl_tz = QLabel("Timezone: Confirmed UTC")
+        self.lbl_tz.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #10b981; padding: 4px 8px; font-size: 11px;")
+        badges_row.addWidget(self.lbl_tz)
+
+        badges_row.addStretch()
+        csv_layout.addLayout(badges_row)
+
+        # CSV Preview Table
+        self.csv_preview_table = QTableWidget()
+        self.csv_preview_table.setColumnCount(6)
+        self.csv_preview_table.setHorizontalHeaderLabels([
+            "Channel", "Seq", "Timestamp (UTC)", "Raw Value", "Eng Value", "Unit"
+        ])
+        self.csv_preview_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.csv_preview_table.setStyleSheet("""
+            QTableWidget {
+                background-color: #0f172a;
+                border: 1px solid #1f2937;
+                border-radius: 6px;
+                gridline-color: #1f2937;
+                color: #e2e8f0;
+                font-size: 11px;
+                max-height: 120px;
+            }
+            QHeaderView::section {
+                background-color: #1e293b;
+                color: #94a3b8;
+                font-weight: 700;
+                padding: 4px;
+                border: 1px solid #1f2937;
+            }
+        """)
+        csv_layout.addWidget(self.csv_preview_table)
+        c_layout.addWidget(self.csv_card)
+
+        # 4. Manual Ground-Truth Labelled Data Entry Card
+        self.manual_card = QFrame()
+        self.manual_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        mc_layout = QVBoxLayout(self.manual_card)
+        mc_layout.setContentsMargins(12, 10, 12, 10)
+        mc_layout.setSpacing(8)
+
+        mc_title = QLabel("MANUAL LABELLED TELEMETRY ENTRY & GROUND-TRUTH ANNOTATION")
+        mc_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        mc_layout.addWidget(mc_title)
+
+        form_row = QHBoxLayout()
+        form_row.setSpacing(8)
+
+        # Target Run Selector for ground truth persistence
+        self.combo_target_run = QComboBox()
+        self.combo_target_run.addItem("(Benchmark Baseline Run)", "RUN-MANUAL-BENCHMARK")
+        self.combo_target_run.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; min-width: 180px;")
+        form_row.addWidget(self.combo_target_run)
+
+        self.input_channel = QComboBox()
+        self.input_channel.addItems(["CH-001 (Pressure)", "CH-002 (Temperature)", "CH-003 (Vibration)", "CH-004 (Flow)"])
+        self.input_channel.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        form_row.addWidget(self.input_channel)
+
+        self.input_seq = QSpinBox()
+        self.input_seq.setRange(0, 1000000)
+        self.input_seq.setPrefix("Seq: ")
+        self.input_seq.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        form_row.addWidget(self.input_seq)
+
+        self.input_value = QDoubleSpinBox()
+        self.input_value.setRange(-100000.0, 100000.0)
+        self.input_value.setValue(100.0)
+        self.input_value.setPrefix("Val: ")
+        self.input_value.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        form_row.addWidget(self.input_value)
+
+        self.input_label = QComboBox()
+        self.input_label.addItems(["NORMAL", "SPIKE", "STEP_OFFSET", "DRIFT", "NOISE_BURST", "FLATLINE", "OUT_OF_RANGE"])
+        self.input_label.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        form_row.addWidget(self.input_label)
+
+        self.btn_add_manual = QPushButton("Add & Persist Ground-Truth")
+        self.btn_add_manual.setStyleSheet("background-color: #7c3aed; color: #ffffff; border-radius: 4px; padding: 4px 10px; font-weight: 600;")
+        self.btn_add_manual.clicked.connect(self._on_add_manual_record)
+        form_row.addWidget(self.btn_add_manual)
+
+        mc_layout.addLayout(form_row)
+
+        self.lbl_manual_status = QLabel("Ready to record verified ground-truth annotations.")
+        self.lbl_manual_status.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        mc_layout.addWidget(self.lbl_manual_status)
+
+        self.manual_table = QTableWidget()
+        self.manual_table.setColumnCount(7)
+        self.manual_table.setHorizontalHeaderLabels([
+            "Run ID", "Channel", "Seq", "Timestamp (UTC)", "Value", "Unit", "Ground-Truth Class"
+        ])
+        self.manual_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.manual_table.setStyleSheet("""
+            QTableWidget {
+                background-color: #0f172a;
+                border: 1px solid #1f2937;
+                border-radius: 6px;
+                gridline-color: #1f2937;
+                color: #e2e8f0;
+                font-size: 11px;
+                max-height: 120px;
+            }
+            QHeaderView::section {
+                background-color: #1e293b;
+                color: #94a3b8;
+                font-weight: 700;
+                padding: 4px;
+                border: 1px solid #1f2937;
+            }
+        """)
+        mc_layout.addWidget(self.manual_table)
+        c_layout.addWidget(self.manual_card)
+
+        # 5. Fault Injection & Source Architecture Card
         fault_card = QFrame()
         fault_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
         fc_layout = QVBoxLayout(fault_card)
@@ -131,4 +389,173 @@ class AcquisitionSetupView(BasePlaceholderView):
         )
         fc_desc.setStyleSheet("color: #94a3b8; font-size: 11px; line-height: 1.5;")
         fc_layout.addWidget(fc_desc)
-        base_layout.addWidget(fault_card)
+        c_layout.addWidget(fault_card)
+
+        scroll.setWidget(container)
+        base_layout.addWidget(scroll, 1)
+
+    def _on_source_mode_changed(self, index: int) -> None:
+        """Toggles active acquisition source in coordinator based on selected mode."""
+        if not self.coordinator:
+            return
+
+        if index == 0:  # Synthetic Simulator
+            try:
+                sim_source = SimulatorSource(simulator=self.coordinator.simulator, sample_rate_hz=50.0)
+                self.coordinator.set_acquisition_source(sim_source)
+                self.lbl_active_source_status.setText("● Active: SimulatorSource (SIM_SOURCE_01)")
+                self.lbl_active_source_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 700; padding-left: 8px;")
+            except Exception as exc:
+                logger.error("Failed to switch to SimulatorSource: %s", exc)
+
+        elif index == 1:  # CSV Replay
+            path_str = self.csv_path_input.text().strip()
+            if path_str and Path(path_str).exists():
+                self._on_activate_csv_source()
+            else:
+                self.lbl_active_source_status.setText("○ CSV Mode (Browse & Activate CSV below)")
+                self.lbl_active_source_status.setStyleSheet("color: #f59e0b; font-size: 11px; font-weight: 700; padding-left: 8px;")
+
+        elif index == 2:  # Manual Annotator
+            self.lbl_active_source_status.setText("● Manual Ground-Truth Annotator (Verification)")
+            self.lbl_active_source_status.setStyleSheet("color: #a855f7; font-size: 11px; font-weight: 700; padding-left: 8px;")
+
+    def _on_browse_csv(self) -> None:
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select Telemetry Replay CSV File",
+            "",
+            "CSV Files (*.csv);;All Files (*.*)",
+        )
+        if file_path:
+            self.csv_path_input.setText(file_path)
+            self._on_inspect_csv()
+
+    def _on_inspect_csv(self) -> None:
+        path_str = self.csv_path_input.text().strip()
+        if not path_str:
+            return
+
+        info = CsvReplaySource.inspect_csv(path_str, max_preview=5)
+        if not info.get("valid"):
+            err = info.get("error", "Unknown error")
+            self.lbl_hash.setText(f"Validation Error: {err}")
+            self.lbl_hash.setStyleSheet("background-color: #450a0a; border: 1px solid #ef4444; border-radius: 4px; color: #fca5a5; padding: 4px 8px; font-size: 11px;")
+            self.csv_preview_table.setRowCount(0)
+            return
+
+        h = info["file_hash"]
+        self.lbl_hash.setText(f"SHA-256: {h[:12]}...{h[-8:]}")
+        self.lbl_hash.setStyleSheet("background-color: #1e293b; border: 1px solid #10b981; border-radius: 4px; color: #10b981; padding: 4px 8px; font-family: monospace; font-size: 11px;")
+
+        size_kb = info["file_size_bytes"] / 1024.0
+        self.lbl_size.setText(f"File Size: {size_kb:.1f} KB (Pass)")
+
+        tot = info["total_rows"]
+        self.lbl_rows.setText(f"Rows: {tot:,} (Pass)")
+
+        preview = info.get("preview_rows", [])
+        self.csv_preview_table.setRowCount(len(preview))
+        for r_idx, r in enumerate(preview):
+            self.csv_preview_table.setItem(r_idx, 0, QTableWidgetItem(r.get("channel_id", "")))
+            self.csv_preview_table.setItem(r_idx, 1, QTableWidgetItem(r.get("sequence_number", "")))
+            self.csv_preview_table.setItem(r_idx, 2, QTableWidgetItem(r.get("source_timestamp", "")))
+            self.csv_preview_table.setItem(r_idx, 3, QTableWidgetItem(r.get("raw_value", "")))
+            self.csv_preview_table.setItem(r_idx, 4, QTableWidgetItem(r.get("engineering_value", "")))
+            self.csv_preview_table.setItem(r_idx, 5, QTableWidgetItem(r.get("engineering_unit", "")))
+
+    def _on_activate_csv_source(self) -> None:
+        """Instantiates CsvReplaySource and configures the coordinator to stream from CSV."""
+        path_str = self.csv_path_input.text().strip()
+        if not path_str or not Path(path_str).exists():
+            self.lbl_active_source_status.setText("Error: Select a valid CSV file first")
+            self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+            return
+
+        info = CsvReplaySource.inspect_csv(path_str, max_preview=1)
+        if not info.get("valid"):
+            self.lbl_active_source_status.setText("Error: CSV file failed integrity check")
+            self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+            return
+
+        try:
+            csv_source = CsvReplaySource(path_str, playback_speed=1.0)
+            if not csv_source.connect():
+                self.lbl_active_source_status.setText("Error: CSV file failed connection/parsing")
+                self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+                return
+            if self.coordinator:
+                self.coordinator.set_acquisition_source(csv_source)
+                self._active_csv_source = csv_source
+                file_name = Path(path_str).name
+                self.lbl_active_source_status.setText(f"● Active: CsvReplaySource ({file_name})")
+                self.lbl_active_source_status.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 700; padding-left: 8px;")
+                # Switch dropdown selection to CSV
+                self.source_selector.blockSignals(True)
+                self.source_selector.setCurrentIndex(1)
+                self.source_selector.blockSignals(False)
+                logger.info("Activated CSV replay source for next runs: %s", file_name)
+        except Exception as exc:
+            logger.error("Failed to activate CSV replay source: %s", exc)
+            self.lbl_active_source_status.setText(f"Activation Failed: {exc}")
+            self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+
+    def _on_add_manual_record(self) -> None:
+        """Adds an annotated ground-truth record, persists to SQLite, and registers for downstream ML."""
+        ch_text = self.input_channel.currentText().split()[0]
+        units = {"CH-001": "kPa", "CH-002": "°C", "CH-003": "m/s²", "CH-004": "L/min"}
+        now_dt = datetime.now(timezone.utc)
+        target_run_id = self.combo_target_run.currentData() or "RUN-MANUAL-BENCHMARK"
+        seq_num = self.input_seq.value()
+        val = self.input_value.value()
+        label = self.input_label.currentText()
+
+        rec = {
+            "run_id": target_run_id,
+            "channel_id": ch_text,
+            "sequence_number": seq_num,
+            "timestamp": now_dt.isoformat(),
+            "value": val,
+            "unit": units.get(ch_text, "V"),
+            "label": label,
+        }
+        self._manual_records.append(rec)
+        self.input_seq.setValue(seq_num + 1)
+
+        # 1. Update UI Table
+        row = self.manual_table.rowCount()
+        self.manual_table.insertRow(row)
+        self.manual_table.setItem(row, 0, QTableWidgetItem(target_run_id))
+        self.manual_table.setItem(row, 1, QTableWidgetItem(rec["channel_id"]))
+        self.manual_table.setItem(row, 2, QTableWidgetItem(str(rec["sequence_number"])))
+        self.manual_table.setItem(row, 3, QTableWidgetItem(rec["timestamp"]))
+        self.manual_table.setItem(row, 4, QTableWidgetItem(f"{rec['value']:.2f}"))
+        self.manual_table.setItem(row, 5, QTableWidgetItem(rec["unit"]))
+        self.manual_table.setItem(row, 6, QTableWidgetItem(rec["label"]))
+
+        # 2. Persist downstream into SQLite run_annotations for ML evaluation
+        persisted_ann = False
+        if self.coordinator and hasattr(self.coordinator, "repository"):
+            try:
+                ann = RunAnnotation(
+                    run_id=target_run_id,
+                    timestamp=now_dt,
+                    relative_time_s=0.0,
+                    author="QA_Annotator",
+                    annotation_type="GROUND_TRUTH_LABEL",
+                    note=f"FAULT:{label}; Channel={ch_text}; Value={val}; Duration=1.0",
+                )
+                ann_id = self.coordinator.repository.add_annotation(ann)
+                persisted_ann = True
+                self.lbl_manual_status.setText(
+                    f"✓ Persisted ground-truth annotation to run '{target_run_id}' (Annotation ID #{ann_id}). Downstream ML Advisory will use this."
+                )
+                self.lbl_manual_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 600;")
+                logger.info("Persisted manual ground-truth annotation #%d for run %s", ann_id, target_run_id)
+            except Exception as exc:
+                logger.warning("Could not persist ground truth annotation to SQLite: %s", exc)
+                self.lbl_manual_status.setText(f"Added to local buffer (DB note: {exc})")
+                self.lbl_manual_status.setStyleSheet("color: #f59e0b; font-size: 11px;")
+
+        if not persisted_ann:
+            self.lbl_manual_status.setText(f"Added ground-truth record for {ch_text} (local session buffer).")

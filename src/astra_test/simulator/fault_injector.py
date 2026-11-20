@@ -85,7 +85,19 @@ class FaultInjector:
 
             elif fault.fault_type == FaultType.DELAYED_SAMPLES:
                 delay_sec = params.get("delay_seconds", 0.5)
-                receive_ts = receive_ts + timedelta(seconds=delay_sec)
+                # True delayed transmission: hold sample back in buffer and release at t + delay_sec
+                delayed_rx = receive_ts + timedelta(seconds=delay_sec)
+                self._delayed_buffer.append({
+                    "channel_id": channel_id,
+                    "release_time_s": t + delay_sec,
+                    "seq": seq,
+                    "source_ts": source_ts,
+                    "receive_ts": delayed_rx,
+                    "eng_val": eng_val,
+                    "raw_val": raw_val,
+                    "quality": int(quality),
+                })
+                should_emit = False
 
             elif fault.fault_type == FaultType.OUT_OF_ORDER:
                 # Invert sequence number and source timestamp
@@ -103,3 +115,36 @@ class FaultInjector:
             del self._flatline_values[channel_id]
 
         return seq, source_ts, receive_ts, eng_val, raw_val, int(quality), should_emit
+
+    def pop_ready_delayed_samples(self, current_t: float) -> list[dict]:
+        """
+        Pops and returns all delayed samples whose release time has arrived (release_time_s <= current_t).
+        Simulates arrival of delayed packet / burst delivery.
+        """
+        ready: list[dict] = []
+        remaining: list[dict] = []
+        for item in self._delayed_buffer:
+            if item["release_time_s"] <= current_t:
+                ready.append(item)
+            else:
+                remaining.append(item)
+        self._delayed_buffer = remaining
+        return ready
+
+    @property
+    def pending_delayed_count(self) -> int:
+        """Returns the number of delayed samples currently buffered awaiting release."""
+        return len(self._delayed_buffer)
+
+    def has_pending_delayed(self) -> bool:
+        """Checks if any delayed samples remain buffered."""
+        return len(self._delayed_buffer) > 0
+
+    def drain_all_delayed_samples(self) -> list[dict]:
+        """
+        Drains and returns all remaining delayed samples in the buffer regardless of release time.
+        Used at sequence termination or shutdown to prevent silent loss of buffered records.
+        """
+        drained = list(self._delayed_buffer)
+        self._delayed_buffer.clear()
+        return drained

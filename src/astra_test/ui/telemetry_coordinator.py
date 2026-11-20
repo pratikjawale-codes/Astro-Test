@@ -7,10 +7,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from astra_test.acquisition.base_source import BaseAcquisitionSource
 from astra_test.acquisition.ingestion_pipeline import IngestionPipeline
 from astra_test.acquisition.simulator_source import SimulatorSource
 from astra_test.alarms.alarm_engine import AlarmEngine
 from astra_test.contracts.alarm_rule import AlarmRule, get_default_alarm_rules
+from astra_test.contracts.audit import AuditEvent
 from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
 from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
 from astra_test.contracts.measurement import MeasurementRecord
@@ -31,7 +33,7 @@ class TelemetryCoordinator(QObject):
 
     # Signals for UI views
     run_state_changed = Signal(str)  # RunState value
-    sample_received = Signal(str, float, float)  # (channel_id, t_s, eng_val)
+    sample_received = Signal((str, float, float), (str, float, float, float))  # (cid, t_s, eng_val) or (cid, t_s, eng_val, raw_val)
     telemetry_summary_updated = Signal(dict)  # channel_id -> {eng, raw, quality, rate}
     counters_updated = Signal(int, int)  # (total_samples, total_defects)
     channels_stale = Signal(list)  # list of stale channel IDs
@@ -135,7 +137,12 @@ class TelemetryCoordinator(QObject):
 
         # Start background storage and acquisition pipeline
         self.storage_worker.start()
-        self.simulator.run_id = run_id
+        if hasattr(self.source, "override_run_id"):
+            self.source.override_run_id = run_id
+        if hasattr(self.source, "simulator"):
+            self.source.simulator.run_id = run_id
+        elif hasattr(self, "simulator"):
+            self.simulator.run_id = run_id
         self._start_perf_time = time.perf_counter()
         self.pipeline.start()
 
@@ -145,9 +152,39 @@ class TelemetryCoordinator(QObject):
         self._drain_timer.start(33)  # 30 Hz drain
         self._watchdog_timer.start(1000)  # 1 Hz watchdog
 
+        # Log audit entry for run start (NFR-005)
+        try:
+            self.repository.log_audit(
+                AuditEvent(
+                    actor=operator,
+                    action="RUN_START",
+                    object_type="RUN",
+                    object_id=run_id,
+                    timestamp=self._active_run.start_time or datetime.now(timezone.utc),
+                    before_state=None,
+                    after_state=RunState.RUNNING.value,
+                    reason=f"Started test run '{run_name}'",
+                )
+            )
+        except Exception as exc:
+            logger.warning("Failed to record audit log for run start %s: %s", run_id, exc)
+
         self.run_state_changed.emit(RunState.RUNNING.value)
         logger.info("Test run started successfully: %s", run_id)
         return run_id
+
+    def set_acquisition_source(self, source: BaseAcquisitionSource) -> None:
+        """
+        Configures the active telemetry acquisition source (e.g. SimulatorSource or CsvReplaySource).
+        Rebinds the IngestionPipeline and preserves existing channel maps and validation engine.
+        """
+        if self._active_run and self._active_run.status == RunState.RUNNING:
+            raise RuntimeError("Cannot change acquisition source while a run is actively streaming.")
+
+        self.source = source
+        validator = self.pipeline.validator if hasattr(self, "pipeline") else None
+        self.pipeline = IngestionPipeline(source=self.source, channels=self.channels, validation_engine=validator)
+        logger.info("Acquisition source updated to: %s (%s)", source.source_id, source.source_name)
 
     def pause_run(self) -> None:
         """Pauses acquisition streaming."""
@@ -155,6 +192,21 @@ class TelemetryCoordinator(QObject):
             self.source.stop_stream()
             self._active_run = self._active_run.model_copy(update={"status": RunState.PAUSED})
             self.repository.update_run_status(self._active_run.run_id, RunState.PAUSED)
+            try:
+                self.repository.log_audit(
+                    AuditEvent(
+                        actor=self._active_run.operator,
+                        action="RUN_PAUSE",
+                        object_type="RUN",
+                        object_id=self._active_run.run_id,
+                        timestamp=datetime.now(timezone.utc),
+                        before_state=RunState.RUNNING.value,
+                        after_state=RunState.PAUSED.value,
+                        reason="Operator requested pause",
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Failed to record audit log for run pause: %s", exc)
             self.run_state_changed.emit(RunState.PAUSED.value)
 
     def resume_run(self) -> None:
@@ -163,6 +215,21 @@ class TelemetryCoordinator(QObject):
             self.source.start_stream(self.pipeline._on_raw_record_received)
             self._active_run = self._active_run.model_copy(update={"status": RunState.RUNNING})
             self.repository.update_run_status(self._active_run.run_id, RunState.RUNNING)
+            try:
+                self.repository.log_audit(
+                    AuditEvent(
+                        actor=self._active_run.operator,
+                        action="RUN_RESUME",
+                        object_type="RUN",
+                        object_id=self._active_run.run_id,
+                        timestamp=datetime.now(timezone.utc),
+                        before_state=RunState.PAUSED.value,
+                        after_state=RunState.RUNNING.value,
+                        reason="Operator requested resume",
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Failed to record audit log for run resume: %s", exc)
             self.run_state_changed.emit(RunState.RUNNING.value)
 
     def stop_run(self, flush_timeout: float = 3.0) -> bool:
@@ -171,7 +238,11 @@ class TelemetryCoordinator(QObject):
         Reports persistence failures without blocking the GUI indefinitely.
         Returns True if run completed and persisted cleanly; False otherwise.
         """
-        if not self._active_run or self._active_run.status == RunState.COMPLETED or getattr(self, "_is_closed", False):
+        if (
+            not self._active_run
+            or self._active_run.status in (RunState.COMPLETED, RunState.ABORTED)
+            or getattr(self, "_is_closed", False)
+        ):
             return True
 
         self._drain_timer.stop()
@@ -206,25 +277,40 @@ class TelemetryCoordinator(QObject):
         # 3. Finalize run in SQLite safely
         end_time = datetime.now(timezone.utc)
         total_events = len(self.alarm_engine.all_events)
+        final_status = RunState.COMPLETED if persistence_ok else RunState.ABORTED
         try:
-            self.repository.update_run_status(self._active_run.run_id, RunState.COMPLETED, end_time=end_time)
+            self.repository.update_run_status(self._active_run.run_id, final_status, end_time=end_time)
             self.repository.update_run_summary(
                 run_id=self._active_run.run_id,
                 total_samples=self.pipeline.validator.total_ingested,
-                total_missing=self.pipeline.validator.total_defective,
-                total_duplicates=0,
+                total_missing=self.pipeline.validator.total_missing_sequences,
+                total_duplicates=self.pipeline.validator.total_duplicate_sequences,
                 total_events=total_events,
+            )
+            # Log audit entry for run stop / abort (NFR-005)
+            self.repository.log_audit(
+                AuditEvent(
+                    actor=self._active_run.operator,
+                    action="RUN_STOP" if persistence_ok else "RUN_ABORT",
+                    object_type="RUN",
+                    object_id=self._active_run.run_id,
+                    timestamp=end_time,
+                    before_state=self._active_run.status.value,
+                    after_state=final_status.value,
+                    reason="Operator requested test run completion" if persistence_ok else f"Incomplete capture / persistence failure: {self.last_shutdown_error}",
+                )
             )
         except Exception as exc:
             persistence_ok = False
+            final_status = RunState.ABORTED
             err_msg = f"Database error updating run summary: {exc}"
             self.last_shutdown_error = err_msg if not self.last_shutdown_error else f"{self.last_shutdown_error}; {err_msg}"
             logger.error("Run shutdown DB update failure: %s", exc)
             self.persistence_error_occurred.emit(str(exc))
 
-        self._active_run = self._active_run.model_copy(update={"status": RunState.COMPLETED, "end_time": end_time})
-        self.run_state_changed.emit(RunState.COMPLETED.value)
-        logger.info("Test run completed: %s (persistence_ok=%s)", self._active_run.run_id, persistence_ok)
+        self._active_run = self._active_run.model_copy(update={"status": final_status, "end_time": end_time})
+        self.run_state_changed.emit(final_status.value)
+        logger.info("Test run finished: %s (status=%s, persistence_ok=%s)", self._active_run.run_id, final_status.value, persistence_ok)
         return persistence_ok
 
     def close(self, timeout: float = 2.0) -> bool:
@@ -292,6 +378,9 @@ class TelemetryCoordinator(QObject):
             # 1. Update plot point
             t_offset = (rec.source_timestamp - (self._active_run.start_time or rec.source_timestamp)).total_seconds()
             self.sample_received.emit(rec.channel_id, t_offset, rec.engineering_value)
+            self.sample_received[str, float, float, float].emit(
+                rec.channel_id, t_offset, rec.engineering_value, rec.raw_value
+            )
 
             # 2. Update telemetry card tracking
             self._channel_sample_counts[rec.channel_id] = self._channel_sample_counts.get(rec.channel_id, 0) + 1
@@ -367,7 +456,10 @@ class TelemetryCoordinator(QObject):
 
         now = datetime.now(timezone.utc)
         active_run_id = self._active_run.run_id if self._active_run else None
-        drop_trig, drop_clear = self.alarm_engine.evaluate_dropout(current_time=now, run_id=active_run_id)
+        run_start = self._active_run.start_time if self._active_run else None
+        drop_trig, drop_clear = self.alarm_engine.evaluate_dropout(
+            current_time=now, run_id=active_run_id, run_start_time=run_start
+        )
         any_drop_change = False
         for evt in drop_trig:
             any_drop_change = True
@@ -428,6 +520,24 @@ class TelemetryCoordinator(QObject):
             err = f"Storage worker failed to enqueue acknowledgement for {event_id}"
             logger.error(err)
             self.persistence_error_occurred.emit(err)
+
+        # Log immutable audit trail entry (NFR-005)
+        try:
+            self.repository.log_audit(
+                AuditEvent(
+                    actor=actor.strip(),
+                    action="ALARM_ACK",
+                    object_type="EVENT",
+                    object_id=event_id,
+                    timestamp=updated.acknowledgement_timestamp or datetime.now(timezone.utc),
+                    before_state="ACTIVE",
+                    after_state="ACKNOWLEDGED",
+                    reason="Operator noted alarm awareness",
+                )
+            )
+        except Exception as exc:
+            logger.warning("Failed to record audit log for alarm ack %s: %s", event_id, exc)
+
         self.alarm_acknowledged.emit(updated)
         self._emit_alarm_summary()
         return updated
@@ -460,6 +570,24 @@ class TelemetryCoordinator(QObject):
             err = f"Storage worker failed to enqueue review for {event_id}"
             logger.error(err)
             self.persistence_error_occurred.emit(err)
+
+        # Log immutable audit trail entry (NFR-005)
+        try:
+            self.repository.log_audit(
+                AuditEvent(
+                    actor=actor.strip(),
+                    action="ALARM_REVIEW",
+                    object_type="EVENT",
+                    object_id=event_id,
+                    timestamp=updated.review_timestamp or datetime.now(timezone.utc),
+                    before_state="CLEARED",
+                    after_state="REVIEWED",
+                    reason=review_note.strip(),
+                )
+            )
+        except Exception as exc:
+            logger.warning("Failed to record audit log for alarm review %s: %s", event_id, exc)
+
         self.alarm_reviewed.emit(updated)
         self._emit_alarm_summary()
         return updated

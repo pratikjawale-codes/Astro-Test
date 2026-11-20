@@ -106,6 +106,26 @@ def test_validation_future_time_skew(base_record: MeasurementRecord, channel_con
     assert result.quality_status & QualityStatus.TIME_SKEW_FUTURE
 
 
+def test_validation_latency_stale_skew(base_record: MeasurementRecord, channel_config: ChannelConfig):
+    """Verify transmission latency exceeding policy limit is flagged STALE_DROPOUT."""
+    policy = ValidationPolicy(max_latency_seconds=3.0)
+    validator = ValidationEngine(policy=policy)
+    stale_source_ts = base_record.receive_timestamp - timedelta(seconds=6.0)
+    stale_record = base_record.model_copy(update={"source_timestamp": stale_source_ts})
+    result = validator.validate_record(stale_record, channel_config)
+    assert result.quality_status & QualityStatus.STALE_DROPOUT
+
+
+def test_validation_quality_flags_synchronization(base_record: MeasurementRecord, channel_config: ChannelConfig):
+    """Verify that validated record has quality_flags synchronized with bitmask."""
+    from astra_test.contracts.quality_status import QualityFlag
+    validator = ValidationEngine()
+    oor_record = base_record.model_copy(update={"engineering_value": 99999.0})
+    result = validator.validate_record(oor_record, channel_config)
+    assert result.quality_status & QualityStatus.OUT_OF_RANGE
+    assert QualityFlag.OUT_OF_RANGE in result.quality_flags
+
+
 def test_validation_flatline_detection(base_record: MeasurementRecord, channel_config: ChannelConfig):
     """Verify consecutive identical samples trigger FLATLINE flag."""
     policy = ValidationPolicy(flatline_window_size=5, flatline_variance_threshold=1e-5)

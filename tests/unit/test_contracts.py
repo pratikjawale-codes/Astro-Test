@@ -67,7 +67,7 @@ def test_measurement_record_rejects_missing_fields():
 
 
 def test_default_synthetic_channels():
-    """Verify the four illustrative synthetic channels from Blueprint Section 05."""
+    """Verify the four illustrative synthetic channels."""
     channels = get_default_synthetic_channels()
     assert len(channels) == 4
     expected_ids = {"CH-001", "CH-002", "CH-003", "CH-004"}

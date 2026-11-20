@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("astra_test.storage.migrations")
 
-SCHEMA_VERSION = "1.4.0"
+SCHEMA_VERSION = "1.6.0"
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
@@ -103,7 +103,55 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.5.0")
         logger.info("Applied migration v1.5.0 (table_created=%s)", migrated)
 
+    # 7. Migration v1.6.0: Add expanded measurement contract and canonical SI fields to measurements_raw
+    if "1.6.0" not in applied_versions:
+        migrated = _migrate_v1_5_0_to_v1_6_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.6.0", now_utc, "Add expanded contract and canonical SI fields to measurements_raw"),
+        )
+        conn.commit()
+        applied.append("1.6.0")
+        logger.info("Applied migration v1.6.0 (columns_migrated=%s)", migrated)
+
     return applied
+
+
+def _migrate_v1_5_0_to_v1_6_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates schema to v1.6.0 by adding expanded measurement contract columns
+    and canonical SI storage fields to measurements_raw.
+    """
+    cur = conn.cursor()
+    cur.execute("PRAGMA table_info(measurements_raw);")
+    existing_cols = {row[1] for row in cur.fetchall()}
+
+    columns_to_add = [
+        ("measurement_id", "TEXT DEFAULT ''"),
+        ("source_id", "TEXT"),
+        ("sequence_origin", "TEXT DEFAULT 'ADAPTER'"),
+        ("source_timestamp_raw", "TEXT"),
+        ("receive_monotonic_ns", "INTEGER"),
+        ("clock_id", "TEXT"),
+        ("raw_payload_hash", "TEXT"),
+        ("canonical_value", "REAL"),
+        ("canonical_unit", "TEXT"),
+        ("transform_chain_id", "TEXT"),
+        ("quality_flags", "TEXT DEFAULT '[]'"),
+        ("adapter_version", "TEXT DEFAULT '1.0.0'"),
+        ("firmware_version", "TEXT"),
+        ("batch_id", "TEXT"),
+        ("ingest_timestamp_utc", "TEXT"),
+    ]
+
+    for col_name, col_def in columns_to_add:
+        if col_name not in existing_cols:
+            conn.execute(f"ALTER TABLE measurements_raw ADD COLUMN {col_name} {col_def};")
+
+    conn.commit()
+    cur.close()
+    return True
 
 
 def _migrate_v1_4_0_to_v1_5_0(conn: sqlite3.Connection) -> bool:

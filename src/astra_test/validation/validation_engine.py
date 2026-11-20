@@ -29,6 +29,8 @@ class ValidationEngine:
         self.total_ingested = 0
         self.total_valid = 0
         self.total_defective = 0
+        self.total_missing_sequences = 0
+        self.total_duplicate_sequences = 0
         self.channel_sample_counts: dict[str, int] = {}
         self.channel_defect_counts: dict[str, int] = {}
 
@@ -41,6 +43,8 @@ class ValidationEngine:
         self.total_ingested = 0
         self.total_valid = 0
         self.total_defective = 0
+        self.total_missing_sequences = 0
+        self.total_duplicate_sequences = 0
         self.channel_sample_counts.clear()
         self.channel_defect_counts.clear()
 
@@ -82,13 +86,15 @@ class ValidationEngine:
             last_seq = self._last_seq[cid]
             if current_seq == last_seq:
                 flags |= QualityStatus.DUPLICATE_SEQ
+                self.total_duplicate_sequences += 1
             elif current_seq < last_seq:
                 flags |= QualityStatus.OUT_OF_ORDER
             elif current_seq > last_seq + 1:
                 flags |= QualityStatus.MISSING_SEQ
+                self.total_missing_sequences += (current_seq - last_seq - 1)
         self._last_seq[cid] = current_seq
 
-        # 5. Timestamp Skew & Order Checks
+        # 5. Timestamp Skew, Latency & Order Checks
         current_ts = record.source_timestamp
         receive_ts = record.receive_timestamp
 
@@ -96,6 +102,11 @@ class ValidationEngine:
         time_diff = (current_ts - receive_ts).total_seconds()
         if time_diff > self.policy.max_future_skew_seconds:
             flags |= QualityStatus.TIME_SKEW_FUTURE
+
+        # Transmission latency exceeding allowable window (stale / delayed transmission)
+        latency = (receive_ts - current_ts).total_seconds()
+        if latency > self.policy.max_latency_seconds:
+            flags |= QualityStatus.STALE_DROPOUT
 
         # Out-of-order timestamp arrival
         if cid in self._last_source_ts:
@@ -123,11 +134,15 @@ class ValidationEngine:
             self.total_defective += 1
             self.channel_defect_counts[cid] = self.channel_defect_counts.get(cid, 0) + 1
 
-        # Return validated record (raw values strictly unchanged)
-        if int(flags) == record.quality_status:
+        # Return validated record (raw values strictly unchanged, flags synchronized)
+        updated_flags = flags.to_quality_flags()
+        if int(flags) == record.quality_status and record.quality_flags == updated_flags:
             return record
 
-        return record.model_copy(update={"quality_status": int(flags)})
+        return record.model_copy(update={
+            "quality_status": int(flags),
+            "quality_flags": updated_flags,
+        })
 
     def check_stale_channels(self, current_time: float | None = None) -> list[str]:
         """

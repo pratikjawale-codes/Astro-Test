@@ -1,11 +1,11 @@
 # ASTRA-TEST — Data Contracts Specification
 
 **Document ID:** DC-ASTRA-001  
-**Version:** 1.0.0-DRAFT  
-**Status:** DRAFT FOR APPROVAL (Stage 0 Deliverable)  
+**Version:** 1.0.0-APPROVED  
+**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
 **Date:** 18 November 2026  
 **Author:** Lead Software & Systems Engineer (Coding Agent)  
-**Governance Authority:** Blueprint Section 05, 11, 22; Python-First Addendum Section 1, 7
+**Governance Authority:** ASTRA-TEST Data Architecture Baseline
 
 ---
 
@@ -27,7 +27,6 @@ from pydantic import BaseModel, Field
 class MeasurementRecord(BaseModel):
     """
     Immutable raw telemetry sample record.
-    Matches Blueprint Section 05 & 22 minimum contract.
     """
     run_id: str = Field(..., description="Unique test run identifier (UUID or formatted string)")
     channel_id: str = Field(..., description="Unique channel identifier, e.g., 'CH-001'")
@@ -113,7 +112,7 @@ class ChannelConfig(BaseModel):
     is_synthetic: bool = Field(default=True, description="Must remain True for this prototype")
 ```
 
-### Initial Illustrative Synthetic Channels (Blueprint Section 05)
+### Initial Illustrative Synthetic Channels
 1. **CH-001**: `Chamber Pressure (Synthetic)` | Quantity: `Pressure` | Raw: `V` | Eng: `kPa` | Range: `0.0` to `10000.0 kPa` | Rate: `100.0 Hz`
 2. **CH-002**: `Feedline Temperature (Synthetic)` | Quantity: `Temperature` | Raw: `V` | Eng: `°C` | Range: `-200.0` to `+300.0 °C` | Rate: `10.0 Hz`
 3. **CH-003**: `Turbopump Vibration (Synthetic)` | Quantity: `Vibration` | Raw: `V` | Eng: `m/s²` | Range: `-500.0` to `+500.0 m/s²` | Rate: `500.0 Hz`

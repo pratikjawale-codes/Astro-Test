@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRA-TEST."""
 
-SCHEMA_VERSION = "1.5.0"
+SCHEMA_VERSION = "1.6.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -93,7 +93,22 @@ CREATE TABLE IF NOT EXISTS measurements_raw (
     quality_status INTEGER NOT NULL DEFAULT 0,
     calibration_version TEXT NOT NULL,
     acquisition_source TEXT NOT NULL,
-    schema_version TEXT NOT NULL DEFAULT '1.1.0',
+    schema_version TEXT NOT NULL DEFAULT '2.0.0',
+    measurement_id TEXT DEFAULT '',
+    source_id TEXT,
+    sequence_origin TEXT DEFAULT 'ADAPTER',
+    source_timestamp_raw TEXT,
+    receive_monotonic_ns INTEGER,
+    clock_id TEXT,
+    raw_payload_hash TEXT,
+    canonical_value REAL,
+    canonical_unit TEXT,
+    transform_chain_id TEXT,
+    quality_flags TEXT DEFAULT '[]',
+    adapter_version TEXT DEFAULT '1.0.0',
+    firmware_version TEXT,
+    batch_id TEXT,
+    ingest_timestamp_utc TEXT,
     PRIMARY KEY (run_id, channel_id, sequence_number),
     FOREIGN KEY (run_id, channel_id) REFERENCES channels(run_id, channel_id) ON DELETE RESTRICT
 );

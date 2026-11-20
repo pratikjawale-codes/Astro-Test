@@ -30,7 +30,7 @@ class SignalAnalyzer:
     Mathematical signal analysis engine implementing standard DAQ statistics,
     Single-sided FFT Amplitude Spectrum, Welch Power Spectral Density (PSD) estimation,
     and timestamp-aligned cross-channel correlation.
-    Strictly conforms to REQ-009 and Section 09 of the ASTRA-TEST Blueprint.
+    Strictly conforms to REQ-009 requirements.
     """
 
     @staticmethod
@@ -216,7 +216,7 @@ class SignalAnalyzer:
         Computes the single-sided Discrete Fourier Transform (FFT) amplitude spectrum:
         X[k] = sum(x[n] * exp(-j * 2*pi*k*n / N))
         Single-sided amplitude: A[k] = 2 * |X[k]| / coherent_gain
-        Conforms to Section 09 of the ASTRA-TEST Blueprint.
+        Conforms to signal processing specifications.
         """
         if len(records) < 4:
             raise ValueError("At least 4 samples required to compute FFT amplitude spectrum.")

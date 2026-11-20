@@ -1064,7 +1064,7 @@ def test_storage_worker_strict_fifo_under_queue_saturation(tmp_path: Path):
 def test_analysis_results_persistence(repo: TelemetryRepository):
     """
     CRITICAL ACCEPTANCE TEST:
-    Verify that Signal Analysis dossiers (RunAnalysisSummary) can be persisted to SQLite
+    Verify that Signal Analysis summaries (RunAnalysisSummary) can be persisted to SQLite
     in the analysis_results table (schema v1.3.0) and retrieved intact.
     """
     from astra_test.contracts.analysis import (

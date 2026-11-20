@@ -1,12 +1,12 @@
 # ASTRA-TEST — Software Requirements Specification (SRS)
 
 **Document ID:** SRS-ASTRA-001  
-**Version:** 1.0.0-DRAFT  
-**Status:** DRAFT FOR APPROVAL (Stage 0 Deliverable)  
+**Version:** 1.0.0-APPROVED  
+**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
 **Date:** 18 November 2026  
 **Author:** Lead Software & Systems Engineer (Coding Agent)  
 **Project Owner:** Pratik Jawale  
-**Governance Authority:** ASTRA-TEST Complete Development Blueprint & Python-First Addendum (18 Nov 2026)
+**Governance Authority:** ASTRA-TEST Systems Engineering Baseline
 
 ---
 
@@ -18,7 +18,7 @@ This document defines the complete functional, non-functional, data integrity, a
 ### 1.2 Independent Prototype & Public Context Boundary
 * **Independent Work**: ASTRA-TEST is an independent research prototype developed solely for educational and portfolio demonstration purposes. It is **not** an Astrobase Space Technologies internal deliverable, has not been commissioned or endorsed by Astrobase, and does not use any proprietary company data, internal sensor maps, or internal test procedures.
 * **Public Role Relevance**: Company statements, rocket propulsion descriptions (e.g., the EVEREST LOX-methane full-flow staged combustion engine), and Automated Test Equipment (ATE) / Data Acquisition (DAQ) engineering duties mentioned in project background documents are drawn strictly from publicly accessible recruitment listings and company announcements. They serve as career-relevance context only.
-* **Precedence of Implementation Addendum**: Per the project control rules, the **Python-First Addendum** governs Release 1. Python, PySide6, pyqtgraph, SQLite, and pytest take precedence over any historical C++/Qt6/CMake references.
+* **Technology Baseline**: Release 1 is built with Python, PySide6, pyqtgraph, SQLite, and pytest.
 
 ### 1.3 Strict Safety & Actuation Boundary
 > [!CAUTION]
@@ -55,19 +55,19 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
 
 ### 3.1 Test Run Lifecycle Management (REQ-RUN)
 
-* **REQ-RUN-001 (Priority: P0 | Source: Blueprint Sec. 11, 23 REQ-001)**  
+* **REQ-RUN-001 (Priority: P0)**  
   *Description:* The system shall allow the operator to create a new test run by specifying a unique `run_id`, operator name, run label, test plan version, and versioned channel configuration snapshot.  
   *Acceptance Criteria:* Run metadata is validated, persisted in SQLite, and assigned an initial state of `CONFIGURED`.
 
-* **REQ-RUN-002 (Priority: P0 | Source: Blueprint Sec. 11, 23 REQ-001)**  
+* **REQ-RUN-002 (Priority: P0)**  
   *Description:* The system shall support a formal test run state machine: `CONFIGURED` → `RUNNING` → `PAUSED` (optional) → `STOPPING` → `COMPLETED` or `ABORTED`.  
   *Acceptance Criteria:* Invalid state transitions (e.g., `COMPLETED` → `RUNNING`) are rejected with explicit domain errors. Every state transition is recorded in the audit log with actor and timestamp.
 
-* **REQ-RUN-003 (Priority: P1 | Source: Blueprint Sec. 11, 23 REQ-001)**  
+* **REQ-RUN-003 (Priority: P1)**  
   *Description:* The system shall allow operators to attach timestamped textual annotations and phase markers (e.g., "Chilldown Start", "Ignition Sequence", "Mainstage Cutoff", "Post-fire Purge") to an active or archived run.  
   *Acceptance Criteria:* Annotations are persisted with timestamp, author, annotation category, and content, and are displayed on trend charts and included in final reports.
 
-* **REQ-RUN-004 (Priority: P0 | Source: Blueprint Sec. 11, 23 REQ-001)**  
+* **REQ-RUN-004 (Priority: P0)**  
   *Description:* On run closure (`COMPLETED` or `ABORTED`), the system shall seal the run record, compute aggregate run statistics (total samples, total duration, missing sample count, duplicate count, error count), record end timestamp, and prevent further appending of measurements to that run ID.  
   *Acceptance Criteria:* Closed runs cannot accept subsequent telemetry records; database integrity constraints reject late writes.
 
@@ -75,7 +75,7 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
 
 ### 3.2 Synthetic Sensor Simulation & Replay (REQ-SIM)
 
-* **REQ-SIM-001 (Priority: P0 | Source: Blueprint Sec. 05, 23 REQ-002)**  
+* **REQ-SIM-001 (Priority: P0)**  
   *Description:* The system shall include a deterministic synthetic sensor generator producing four illustrative channels:
   1. `CH-001`: Pressure (synthetic chamber / feed line pressure, nominal unit: kPa / bar)
   2. `CH-002`: Temperature (synthetic skin / propellant temperature, nominal unit: °C / K)
@@ -83,11 +83,11 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
   4. `CH-004`: Flow / Facility Measurement (synthetic volumetric / mass flow, facility unit: L/min or kg/s)  
   *Acceptance Criteria:* All channels and UI views display the label `SYNTHETIC — NOT ASTROBASE DATA`.
 
-* **REQ-SIM-002 (Priority: P0 | Source: Blueprint Sec. 23 REQ-002)**  
+* **REQ-SIM-002 (Priority: P0)**  
   *Description:* The simulator shall generate reproducible sample sequences based on a user-specified pseudo-random seed.  
   *Acceptance Criteria:* Re-running the simulator with identical seed, sampling rate, and duration yields bit-for-bit identical raw values, sequence numbers, and relative time offsets.
 
-* **REQ-SIM-003 (Priority: P0 | Source: Blueprint Sec. 23 REQ-003)**  
+* **REQ-SIM-003 (Priority: P0)**  
   *Description:* The simulator shall support configurable deterministic fault injection scenarios:
   * `FAULT-SPIKE`: Single or multi-sample extreme impulse deviation.
   * `FAULT-DRIFT`: Gradual linear or quadratic sensor baseline drift.
@@ -100,7 +100,7 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
   * `FAULT-TIME-SKEW`: Source clock jump or drift relative to wall clock.  
   *Acceptance Criteria:* Each fault scenario has documented ground-truth time intervals and is verifiable against automated pytest fixtures.
 
-* **REQ-SIM-004 (Priority: P1 | Source: Blueprint Sec. 04, Python Addendum Sec. 1)**  
+* **REQ-SIM-004 (Priority: P1)**  
   *Description:* The system shall support CSV replay of previously recorded runs or synthetic test fixtures behind the standard acquisition adapter interface.  
   *Acceptance Criteria:* CSV replay produces identical `MeasurementRecord` objects as live simulation, obeying original recorded sampling intervals or configurable replay speed multipliers.
 
@@ -108,16 +108,16 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
 
 ### 3.3 Data Ingestion, Quality Validation & Integrity (REQ-VAL)
 
-* **REQ-VAL-001 (Priority: P0 | Source: Blueprint Sec. 05, 22)**  
+* **REQ-VAL-001 (Priority: P0)**  
   *Description:* Every measurement ingested into the system must conform to the minimum `MeasurementRecord` data contract containing all 14 mandatory fields:
   `run_id`, `channel_id`, `sensor_id`, `sequence_number`, `source_timestamp`, `receive_timestamp`, `raw_value`, `raw_unit`, `engineering_value`, `engineering_unit`, `quality_status`, `calibration_version`, `acquisition_source`, `schema_version`.  
   *Acceptance Criteria:* Records failing schema validation are logged, counted in telemetry metrics, and rejected from the valid acquisition stream.
 
-* **REQ-VAL-002 (Priority: P0 | Source: Blueprint Sec. 06, Python Addendum Sec. 7)**  
+* **REQ-VAL-002 (Priority: P0)**  
   *Description:* Raw measurement values must be immutable. No transformation, filter, unit conversion, or calibration shall overwrite the raw ingested record.  
   *Acceptance Criteria:* Processed/engineering-unit data is maintained as separate `DerivedMeasurementRecord` entries linked by `run_id`, `channel_id`, and `sequence_number`.
 
-* **REQ-VAL-003 (Priority: P0 | Source: Blueprint Sec. 06, 23 REQ-004)**  
+* **REQ-VAL-003 (Priority: P0)**  
   *Description:* The validation pipeline shall evaluate each sample and assign explicit, bitmask-compatible `quality_status` flags:
   * `0x0000 (GOOD)`: Sample passes all integrity checks.
   * `0x0001 (OUT_OF_RANGE)`: Sample exceeds physical or sensor electrical range limits.
@@ -131,7 +131,7 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
   * `0x0100 (UNIT_INCOMPATIBLE)`: Ingested unit does not match channel configuration.  
   *Acceptance Criteria:* Quality flags are persisted alongside measurements and surfaced in live indicators and reporting metrics.
 
-* **REQ-VAL-004 (Priority: P0 | Source: Blueprint Sec. 06, Python Addendum Sec. 7)**  
+* **REQ-VAL-004 (Priority: P0)**  
   *Description:* If data stream stops or sample interval exceeds configured channel timeout ($T_{\text{dropout}}$), the channel shall be marked `STALE / UNAVAILABLE`.  
   *Acceptance Criteria:* The user interface immediately displays `STALE` indicators and ceases plotting stale values as live updates. Last-known-value must never be misrepresented as current telemetry.
 
@@ -139,15 +139,15 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
 
 ### 3.4 Live Monitoring & User Interface (REQ-UI)
 
-* **REQ-UI-001 (Priority: P0 | Source: Python Addendum Sec. 1, 2)**  
+* **REQ-UI-001 (Priority: P0)**  
   *Description:* The desktop user interface shall be built using **PySide6 (Qt 6 for Python)** with clean separation between views, view-models, and backend acquisition services.  
   *Acceptance Criteria:* The application launches natively on Windows with documented commands, exhibiting responsive UI navigation without blocking the GUI event loop during data acquisition.
 
-* **REQ-UI-002 (Priority: P0 | Source: Blueprint Sec. 12, Python Addendum Sec. 1)**  
+* **REQ-UI-002 (Priority: P0)**  
   *Description:* Real-time time-series trend plotting shall be implemented using **pyqtgraph**, providing high-performance line charts for all 4 channels.  
   *Acceptance Criteria:* Plots display at least 50 Hz streaming data smoothly, supporting interactive panning, zooming, auto-ranging, cursor readout, and raw vs. engineering unit toggling.
 
-* **REQ-UI-003 (Priority: P0 | Source: Blueprint Sec. 12, Runbook Sec. 8.2)**  
+* **REQ-UI-003 (Priority: P0)**  
   *Description:* The application navigation shell shall include dedicated views for:
   1. `Operations Overview`: Global run state, channel summaries, active advisory events, health status.
   2. `Acquisition Setup`: Channel configuration, adapter mapping, simulator settings, calibration profiles.
@@ -164,7 +164,7 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
 
 ### 3.5 Advisory Alarm & Event Management (REQ-ALM)
 
-* **REQ-ALM-001 (Priority: P0 | Source: Blueprint Sec. 07, 23 REQ-007)**  
+* **REQ-ALM-001 (Priority: P0)**  
   *Description:* The alarm engine shall evaluate deterministic rules against incoming measurements. Supported rule types include:
   * High / Low Threshold (Upper Warning, Upper Critical, Lower Warning, Lower Critical).
   * Rate of Change (Slope $\Delta x / \Delta t$ over configured sliding time window).
@@ -172,13 +172,13 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
   * Sensor Flatline (signal variance $< \epsilon$ over window $N$).  
   *Acceptance Criteria:* Rules trigger deterministically in unit tests against reference synthetic sequences.
 
-* **REQ-ALM-002 (Priority: P0 | Source: Blueprint Sec. 07, Python Addendum Sec. 7)**  
+* **REQ-ALM-002 (Priority: P0)**  
   *Description:* Alarm evaluation shall enforce persistence time and hysteresis deadbands.
   * A rule triggers only if the condition persists continuously for at least $T_{\text{persist}}$ seconds.
   * A rule clears only when the value returns past the threshold by at least $H_{\text{hysteresis}}$ deadband.  
   *Acceptance Criteria:* Transient noise spikes shorter than $T_{\text{persist}}$ do not fire false alarms; chattering near the limit is prevented by hysteresis.
 
-* **REQ-ALM-003 (Priority: P0 | Source: Blueprint Sec. 07, 23 REQ-008)**  
+* **REQ-ALM-003 (Priority: P0)**  
   *Description:* Every alarm shall follow a strict 4-stage lifecycle:
   $$\text{Active} \longrightarrow \text{Acknowledged} \longrightarrow \text{Cleared} \longrightarrow \text{Reviewed}$$
   * An operator can acknowledge an active alarm, recording operator ID and timestamp.
@@ -191,7 +191,7 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
 
 ### 3.6 Signal Diagnostics & Analytics (REQ-SIG)
 
-* **REQ-SIG-001 (Priority: P0 | Source: Blueprint Sec. 09, 23 REQ-009)**  
+* **REQ-SIG-001 (Priority: P0)**  
   *Description:* The system shall calculate standard time-domain statistical metrics over configured time windows or complete runs:
   * Sample Count ($N$)
   * Arithmetic Mean ($\mu = \frac{1}{N}\sum x_i$)
@@ -203,13 +203,13 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
   * Linear Trend Slope ($\Delta x / \Delta t$ via least-squares linear regression).  
   *Acceptance Criteria:* Calculations match independent SciPy/NumPy test fixtures within strict numerical tolerance ($10^{-9}$ relative tolerance).
 
-* **REQ-SIG-002 (Priority: P1 | Source: Blueprint Sec. 09, 23 REQ-009)**  
+* **REQ-SIG-002 (Priority: P1)**  
   *Description:* The system shall provide spectral analysis tools using **SciPy**:
   * Fast Fourier Transform (FFT) amplitude spectrum.
   * Welch Power Spectral Density (PSD) with selectable windowing (Hanning, Hamming), segment length ($N_{\text{perseg}}$), and overlap.  
   *Acceptance Criteria:* Output spectral peaks and power levels reconcile with known synthetic sinusoidal fixtures within $0.5\%$ frequency resolution.
 
-* **REQ-SIG-003 (Priority: P1 | Source: Blueprint Sec. 09, 23 REQ-009)**  
+* **REQ-SIG-003 (Priority: P1)**  
   *Description:* The system shall calculate cross-channel Pearson correlation coefficients:
   $$\rho_{xy} = \frac{\text{Cov}(x,y)}{\sigma_x \sigma_y}$$
   over aligned timestamp windows.  
@@ -219,11 +219,11 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
 
 ### 3.7 Local Storage & Persistence (REQ-DB)
 
-* **REQ-DB-001 (Priority: P0 | Source: Blueprint Sec. 11, Python Addendum Sec. 1)**  
+* **REQ-DB-001 (Priority: P0)**  
   *Description:* Local persistence shall be managed using **SQLite (`sqlite3`)** with Foreign Key constraints and Write-Ahead Logging (WAL) enabled for concurrency.  
   *Acceptance Criteria:* SQLite database creates tables automatically, enforces relational integrity, and safely handles concurrent writes from acquisition threads and reads from the UI.
 
-* **REQ-DB-002 (Priority: P0 | Source: Blueprint Sec. 11, Python Addendum Sec. 7)**  
+* **REQ-DB-002 (Priority: P0)**  
   *Description:* The raw measurement store shall be strictly append-only. No `UPDATE` or `DELETE` statements shall be issued against `measurements_raw`.  
   *Acceptance Criteria:* Database triggers or application repository abstraction prevents mutation of historical raw samples.
 
@@ -231,7 +231,7 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
 
 ### 3.8 Technical Reporting & Export (REQ-REP)
 
-* **REQ-REP-001 (Priority: P1 | Source: Blueprint Sec. 03, Python Addendum Sec. 1)**  
+* **REQ-REP-001 (Priority: P1)**  
   *Description:* The system shall generate reproducible, publication-ready PDF engineering test reports using **ReportLab**. The report shall contain:
   1. Title and Header: Project name, Run ID, Operator, Generation Timestamp, Software Version, Synthetic Data Notice.
   2. Configuration Snapshot: Channel parameters, sample rates, calibration versions, active alarm rule set.
@@ -241,7 +241,7 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
   6. Static Signal Plots: High-resolution raster or vector trend plots embedded directly in the PDF.  
   *Acceptance Criteria:* Reports generated from archived database runs are identical and reproducible across repeated generation requests.
 
-* **REQ-REP-002 (Priority: P0 | Source: Blueprint Sec. 03, 23 REQ-010)**  
+* **REQ-REP-002 (Priority: P0)**  
   *Description:* The system shall support exporting raw and derived measurements to standardized CSV format with full metadata headers (Run ID, Channel ID, Units, Calibration Version).  
   *Acceptance Criteria:* Exported CSV matches stored SQLite records with 100% row and column fidelity.
 
@@ -249,11 +249,11 @@ Every requirement has a unique, stable ID, a clear priority, and an explicit sou
 
 ### 3.9 Exploratory Anomaly Detection (REQ-ML)
 
-* **REQ-ML-001 (Priority: P2 | Source: Blueprint Sec. 10, Python Addendum Sec. 1, 9)**  
+* **REQ-ML-001 (Priority: P2)**  
   *Description:* Exploratory machine learning models (e.g., scikit-learn Isolation Forest) shall be evaluated **only** after Stage 3 (Acquisition), Stage 4 (Storage), and Stage 6 (Deterministic Rules) pass all acceptance tests.  
   *Acceptance Criteria:* ML features are clearly documented, trained on normal baseline synthetic runs, evaluated on held-out fault injection runs, and reported with precision, recall, F1-score, and false alarm rate.
 
-* **REQ-ML-002 (Priority: P2 | Source: Blueprint Sec. 10, Python Addendum Sec. 9)**  
+* **REQ-ML-002 (Priority: P2)**  
   *Description:* ML anomaly scores must be strictly labelled **ADVISORY EXPLORATORY DETECTION** and must never be represented as probability of physical component failure or safety shutdowns.  
   *Acceptance Criteria:* UI and reports display prominent disclaimers on all ML-derived views.
 

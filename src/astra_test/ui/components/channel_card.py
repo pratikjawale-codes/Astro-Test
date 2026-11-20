@@ -146,7 +146,12 @@ class ChannelCard(QFrame):
         rate_hz: float = 0.0,
     ) -> None:
         """Updates the card with new incoming sample values."""
-        self._is_stale = False
+        if self._is_stale:
+            self._is_stale = False
+            self.lbl_value.setStyleSheet(
+                "color: #f8fafc; font-size: 26px; font-weight: 800; font-family: 'Consolas', 'Courier New', monospace;"
+            )
+
         self.lbl_value.setText(f"{engineering_value:,.2f}")
         self.lbl_raw.setText(f"Raw: {raw_value:.4f} {self.raw_unit}")
         if rate_hz > 0:
@@ -171,13 +176,21 @@ class ChannelCard(QFrame):
             self._set_badge_style(first_flag, "#78350f", "#fbbf24")
 
     def mark_stale(self) -> None:
-        """Flags channel as offline/stale when telemetry drops out."""
+        """Flags channel as offline/stale when telemetry drops out (REQ-VAL-004)."""
         self._is_stale = True
         self._set_badge_style("OFFLINE / STALE", "#450a0a", "#f87171")
-        self.lbl_rate.setText("Rate: 0.0 Hz")
+        self.lbl_rate.setText("Rate: 0.0 Hz (STALE)")
+        # Visually mute the last-known value so it is never misrepresented as active telemetry
+        self.lbl_value.setStyleSheet(
+            "color: #64748b; font-size: 26px; font-weight: 800; font-family: 'Consolas', 'Courier New', monospace;"
+        )
 
     def reset_display(self) -> None:
         """Resets display back to honest empty idle state."""
+        self._is_stale = False
+        self.lbl_value.setStyleSheet(
+            "color: #f8fafc; font-size: 26px; font-weight: 800; font-family: 'Consolas', 'Courier New', monospace;"
+        )
         self.lbl_value.setText("—")
         self.lbl_raw.setText(f"Raw: — {self.raw_unit}")
         self.lbl_rate.setText("Rate: 0.0 Hz")

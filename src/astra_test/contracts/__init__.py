@@ -1,36 +1,157 @@
-"""Pydantic data contracts for ASTRA-TEST."""
+"""Pydantic data contracts for ASTRA-TEST.
 
-from .quality_status import QualityStatus
-from .measurement import MeasurementRecord, DerivedMeasurementRecord
-from .channel import ChannelConfig, get_default_synthetic_channels
+Defines core data models, unit specifications, measurement envelopes,
+sensor configurations, channel bindings, and calculation contracts.
+"""
+
+from .unit import (
+    CANONICAL_SI_UNITS,
+    CanonicalQuantity,
+    DisplayUnitPreference,
+    PressureReference,
+    TemperatureSemantic,
+    UnitConversionResult,
+)
+from .quality_status import (
+    QualityClassification,
+    QualityFlag,
+    QualityStatus,
+)
+from .measurement import (
+    DerivedMeasurementRecord,
+    MeasurementRecord,
+    SequenceOrigin,
+)
+from .sensor import (
+    BridgeTopology,
+    CalibrationRecord,
+    DigitalCounterSensorProfile,
+    FlowSensorProfile,
+    PressureSensorProfile,
+    RTDSensorProfile,
+    SensorConfig,
+    SensorProfileType,
+    StrainSensorProfile,
+    TemperatureSensorProfile,
+    ThermocoupleSensorProfile,
+    ThermocoupleType,
+    VibrationMode,
+    VibrationSensorProfile,
+    VoltageCurrentSensorProfile,
+)
+from .channel import (
+    ChannelConfig,
+    RunChannelSnapshot,
+    get_default_synthetic_channels,
+)
+from .material import (
+    EvidenceDomain,
+    MaterialCurveRecord,
+    MaterialFamily,
+    MaterialPropertyRecord,
+    MaterialPropertyType,
+    MaterialRecord,
+    ProvenanceQuality,
+    StatisticType,
+)
+from .calculation import (
+    CalculationGateCheck,
+    CalculationInputParam,
+    CalculationOutputParam,
+    CalculationResult,
+    CalculationStatus,
+    CalculationType,
+)
+from .hardware import (
+    AcquisitionState,
+    AdapterDiagnostics,
+    DeviceDescriptor,
+    HardwareTransport,
+    InstrumentProtocol,
+    QueueOverflowPolicy,
+)
 from .fault import FaultConfig, FaultType
 from .run import RunState, TestRunRecord
-from .event import EventSeverity, EventLifecycleState, EventRecord
+from .event import EventLifecycleState, EventRecord, EventSeverity
 from .alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
 from .annotation import RunAnnotation
 from .audit import AuditEvent
 from .analysis import (
+    CrossChannelCorrelationResult,
+    FFTAnalysisResult,
+    RunAnalysisSummary,
     SignalStatisticsResult,
     SpectralAnalysisResult,
-    FFTAnalysisResult,
-    CrossChannelCorrelationResult,
-    RunAnalysisSummary,
 )
-from .report import ReportConfig, ReportManifest
+from .report import ReportConfig, ReportManifest, ReportTemplateType
 from .ml import (
     MANDATORY_ML_DISCLAIMER,
-    MLModelType,
-    MLModelConfig,
     AnomalyScoreRecord,
     MLEvaluationMetrics,
+    MLModelConfig,
+    MLModelType,
 )
 
 __all__ = [
+    # Units
+    "CanonicalQuantity",
+    "CANONICAL_SI_UNITS",
+    "PressureReference",
+    "TemperatureSemantic",
+    "UnitConversionResult",
+    "DisplayUnitPreference",
+    # Quality
     "QualityStatus",
+    "QualityClassification",
+    "QualityFlag",
+    # Telemetry
     "MeasurementRecord",
     "DerivedMeasurementRecord",
+    "SequenceOrigin",
+    # Sensor Profiles
+    "SensorConfig",
+    "CalibrationRecord",
+    "SensorProfileType",
+    "BridgeTopology",
+    "VibrationMode",
+    "ThermocoupleType",
+    "PressureSensorProfile",
+    "TemperatureSensorProfile",
+    "RTDSensorProfile",
+    "ThermocoupleSensorProfile",
+    "VibrationSensorProfile",
+    "FlowSensorProfile",
+    "StrainSensorProfile",
+    "VoltageCurrentSensorProfile",
+    "DigitalCounterSensorProfile",
+    # Channels
     "ChannelConfig",
+    "RunChannelSnapshot",
     "get_default_synthetic_channels",
+    # Materials
+    "EvidenceDomain",
+    "MaterialFamily",
+    "StatisticType",
+    "ProvenanceQuality",
+    "MaterialPropertyType",
+    "MaterialPropertyRecord",
+    "MaterialCurveRecord",
+    "MaterialRecord",
+    # Calculations
+    "CalculationType",
+    "CalculationStatus",
+    "CalculationGateCheck",
+    "CalculationInputParam",
+    "CalculationOutputParam",
+    "CalculationResult",
+    # Hardware
+    "AcquisitionState",
+    "QueueOverflowPolicy",
+    "HardwareTransport",
+    "InstrumentProtocol",
+    "DeviceDescriptor",
+    "AdapterDiagnostics",
+    # Legacy Core
     "FaultConfig",
     "FaultType",
     "RunState",
@@ -50,6 +171,7 @@ __all__ = [
     "RunAnalysisSummary",
     "ReportConfig",
     "ReportManifest",
+    "ReportTemplateType",
     "MANDATORY_ML_DISCLAIMER",
     "MLModelType",
     "MLModelConfig",

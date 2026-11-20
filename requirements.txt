@@ -18,6 +18,7 @@ matplotlib>=3.8.0
 
 # Schema Contracts & Data Integrity Validation
 pydantic>=2.7.0
+pint>=0.24.0
 
 # Scientific Computing & Digital Signal Processing (DSP)
 numpy>=1.26.0

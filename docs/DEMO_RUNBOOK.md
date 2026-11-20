@@ -187,7 +187,7 @@ When a channel exceeds an operational threshold (e.g. chamber pressure > 5,500 k
    - `[X] Signal Summary Statistics`
    - `[X] Event Lifecycle History (Active Duration vs Trigger Persistence)`
    - `[X] High-Resolution Trend Plots`
-   - `[X] Exploratory ML Anomaly Detection Dossier`
+   - `[X] Exploratory ML Anomaly Detection Summary`
 4. Click **GENERATE PDF ENGINEERING REPORT**:
    - ReportLab generates a multi-page vector PDF in the background.
    - Review the generated PDF: contains full title header, cryptographic SHA-256 manifest hash, metadata tables, active alarm snapshots, and embedded figures.

@@ -547,7 +547,7 @@ class PDFReportGenerator:
         story.append(Paragraph(config.title, title_style))
         story.append(Paragraph("ASTRA-TEST DAQ TELEMETRY & ADVISORY MONITORING SYSTEM", subtitle_style))
 
-        # Prominent Safety Callout Box (REQ-REP-001 & Blueprint Sec. 03)
+        # Prominent Safety Callout Box (REQ-REP-001)
         safety_banner_content = [
             [
                 Paragraph(
@@ -1088,8 +1088,8 @@ class PDFReportGenerator:
             Spacer(1, 8),
             HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#94a3b8"), spaceAfter=6),
             Paragraph(
-                "<i>ASTRA-TEST DAQ Telemetry & Advisory Monitoring Prototype. Built with Python 3.15, PySide6, "
-                "SQLite WAL, and ReportLab. Strictly $0 FOSS stack. All calculations conform to Blueprint Sec. 09.</i>",
+                "<i>ASTRA-TEST DAQ Telemetry & Advisory Monitoring Prototype. Built with Python, PySide6, "
+                "SQLite WAL, and ReportLab. Strictly open-source architecture.</i>",
                 body_style,
             ),
         ]))

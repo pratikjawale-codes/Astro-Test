@@ -1191,7 +1191,7 @@ class RunAnalysisView(QWidget):
         run_id = self._current_summary.run_id
         file_path, _ = QFileDialog.getSaveFileName(
             self,
-            "Export Analysis Dossier (JSON)",
+            "Export Analysis Summary (JSON)",
             f"signal_analysis_{run_id}_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.json",
             "JSON Files (*.json)",
         )

@@ -2,6 +2,7 @@
 
 import collections
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Sequence
@@ -157,9 +158,10 @@ class AlarmEngine:
             if rule.channel_id and rule.channel_id != rec.channel_id:
                 continue
 
-            # Update sample window for sliding evaluation (ROC / Flatline)
+            # Update sample window for sliding evaluation (ROC / Flatline) with finite values only
             cutoff = rec.source_timestamp.timestamp() - rule.window_seconds
-            state.sample_window.append((rec.source_timestamp, rec.engineering_value))
+            if math.isfinite(rec.engineering_value):
+                state.sample_window.append((rec.source_timestamp, rec.engineering_value))
             while state.sample_window and state.sample_window[0][0].timestamp() < cutoff:
                 state.sample_window.popleft()
 
@@ -228,9 +230,14 @@ class AlarmEngine:
         state: _RuleEvaluationState,
         rec: MeasurementRecord,
     ) -> bool:
-        """Calculates boolean condition with hysteresis deadband logic."""
+        """Calculates boolean condition with hysteresis deadband logic and finite protection."""
         is_already_active = state.active_event is not None
         val = rec.engineering_value
+
+        # Non-finite protection: A corrupted or NaN sample cannot prove that physical
+        # conditions have safely normalized past deadbands. Active alarms remain active.
+        if math.isnan(val) or math.isinf(val):
+            return is_already_active
 
         if rule.rule_type == AlarmRuleType.THRESHOLD_HIGH:
             if is_already_active:
@@ -263,7 +270,9 @@ class AlarmEngine:
             values = [v for _, v in state.sample_window]
             mean_val = sum(values) / len(values)
             variance = sum((x - mean_val) ** 2 for x in values) / (len(values) - 1)
-            # Flatline when variance is below threshold
+            # Flatline when variance is below threshold (with hysteresis deadband when clearing)
+            if is_already_active:
+                return variance < (rule.threshold_value + rule.hysteresis_value)
             return variance < rule.threshold_value
 
         return False
@@ -273,6 +282,7 @@ class AlarmEngine:
         current_time: datetime,
         run_id: str | None = None,
         default_timeout_seconds: float = 1.5,
+        run_start_time: datetime | None = None,
     ) -> tuple[list[EventRecord], list[EventRecord]]:
         """
         Evaluates if any monitored channel has dropped out without receiving samples.
@@ -289,7 +299,10 @@ class AlarmEngine:
 
             last_ts = self._last_channel_timestamps.get(rule.channel_id)
             if last_ts is None:
-                continue
+                if run_start_time is not None:
+                    last_ts = run_start_time
+                else:
+                    continue
 
             elapsed_s = (current_time - last_ts).total_seconds()
             rule_timeout = rule.threshold_value if rule.threshold_value > 0 else default_timeout_seconds
@@ -409,18 +422,36 @@ class AlarmEngine:
         logger.info("Advisory Event Marked REVIEWED [%s] by Reviewer '%s'", event_id, actor)
         return updated_event
 
+    def finalize_run_events(self, end_time: datetime | None = None) -> list[EventRecord]:
+        """
+        Finalizes all active or acknowledged events at test run completion.
+        Transitions ACTIVE and ACKNOWLEDGED events to CLEARED so they can be
+        analytically reviewed post-test.
+        """
+        cleared_ts = end_time or datetime.now(timezone.utc)
+        cleared_events: list[EventRecord] = []
+
+        for state in self._rule_states.values():
+            if state.active_event is not None:
+                cleared_event = state.active_event.model_copy(
+                    update={
+                        "lifecycle_status": EventLifecycleState.CLEARED,
+                        "cleared_timestamp": cleared_ts,
+                    }
+                )
+                self._events_by_id[cleared_event.event_id] = cleared_event
+                cleared_events.append(cleared_event)
+                state.active_event = None
+                state.condition_first_detected = None
+
+        return cleared_events
+
     def reset(self, run_id: str | None = None) -> None:
         """Resets engine state and clears active event trackers for a new test run."""
         self._events_by_id.clear()
         self._event_history.clear()
         self._event_counter = 0
         self._current_run_id = run_id
-        self._last_channel_timestamps.clear()
-        for state in self._rule_states.values():
-            state.condition_first_detected = None
-            state.active_event = None
-            state.sample_window.clear()
-        self._event_counter = 0
         self._last_channel_timestamps.clear()
         for state in self._rule_states.values():
             state.condition_first_detected = None
