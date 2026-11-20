@@ -22,7 +22,7 @@ ASTRA-TEST is an enterprise-grade desktop DAQ telemetry suite engineered with a 
 - **Digital Signal Processing:** NumPy, SciPy (FFT amplitude spectrum, Welch PSD periodograms, Pearson correlation).
 - **Machine Learning:** Scikit-Learn (Isolation Forest multivariate anomaly detection, rolling statistical Z-Score).
 - **Reporting & Export:** ReportLab publication-ready vector PDF generator + standardized CSV archive bundles.
-- **Verification Harness:** Pytest + Pytest-Qt (140+ automated unit, integration, and responsiveness tests).
+- **Verification Harness:** Pytest + Pytest-Qt (219+ automated unit, integration, and responsiveness tests).
 
 ---
 
@@ -48,18 +48,18 @@ python main.py --test-launch
 *Expected Output:*
 ```text
 [INFO] ASTRA-TEST logging initialized at level INFO.
-[INFO] Database schema v1.5.0 initialized for: data/astra_telemetry.db
+[INFO] Database schema v1.6.0 initialized for: data/astra_telemetry.db
 [INFO] StorageWorker thread started.
 [INFO] MainWindow initialized successfully.
 [INFO] Test launch completed successfully.
 ```
 
 ### Step 2.3: Execute Full Automated Test Suite
-Confirm that all 140+ unit and integration tests pass with zero warning tolerance:
+Confirm that all 219+ unit and integration tests pass with zero warning tolerance:
 ```bash
 pytest -W error::UserWarning -W error::DeprecationWarning
 ```
-*Expected Outcome:* `140+ passed` in under 30 seconds.
+*Expected Outcome:* `219 passed` in ~45 seconds.
 
 ---
 
