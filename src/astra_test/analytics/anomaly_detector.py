@@ -46,7 +46,14 @@ class FeatureExtractor:
         if not records:
             return np.empty((0, len(config.features))), config.features
 
-        values = np.array([r.engineering_value for r in records], dtype=np.float64)
+        use_si = getattr(config, "use_canonical_si", False)
+        values = np.array(
+            [
+                (r.canonical_value if use_si and getattr(r, "canonical_value", None) is not None else r.engineering_value)
+                for r in records
+            ],
+            dtype=np.float64,
+        )
         timestamps_s = np.array(
             [(r.source_timestamp - records[0].source_timestamp).total_seconds() for r in records],
             dtype=np.float64,
@@ -127,7 +134,11 @@ class StatisticalBaselineDetector:
         """Computes baseline reference statistics on clean normal run measurements."""
         if not baseline_records:
             raise ValueError("Cannot fit StatisticalBaselineDetector on empty baseline records.")
-        vals = [r.engineering_value for r in baseline_records]
+        use_si = getattr(self.config, "use_canonical_si", False)
+        vals = [
+            (r.canonical_value if use_si and getattr(r, "canonical_value", None) is not None else r.engineering_value)
+            for r in baseline_records
+        ]
         self.baseline_mean = float(np.mean(vals))
         self.baseline_std = float(np.std(vals, ddof=1)) if len(vals) > 1 else 1.0
         if self.baseline_std < 1e-6:
@@ -138,8 +149,15 @@ class StatisticalBaselineDetector:
         if not evaluation_records:
             return []
 
+        use_si = getattr(self.config, "use_canonical_si", False)
         results: list[AnomalyScoreRecord] = []
-        vals = np.array([r.engineering_value for r in evaluation_records], dtype=np.float64)
+        vals = np.array(
+            [
+                (r.canonical_value if use_si and getattr(r, "canonical_value", None) is not None else r.engineering_value)
+                for r in evaluation_records
+            ],
+            dtype=np.float64,
+        )
         n = len(vals)
         w = max(3, min(self.config.window_size, n))
 
@@ -158,7 +176,8 @@ class StatisticalBaselineDetector:
                 if sigma < 1e-6:
                     sigma = 1.0
 
-            z_score = abs(rec.engineering_value - mu) / sigma
+            rec_val = rec.canonical_value if use_si and getattr(rec, "canonical_value", None) is not None else rec.engineering_value
+            z_score = abs(rec_val - mu) / sigma
             # Standardize normalized score to [0.0, 1.0] where 1.0 is highest anomaly confidence
             norm_score = float(min(1.0, z_score / (2.0 * self.config.z_threshold)))
             is_anomaly = bool(z_score >= self.config.z_threshold)

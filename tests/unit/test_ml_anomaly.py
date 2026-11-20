@@ -1265,3 +1265,94 @@ def test_ml_worker_explicit_fault_injection_intervals_satisfy_gate(repo: Telemet
     assert m.satisfies_held_out_acceptance is True
     assert m.ground_truth_provenance == "EXPLICIT_FAULT_INJECTION_INTERVALS"
 
+
+def test_ml_anomaly_detection_canonical_si_mode():
+    """
+    CRITICAL ACCEPTANCE TEST (Stage 9 Canonical SI Integration):
+    Verify that ML anomaly detectors (IsolationForest & StatisticalZScore)
+    operate seamlessly on canonical SI values (e.g. Pa vs kPa), correctly
+    extracting canonical_value and yielding consistent anomaly detection.
+    """
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    base_records = []
+    for i in range(150):
+        val_kpa = 50.0 + float(np.sin(i * 0.1)) * 2.0
+        val_pa = val_kpa * 1000.0
+        base_records.append(
+            MeasurementRecord(
+                run_id="RUN-BASE-SI",
+                channel_id="CH-SI",
+                sensor_id="SN-01",
+                sequence_number=i,
+                source_timestamp=t0 + timedelta(milliseconds=i * 50),
+                receive_timestamp=t0 + timedelta(milliseconds=i * 50),
+                raw_value=val_kpa / 10.0,
+                raw_unit="V",
+                engineering_value=val_kpa,
+                engineering_unit="kPa",
+                canonical_value=val_pa,
+                canonical_unit="Pa",
+                quality_status=QualityStatus.GOOD.value,
+            )
+        )
+
+    eval_records = []
+    fault_indices = set(range(70, 80))  # 10 anomalous samples
+    for i in range(150):
+        val_kpa = 50.0 + float(np.sin(i * 0.1)) * 2.0
+        if i in fault_indices:
+            val_kpa += 25.0  # +25 kPa spike
+        val_pa = val_kpa * 1000.0
+        eval_records.append(
+            MeasurementRecord(
+                run_id="RUN-EVAL-SI",
+                channel_id="CH-SI",
+                sensor_id="SN-01",
+                sequence_number=i,
+                source_timestamp=t0 + timedelta(milliseconds=i * 50),
+                receive_timestamp=t0 + timedelta(milliseconds=i * 50),
+                raw_value=val_kpa / 10.0,
+                raw_unit="V",
+                engineering_value=val_kpa,
+                engineering_unit="kPa",
+                canonical_value=val_pa,
+                canonical_unit="Pa",
+                quality_status=QualityStatus.GOOD.value,
+            )
+        )
+
+    # 1. Statistical Z-Score Detector with use_canonical_si=True
+    cfg_stat = MLModelConfig(
+        model_type=MLModelType.STATISTICAL_ZSCORE,
+        window_size=15,
+        z_threshold=3.0,
+        use_canonical_si=True,
+    )
+    det_stat = StatisticalBaselineDetector(cfg_stat)
+    det_stat.fit(base_records)
+    scores_stat = det_stat.predict(eval_records)
+
+    assert len(scores_stat) == 150
+    # Fault samples must be detected as anomalies
+    for idx in fault_indices:
+        assert scores_stat[idx].is_anomaly is True
+        assert scores_stat[idx].normalized_score >= 0.5
+        assert scores_stat[idx].disclaimer == MANDATORY_ML_DISCLAIMER
+
+    # 2. Isolation Forest Detector with use_canonical_si=True
+    cfg_if = MLModelConfig(
+        model_type=MLModelType.ISOLATION_FOREST,
+        window_size=15,
+        contamination=0.1,
+        random_state=42,
+        use_canonical_si=True,
+    )
+    det_if = IsolationForestDetector(cfg_if)
+    det_if.fit(base_records)
+    scores_if = det_if.predict(eval_records)
+
+    assert len(scores_if) == 150
+    detected_count = sum(1 for idx in fault_indices if scores_if[idx].is_anomaly)
+    assert detected_count >= 7  # Recall >= 70%
+
+
