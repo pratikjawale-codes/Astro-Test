@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from astra_test.acquisition.csv_replay_source import CsvReplaySource
+from astra_test.acquisition.csv_replay_source import CsvReplaySource, archive_source_file
 from astra_test.acquisition.simulator_source import SimulatorSource
 from astra_test.contracts.annotation import RunAnnotation
 from astra_test.contracts.channel import get_default_synthetic_channels
@@ -239,6 +240,44 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         csv_layout.addLayout(csv_file_row)
 
+        # Options Row: Delimiter, Encoding, Timezone, and Data Lineage
+        opts_row = QHBoxLayout()
+        opts_row.setSpacing(10)
+
+        lbl_delim = QLabel("Delimiter:")
+        lbl_delim.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        opts_row.addWidget(lbl_delim)
+        self.combo_delimiter = QComboBox()
+        self.combo_delimiter.addItem("Comma (,)", ",")
+        self.combo_delimiter.addItem("Semicolon (;)", ";")
+        self.combo_delimiter.addItem("Tab (\\t)", "\t")
+        self.combo_delimiter.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
+        opts_row.addWidget(self.combo_delimiter)
+
+        lbl_enc = QLabel("Encoding:")
+        lbl_enc.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        opts_row.addWidget(lbl_enc)
+        self.combo_encoding = QComboBox()
+        self.combo_encoding.addItems(["utf-8", "utf-8-sig", "iso-8859-1", "ascii"])
+        self.combo_encoding.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
+        opts_row.addWidget(self.combo_encoding)
+
+        lbl_tz_opt = QLabel("Timezone:")
+        lbl_tz_opt.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        opts_row.addWidget(lbl_tz_opt)
+        self.combo_tz = QComboBox()
+        self.combo_tz.addItems(["UTC", "Local"])
+        self.combo_tz.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
+        opts_row.addWidget(self.combo_tz)
+
+        self.chk_is_synthetic = QCheckBox("Synthetic Simulation Data (Uncheck for physical/imported test data)")
+        self.chk_is_synthetic.setChecked(True)
+        self.chk_is_synthetic.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 600;")
+        opts_row.addWidget(self.chk_is_synthetic)
+
+        opts_row.addStretch()
+        csv_layout.addLayout(opts_row)
+
         # Integrity badges row
         badges_row = QHBoxLayout()
         badges_row.setSpacing(12)
@@ -436,7 +475,17 @@ class AcquisitionSetupView(BasePlaceholderView):
         if not path_str:
             return
 
-        info = CsvReplaySource.inspect_csv(path_str, max_preview=5)
+        delim = self.combo_delimiter.currentData() or ","
+        enc = self.combo_encoding.currentText()
+        tz_sel = timezone.utc
+
+        info = CsvReplaySource.inspect_csv(
+            path_str,
+            max_preview=5,
+            delimiter=delim,
+            encoding=enc,
+            default_timezone=tz_sel,
+        )
         if not info.get("valid"):
             err = info.get("error", "Unknown error")
             self.lbl_hash.setText(f"Validation Error: {err}")
@@ -452,7 +501,7 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.lbl_size.setText(f"File Size: {size_kb:.1f} KB (Pass)")
 
         tot = info["total_rows"]
-        self.lbl_rows.setText(f"Rows: {tot:,} (Pass)")
+        self.lbl_rows.setText(f"Rows: {tot:,} (Pass - All Rows Validated)")
 
         preview = info.get("preview_rows", [])
         self.csv_preview_table.setRowCount(len(preview))
@@ -465,21 +514,36 @@ class AcquisitionSetupView(BasePlaceholderView):
             self.csv_preview_table.setItem(r_idx, 5, QTableWidgetItem(r.get("engineering_unit", "")))
 
     def _on_activate_csv_source(self) -> None:
-        """Instantiates CsvReplaySource and configures the coordinator to stream from CSV."""
+        """Instantiates CsvReplaySource, preserves archival copy, and configures coordinator to stream from CSV."""
         path_str = self.csv_path_input.text().strip()
         if not path_str or not Path(path_str).exists():
             self.lbl_active_source_status.setText("Error: Select a valid CSV file first")
             self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
             return
 
-        info = CsvReplaySource.inspect_csv(path_str, max_preview=1)
+        delim = self.combo_delimiter.currentData() or ","
+        enc = self.combo_encoding.currentText()
+        is_syn = self.chk_is_synthetic.isChecked()
+
+        info = CsvReplaySource.inspect_csv(path_str, max_preview=1, delimiter=delim, encoding=enc)
         if not info.get("valid"):
-            self.lbl_active_source_status.setText("Error: CSV file failed integrity check")
+            self.lbl_active_source_status.setText(f"Error: {info.get('error', 'CSV file failed integrity check')}")
             self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
             return
 
         try:
-            csv_source = CsvReplaySource(path_str, playback_speed=1.0)
+            # Preserve controlled byte-for-byte archival copy of original CSV
+            timestamp_tag = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+            archived_path = archive_source_file(path_str, run_id=f"IMPORT-{timestamp_tag}")
+
+            csv_source = CsvReplaySource(
+                path_str,
+                playback_speed=1.0,
+                delimiter=delim,
+                encoding=enc,
+                is_synthetic=is_syn,
+                archived_copy_path=archived_path,
+            )
             if not csv_source.connect():
                 self.lbl_active_source_status.setText("Error: CSV file failed connection/parsing")
                 self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
@@ -488,13 +552,14 @@ class AcquisitionSetupView(BasePlaceholderView):
                 self.coordinator.set_acquisition_source(csv_source)
                 self._active_csv_source = csv_source
                 file_name = Path(path_str).name
-                self.lbl_active_source_status.setText(f"● Active: CsvReplaySource ({file_name})")
+                syn_label = "Synthetic" if is_syn else "Physical/Imported"
+                self.lbl_active_source_status.setText(f"● Active: CsvReplaySource ({file_name} • {syn_label} • Archival Copy Preserved)")
                 self.lbl_active_source_status.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 700; padding-left: 8px;")
                 # Switch dropdown selection to CSV
                 self.source_selector.blockSignals(True)
                 self.source_selector.setCurrentIndex(1)
                 self.source_selector.blockSignals(False)
-                logger.info("Activated CSV replay source for next runs: %s", file_name)
+                logger.info("Activated CSV replay source for next runs: %s (archived to %s)", file_name, archived_path)
         except Exception as exc:
             logger.error("Failed to activate CSV replay source: %s", exc)
             self.lbl_active_source_status.setText(f"Activation Failed: {exc}")

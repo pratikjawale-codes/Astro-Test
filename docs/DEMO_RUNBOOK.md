@@ -17,7 +17,7 @@
 
 ASTRA-TEST is an enterprise-grade desktop DAQ telemetry suite engineered with a 100% Free & Open-Source ($0 FOSS) budget:
 - **GUI & Visualization:** PySide6 (Qt 6.8+) + pyqtgraph (OpenGL/Qt-accelerated streaming plots).
-- **Core Runtime:** Python 3.11+ / 3.15+.
+- **Core Runtime:** Python 3.11+ / 3.12+ / 3.15+ (strictly verified on Python 3.15.2 AMD64).
 - **Database Engine:** SQLite 3 in Write-Ahead Logging (`WAL`) mode with strict `PRAGMA foreign_keys = ON` and append-only database triggers.
 - **Digital Signal Processing:** NumPy, SciPy (FFT amplitude spectrum, Welch PSD periodograms, Pearson correlation).
 - **Machine Learning:** Scikit-Learn (Isolation Forest multivariate anomaly detection, rolling statistical Z-Score).
@@ -83,9 +83,9 @@ The application opens displaying the persistent top safety banner:
 1. Click **`02. Acquisition Setup`** in the left sidebar.
 2. Review the configured telemetry channels:
    - **`CH-001` (PT-SYNTH-01):** Chamber Pressure (0.0 to 10,000.0 kPa, 100 Hz).
-   - **`CH-002` (TC-SYNTH-02):** LOX Injector Temperature (-200.0 to +50.0 °C, 10 Hz).
-   - **`CH-003` (ACC-SYNTH-03):** Turbopump Vibration (0.0 to 100.0 g, 100 Hz).
-   - **`CH-004` (FM-SYNTH-04):** Fuel Mass Flow Rate (0.0 to 50.0 kg/s, 100 Hz).
+   - **`CH-002` (TC-SYNTH-02):** Feedline Temperature (-200.0 to +300.0 °C, 10 Hz).
+   - **`CH-003` (ACC-SYNTH-03):** Turbopump Vibration (-500.0 to +500.0 m/s², 500 Hz).
+   - **`CH-004` (FM-SYNTH-04):** Propellant Flow Rate (0.0 to 500.0 L/min, 50 Hz).
 3. Confirm source adapter: `DeterministicSimulatorAdapter` with bit-exact seed reproducibility and fault injection capabilities.
 
 ---

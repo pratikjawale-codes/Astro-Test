@@ -162,7 +162,7 @@ class CSVBundleExporter:
             operator=config.operator,
             software_version=run.software_version or "0.1.0",
             total_records=total_records,
-            is_synthetic=True,
+            is_synthetic=run.is_synthetic,
         )
 
         # Immutable Audit Log
@@ -546,7 +546,7 @@ class CSVBundleExporter:
             "operator": config.operator or run.operator,
             "export_timestamp": gen_timestamp.isoformat(),
             "software_version": run.software_version or "0.1.0",
-            "is_synthetic": True,
+            "is_synthetic": run.is_synthetic,
             "is_truncated": False,
             "safety_notice": "SYNTHETIC — NOT ASTROBASE DATA • MONITORING ONLY • NO ACTUATION AUTHORITY",
             "record_counts": counts,

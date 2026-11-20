@@ -236,7 +236,7 @@ class PDFReportGenerator:
             operator=config.operator,
             software_version=run.software_version or "0.1.0",
             total_records=total_records,
-            is_synthetic=True,
+            is_synthetic=run.is_synthetic,
         )
 
         # Immutable Audit Log

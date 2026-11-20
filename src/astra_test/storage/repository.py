@@ -40,17 +40,117 @@ class TelemetryRepository:
         model: str = "VIRTUAL_TRANSDUCER",
         serial_number: str = "SN-001",
         is_synthetic: bool = True,
+        calibration_reference: str | None = None,
+        calibration_due_date: str | None = None,
     ) -> None:
         """Registers a sensor definition."""
         with self.db.transaction() as cur:
             cur.execute(
                 """
-                INSERT OR IGNORE INTO sensors (
-                    sensor_id, manufacturer, model, serial_number, physical_quantity, is_synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO sensors (
+                    sensor_id, manufacturer, model, serial_number, physical_quantity, calibration_reference, calibration_due_date, is_synthetic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(sensor_id) DO UPDATE SET
+                    manufacturer = excluded.manufacturer,
+                    model = excluded.model,
+                    serial_number = excluded.serial_number,
+                    physical_quantity = excluded.physical_quantity,
+                    calibration_reference = coalesce(excluded.calibration_reference, sensors.calibration_reference),
+                    calibration_due_date = coalesce(excluded.calibration_due_date, sensors.calibration_due_date),
+                    is_synthetic = excluded.is_synthetic
                 """,
-                (sensor_id, manufacturer, model, serial_number, physical_quantity, 1 if is_synthetic else 0),
+                (sensor_id, manufacturer, model, serial_number, physical_quantity, calibration_reference, calibration_due_date, 1 if is_synthetic else 0),
             )
+
+    def get_sensors(self) -> list[dict[str, Any]]:
+        """Returns all registered physical and synthetic sensors."""
+        with self.db.cursor() as cur:
+            cur.execute("SELECT sensor_id, manufacturer, model, serial_number, physical_quantity, calibration_reference, calibration_due_date, is_synthetic FROM sensors")
+            rows = cur.fetchall()
+            return [dict(r) for r in rows]
+
+    def register_calibration_record(
+        self,
+        calibration_id: str,
+        sensor_id: str,
+        version_tag: str,
+        polynomial_coefficients_json: str,
+        uncertainty_estimate: str,
+        valid_from: str,
+        valid_until: str,
+        source_document: str = "SYNTHETIC_MOCK_FIXTURE",
+    ) -> None:
+        """Registers a calibration polynomial record for a sensor."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO calibration_records (
+                    calibration_id, sensor_id, version_tag, polynomial_coefficients_json,
+                    uncertainty_estimate, valid_from, valid_until, source_document
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    calibration_id,
+                    sensor_id,
+                    version_tag,
+                    polynomial_coefficients_json,
+                    uncertainty_estimate,
+                    valid_from,
+                    valid_until,
+                    source_document,
+                ),
+            )
+
+    def get_calibration_records(self, sensor_id: str | None = None) -> list[dict[str, Any]]:
+        """Returns calibration records for a specific sensor or all sensors."""
+        with self.db.cursor() as cur:
+            if sensor_id:
+                cur.execute(
+                    "SELECT calibration_id, sensor_id, version_tag, polynomial_coefficients_json, uncertainty_estimate, valid_from, valid_until, source_document FROM calibration_records WHERE sensor_id = ?",
+                    (sensor_id,),
+                )
+            else:
+                cur.execute(
+                    "SELECT calibration_id, sensor_id, version_tag, polynomial_coefficients_json, uncertainty_estimate, valid_from, valid_until, source_document FROM calibration_records"
+                )
+            rows = cur.fetchall()
+            return [dict(r) for r in rows]
+
+    def seed_synthetic_sensor_calibrations(self) -> None:
+        """Seeds default synthetic transducers and mock calibration records for software simulation."""
+        mock_sensors = [
+            ("PT-SYNTH-01", "Synthetic Metrology", "PT-2000X", "SN-SYNTH-P01", "Pressure", "MOCK-SYNTH-PT01", "2028-12-31"),
+            ("TC-SYNTH-02", "Synthetic Metrology", "TC-K-TYPE", "SN-SYNTH-T02", "Temperature", "MOCK-SYNTH-TC02", "2028-12-31"),
+            ("ACC-SYNTH-03", "Synthetic Metrology", "ACCEL-3D", "SN-SYNTH-A03", "Vibration", "MOCK-SYNTH-AC03", "2028-12-31"),
+            ("FM-SYNTH-04", "Synthetic Metrology", "FLOW-MAG", "SN-SYNTH-F04", "Flow", "MOCK-SYNTH-FM04", "2028-12-31"),
+        ]
+        with self.db.transaction() as cur:
+            for s_id, mfg, model, sn, qty, cal_ref, due in mock_sensors:
+                cur.execute(
+                    """
+                    INSERT INTO sensors (
+                        sensor_id, manufacturer, model, serial_number, physical_quantity, calibration_reference, calibration_due_date, is_synthetic
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                    ON CONFLICT(sensor_id) DO UPDATE SET
+                        manufacturer = excluded.manufacturer,
+                        model = excluded.model,
+                        serial_number = excluded.serial_number,
+                        physical_quantity = excluded.physical_quantity,
+                        calibration_reference = excluded.calibration_reference,
+                        calibration_due_date = excluded.calibration_due_date,
+                        is_synthetic = 1
+                    """,
+                    (s_id, mfg, model, sn, qty, cal_ref, due),
+                )
+
+        cal_records = [
+            ("CAL-MOCK-PT01", "PT-SYNTH-01", "CAL-SYNTH-V1.0", '{"gain": 1000.0, "offset": 0.0, "unit": "kPa"}', "MOCK_UNCERTAINTY_0.1%", "2024-01-01", "2028-12-31", "SYNTHETIC_MOCK_FIXTURE (UNVERIFIED_PHYSICAL)"),
+            ("CAL-MOCK-TC02", "TC-SYNTH-02", "CAL-SYNTH-V1.0", '{"gain": 50.0, "offset": -200.0, "unit": "°C"}', "MOCK_UNCERTAINTY_0.5C", "2024-01-01", "2028-12-31", "SYNTHETIC_MOCK_FIXTURE (UNVERIFIED_PHYSICAL)"),
+            ("CAL-MOCK-ACC03", "ACC-SYNTH-03", "CAL-SYNTH-V1.0", '{"gain": 100.0, "offset": -500.0, "unit": "m/s²"}', "MOCK_UNCERTAINTY_0.2g", "2024-01-01", "2028-12-31", "SYNTHETIC_MOCK_FIXTURE (UNVERIFIED_PHYSICAL)"),
+            ("CAL-MOCK-FM04", "FM-SYNTH-04", "CAL-SYNTH-V1.0", '{"gain": 50.0, "offset": 0.0, "unit": "L/min"}', "MOCK_UNCERTAINTY_1.0L/min", "2024-01-01", "2028-12-31", "SYNTHETIC_MOCK_FIXTURE (UNVERIFIED_PHYSICAL)"),
+        ]
+        for c_id, s_id, v_tag, poly_json, unc, v_from, v_until, src in cal_records:
+            self.register_calibration_record(c_id, s_id, v_tag, poly_json, unc, v_from, v_until, src)
 
     def register_channels(self, run_id: str, channels: list[ChannelConfig]) -> None:
         """Registers channel configurations associated with a specific test run."""
@@ -979,5 +1079,41 @@ class TelemetryRepository:
             rows = cur.fetchall()
 
         return [MLEvaluationMetrics.model_validate_json(row["metrics_json"]) for row in rows]
+
+    def backup_database(self, dest_path: Path | str, actor: str = "SYSTEM_ADMIN") -> Path:
+        """Creates an online backup of the SQLite database and logs an audit trail event."""
+        p = self.db.backup_database(dest_path)
+        try:
+            self.log_audit(
+                AuditEvent(
+                    actor=actor,
+                    action="BACKUP_DATABASE",
+                    object_type="DATABASE",
+                    object_id=str(p),
+                    timestamp=datetime.now(timezone.utc),
+                    reason=f"Created verified online database backup at {p.name}",
+                )
+            )
+        except Exception as exc:
+            logger.warning("Could not log audit event for database backup: %s", exc)
+        return p
+
+    def restore_database(self, src_path: Path | str, actor: str = "SYSTEM_ADMIN") -> bool:
+        """Restores the SQLite database from a verified backup and logs an audit trail event."""
+        res = self.db.restore_database(src_path)
+        try:
+            self.log_audit(
+                AuditEvent(
+                    actor=actor,
+                    action="RESTORE_DATABASE",
+                    object_type="DATABASE",
+                    object_id=str(src_path),
+                    timestamp=datetime.now(timezone.utc),
+                    reason=f"Restored database from verified backup {Path(src_path).name}",
+                )
+            )
+        except Exception as exc:
+            logger.warning("Could not log audit event for database restore: %s", exc)
+        return res
 
 

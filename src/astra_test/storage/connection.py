@@ -112,6 +112,84 @@ class DatabaseManager:
                 finally:
                     cur.close()
 
+    def backup_database(self, dest_path: Path | str, pages_per_step: int = 100) -> Path:
+        """
+        Creates an online, point-in-time SQLite backup safely while WAL transactions are active.
+        Verifies backup integrity before completing.
+        """
+        dest_p = Path(dest_path)
+        dest_p.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            self.checkpoint_wal("PASSIVE")
+            dest_conn = sqlite3.connect(str(dest_p))
+            try:
+                self._conn.backup(dest_conn, pages=pages_per_step)
+            finally:
+                dest_conn.close()
+
+        # Integrity verification on backup file
+        verify_conn = sqlite3.connect(str(dest_p))
+        try:
+            cur = verify_conn.cursor()
+            cur.execute("PRAGMA integrity_check;")
+            res = cur.fetchall()
+            if not (len(res) == 1 and res[0][0] == "ok"):
+                raise RuntimeError(f"Database backup failed integrity verification: {res}")
+        finally:
+            verify_conn.close()
+
+        logger.info("Online database backup created and verified: %s", dest_p)
+        return dest_p
+
+    def restore_database(self, src_path: Path | str) -> bool:
+        """
+        Restores database state from a verified backup file using SQLite online backup API.
+        Enforces integrity check and foreign key consistency before and after restore.
+        """
+        src_p = Path(src_path)
+        if not src_p.exists():
+            raise FileNotFoundError(f"Source backup file not found: {src_p}")
+
+        # Pre-verify source file
+        src_conn = sqlite3.connect(str(src_p))
+        try:
+            cur = src_conn.cursor()
+            cur.execute("PRAGMA integrity_check;")
+            res = cur.fetchall()
+            if not (len(res) == 1 and res[0][0] == "ok"):
+                raise ValueError(f"Backup file failed pre-restore integrity check: {res}")
+            cur.execute("PRAGMA foreign_key_check;")
+            fk_errs = cur.fetchall()
+            if fk_errs:
+                raise ValueError(f"Backup file failed foreign key check: {fk_errs}")
+        finally:
+            src_conn.close()
+
+        # Perform atomic restore
+        with self._lock:
+            src_conn = sqlite3.connect(str(src_p))
+            try:
+                src_conn.backup(self._conn)
+            finally:
+                src_conn.close()
+
+            cur = self._conn.cursor()
+            try:
+                cur.execute("PRAGMA foreign_keys = ON;")
+                cur.execute("PRAGMA integrity_check;")
+                res = cur.fetchall()
+                if not (len(res) == 1 and res[0][0] == "ok"):
+                    raise RuntimeError(f"Database failed post-restore integrity check: {res}")
+                cur.execute("PRAGMA foreign_key_check;")
+                fk_errs = cur.fetchall()
+                if fk_errs:
+                    raise RuntimeError(f"Database failed post-restore foreign key check: {fk_errs}")
+            finally:
+                cur.close()
+
+        logger.info("Database successfully restored and verified from: %s", src_p)
+        return True
+
     def close(self) -> None:
         """Thread-safely closes the underlying database connection."""
         with self._lock:

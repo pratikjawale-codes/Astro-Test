@@ -43,5 +43,8 @@ logs/*.log
 *.db
 *.db-wal
 *.db-shm
+data/*.db
+data/imported_sources/
+data/backups/
 reports/*.pdf
 data/output/

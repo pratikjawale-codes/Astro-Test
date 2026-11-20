@@ -87,11 +87,18 @@ class TelemetryCoordinator(QObject):
         run_name: str = "Synthetic Test Run",
         operator: str = "Test Operator",
         run_id: str | None = None,
+        is_synthetic: bool | None = None,
     ) -> str:
         """Initializes and starts a new test run."""
         if not run_id:
             timestamp_str = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")[:-3]
             run_id = f"RUN-{timestamp_str}"
+
+        if is_synthetic is None:
+            if hasattr(self.source, "is_synthetic"):
+                is_synthetic = bool(self.source.is_synthetic)
+            else:
+                is_synthetic = True
 
         # Reset alarm engine and prepare historical configuration snapshot
         self.alarm_engine.reset(run_id=run_id)
@@ -109,7 +116,7 @@ class TelemetryCoordinator(QObject):
             status=RunState.CONFIGURED,
             start_time=datetime.now(timezone.utc),
             config_snapshot_json=config_snapshot_json,
-            is_synthetic=True,
+            is_synthetic=is_synthetic,
         )
 
         # Persist run and channels into SQLite
@@ -274,16 +281,25 @@ class TelemetryCoordinator(QObject):
             logger.error("Run shutdown failure: %s", err_msg)
             self.persistence_error_occurred.emit(err_msg)
 
+        if self.pipeline.dropped_samples_count > 0:
+            persistence_ok = False
+            err_msg = f"Ingestion buffer queue dropped {self.pipeline.dropped_samples_count} sample(s) during acquisition"
+            self.last_shutdown_error = err_msg if not self.last_shutdown_error else f"{self.last_shutdown_error}; {err_msg}"
+            logger.error("Run shutdown capture incomplete: %s", err_msg)
+            self.persistence_error_occurred.emit(err_msg)
+
         # 3. Finalize run in SQLite safely
         end_time = datetime.now(timezone.utc)
         total_events = len(self.alarm_engine.all_events)
         final_status = RunState.COMPLETED if persistence_ok else RunState.ABORTED
+        total_stored_samples = max(0, self.pipeline.validator.total_ingested - self.pipeline.dropped_samples_count)
+        total_missing = self.pipeline.validator.total_missing_sequences + self.pipeline.dropped_samples_count
         try:
             self.repository.update_run_status(self._active_run.run_id, final_status, end_time=end_time)
             self.repository.update_run_summary(
                 run_id=self._active_run.run_id,
-                total_samples=self.pipeline.validator.total_ingested,
-                total_missing=self.pipeline.validator.total_missing_sequences,
+                total_samples=total_stored_samples,
+                total_missing=total_missing,
                 total_duplicates=self.pipeline.validator.total_duplicate_sequences,
                 total_events=total_events,
             )

@@ -113,15 +113,18 @@ def test_unimplemented_placeholder_views(qapp: QApplication):
 
 
 def test_material_registry_view_calculation_readiness_honesty(qapp: QApplication):
-    """Verify MaterialRegistryView does NOT assert calculations are READY without engine evidence."""
+    """Verify MaterialRegistryView integrates operational calculation engine and blocks fatigue."""
     view = MaterialRegistryView()
 
     # 1. Select Generic 6061-T6
     view._inspect_material("MAT-AL-6061-T6")
     banner_text = view.lbl_readiness_banner.text()
-    assert "CALCULATION ENGINE: DEFERRED" in banner_text
-    assert "READY" not in banner_text.split("DEFERRED")[1]  # No ready claim after deferred
+    assert "CALCULATION ENGINE: OPERATIONAL" in banner_text
     assert "Fatigue: HARD-BLOCKED" in banner_text
+
+    # Execute a calculation via UI
+    view._on_execute_calculation()
+    assert "STATUS: CALCULATED" in view.lbl_calc_status_badge.text()
 
     # 2. Select CS-1020 (secondary unverified source)
     view._inspect_material("MAT-CS-1020")

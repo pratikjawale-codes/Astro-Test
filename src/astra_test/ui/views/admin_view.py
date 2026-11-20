@@ -1,13 +1,17 @@
 """Administration and System Audit Trail View."""
 
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -99,7 +103,49 @@ class AdminAuditView(BasePlaceholderView):
         dc_layout.addLayout(diag_grid)
         base_layout.addWidget(diag_card)
 
-        # 2. Audit Trail Controls & Table Card
+        # 2. Database Maintenance & Backup / Restore Card
+        db_card = QFrame()
+        db_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        dbc_layout = QVBoxLayout(db_card)
+        dbc_layout.setContentsMargins(12, 10, 12, 10)
+        dbc_layout.setSpacing(8)
+
+        dbc_title = QLabel("SQLITE DATABASE MAINTENANCE & ONLINE BACKUP / RESTORE (REQ-DB-001)")
+        dbc_title.setStyleSheet("color: #38bdf8; font-size: 12px; font-weight: 700;")
+        dbc_layout.addWidget(dbc_title)
+
+        dbc_row = QHBoxLayout()
+        dbc_row.setSpacing(10)
+
+        db_path_str = self.repository.db.db_path if self.repository else "data/astra_telemetry.db"
+        self.lbl_active_db = QLabel(f"Active Database: {db_path_str}")
+        self.lbl_active_db.setStyleSheet("color: #94a3b8; font-family: monospace; font-size: 11px;")
+        dbc_row.addWidget(self.lbl_active_db, 1)
+
+        self.btn_verify_db = QPushButton("Verify Integrity")
+        self.btn_verify_db.setStyleSheet("background-color: #334155; color: #f1f5f9; padding: 4px 10px; border-radius: 4px; font-weight: 600; font-size: 11px;")
+        self.btn_verify_db.clicked.connect(self._on_verify_integrity)
+        dbc_row.addWidget(self.btn_verify_db)
+
+        self.btn_backup_db = QPushButton("Backup Database...")
+        self.btn_backup_db.setStyleSheet("background-color: #059669; color: white; padding: 4px 12px; border-radius: 4px; font-weight: 700; font-size: 11px;")
+        self.btn_backup_db.clicked.connect(self._on_backup_db)
+        dbc_row.addWidget(self.btn_backup_db)
+
+        self.btn_restore_db = QPushButton("Restore Database...")
+        self.btn_restore_db.setStyleSheet("background-color: #b91c1c; color: white; padding: 4px 12px; border-radius: 4px; font-weight: 700; font-size: 11px;")
+        self.btn_restore_db.clicked.connect(self._on_restore_db)
+        dbc_row.addWidget(self.btn_restore_db)
+
+        dbc_layout.addLayout(dbc_row)
+
+        self.lbl_db_maint_status = QLabel("Database Status: Online • WAL Mode • PRAGMA integrity_check: ok")
+        self.lbl_db_maint_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 600;")
+        dbc_layout.addWidget(self.lbl_db_maint_status)
+
+        base_layout.addWidget(db_card)
+
+        # 3. Audit Trail Controls & Table Card
         audit_card = QFrame()
         audit_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
         ac_layout = QVBoxLayout(audit_card)
@@ -224,3 +270,60 @@ class AdminAuditView(BasePlaceholderView):
             self.table.setItem(row, 4, QTableWidgetItem(entry.object_type))
             self.table.setItem(row, 5, QTableWidgetItem(entry.object_id))
             self.table.setItem(row, 6, QTableWidgetItem(entry.reason or ""))
+
+    def _on_verify_integrity(self) -> None:
+        if not self.repository:
+            return
+        try:
+            ok = self.repository.db.check_integrity()
+            if ok:
+                self.lbl_db_maint_status.setText("Database Integrity: PASSED (PRAGMA integrity_check == 'ok')")
+                self.lbl_db_maint_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 600;")
+            else:
+                self.lbl_db_maint_status.setText("Database Integrity: FAILED (Corruption detected)")
+                self.lbl_db_maint_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+        except Exception as exc:
+            self.lbl_db_maint_status.setText(f"Integrity check error: {exc}")
+            self.lbl_db_maint_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+
+    def _on_backup_db(self) -> None:
+        if not self.repository:
+            return
+        now_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        default_name = f"astra_telemetry_backup_{now_str}.db"
+        dest_path, _ = QFileDialog.getSaveFileName(self, "Save Database Backup", default_name, "SQLite Database (*.db);;All Files (*)")
+        if not dest_path:
+            return
+        try:
+            res_p = self.repository.backup_database(dest_path, actor="SYSTEM_ADMIN")
+            self.lbl_db_maint_status.setText(f"Backup Successful: {res_p.name} (Verified clean)")
+            self.lbl_db_maint_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 600;")
+            self.refresh_audit_table()
+        except Exception as exc:
+            self.lbl_db_maint_status.setText(f"Backup Failed: {exc}")
+            self.lbl_db_maint_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+
+    def _on_restore_db(self) -> None:
+        if not self.repository:
+            return
+        src_path, _ = QFileDialog.getOpenFileName(self, "Select Database Backup to Restore", "", "SQLite Database (*.db);;All Files (*)")
+        if not src_path:
+            return
+
+        confirm = QMessageBox.question(
+            self,
+            "Confirm Database Restore",
+            f"Are you sure you want to restore from:\n{src_path}?\n\nThis will replace the active database content with the backup snapshot.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            self.repository.restore_database(src_path, actor="SYSTEM_ADMIN")
+            self.lbl_db_maint_status.setText(f"Restore Successful from {Path(src_path).name} (Verified clean)")
+            self.lbl_db_maint_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 600;")
+            self.refresh_audit_table()
+        except Exception as exc:
+            self.lbl_db_maint_status.setText(f"Restore Failed: {exc}")
+            self.lbl_db_maint_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")

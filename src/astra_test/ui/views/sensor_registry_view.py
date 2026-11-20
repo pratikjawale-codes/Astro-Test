@@ -1,5 +1,6 @@
 """Sensor and Calibration Registry View."""
 
+from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from astra_test.storage.repository import TelemetryRepository
 from .base_placeholder import BasePlaceholderView
 
 
@@ -22,7 +24,11 @@ class SensorRegistryView(BasePlaceholderView):
     and calibration expiration tracking (REQ-VAL-002, REQ-DB-001).
     """
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        repository: TelemetryRepository | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(
             view_title="Sensor & Calibration Registry",
             description="Registry of physical and synthetic sensors, calibration certificate versions, polynomial coefficients, uncertainty records, and calibration expiration tracking.",
@@ -30,7 +36,14 @@ class SensorRegistryView(BasePlaceholderView):
             requirements=["REQ-VAL-002", "REQ-DB-001"],
             parent=parent,
         )
+        self.repository = repository
         self._build_registry_ui()
+        self.refresh_sensors_table()
+
+    def set_repository(self, repository: TelemetryRepository) -> None:
+        """Sets the repository reference and refreshes the transducer metrology ledger."""
+        self.repository = repository
+        self.refresh_sensors_table()
 
     def _build_registry_ui(self) -> None:
         base_layout = self.layout()
@@ -58,6 +71,16 @@ class SensorRegistryView(BasePlaceholderView):
         desc.setStyleSheet("color: #94a3b8; font-size: 11px;")
         desc.setWordWrap(True)
         hc_layout.addWidget(desc)
+
+        # Explicit Synthetic Fixture Notice Banner
+        synthetic_notice = QLabel(
+            "METROLOGY NOTICE: In software-only simulation mode, all transducer records, serial numbers, "
+            "and calibration certificates are synthetic mock fixtures for algorithmic testing. "
+            "No physical NIST/ISO-17025 certification or factory calibration is asserted."
+        )
+        synthetic_notice.setStyleSheet("background-color: #1e293b; color: #fbbf24; border: 1px solid #78350f; border-radius: 4px; padding: 6px 10px; font-size: 11px; font-weight: 600;")
+        synthetic_notice.setWordWrap(True)
+        hc_layout.addWidget(synthetic_notice)
         base_layout.addWidget(header_card)
 
         # 2. Registered Sensors Table
@@ -67,7 +90,7 @@ class SensorRegistryView(BasePlaceholderView):
         tc_layout.setContentsMargins(12, 10, 12, 10)
         tc_layout.setSpacing(8)
 
-        tbl_title = QLabel("ACTIVE TRANSDUCERS & CALIBRATION POLYNOMIALS")
+        tbl_title = QLabel("ACTIVE TRANSDUCERS & CALIBRATION POLYNOMIALS (BACKED BY SQLITE)")
         tbl_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
         tc_layout.addWidget(tbl_title)
 
@@ -95,21 +118,6 @@ class SensorRegistryView(BasePlaceholderView):
             }
         """)
 
-        sensors_data = [
-            ("PT-SYNTH-01", "Pressure", "Synthetic Metrology", "PT-2000X", "SN-SYNTH-P01", "y = 1000.0 * V + 0.0 (kPa)", "CERT-2024-PT01", "2028-12-31", "VALIDATED"),
-            ("TC-SYNTH-02", "Temperature", "Synthetic Metrology", "TC-K-TYPE", "SN-SYNTH-T02", "y = 50.0 * V - 200.0 (°C)", "CERT-2024-TC02", "2028-12-31", "VALIDATED"),
-            ("ACC-SYNTH-03", "Vibration", "Synthetic Metrology", "ACCEL-3D", "SN-SYNTH-A03", "y = 10.0 * V + 0.0 (g)", "CERT-2024-AC03", "2028-12-31", "VALIDATED"),
-            ("FM-SYNTH-04", "Mass Flow", "Synthetic Metrology", "FLOW-MAG", "SN-SYNTH-F04", "y = 5.0 * V + 0.0 (kg/s)", "CERT-2024-FM04", "2028-12-31", "VALIDATED"),
-        ]
-
-        self.table.setRowCount(len(sensors_data))
-        for row, data in enumerate(sensors_data):
-            for col, val in enumerate(data):
-                item = QTableWidgetItem(val)
-                if col == 8:  # Status
-                    item.setForeground(Qt.GlobalColor.green)
-                self.table.setItem(row, col, item)
-
         tc_layout.addWidget(self.table)
         base_layout.addWidget(table_card, 1)
 
@@ -127,8 +135,63 @@ class SensorRegistryView(BasePlaceholderView):
         nc_desc = QLabel(
             "• Append-Only Calibration Ledger: Transducer coefficients cannot be overwritten once associated with an active run.\n"
             "• Dual-Field Storage: Raw ADC voltage (V) and derived physical values are stored side-by-side in SQLite measurements_raw.\n"
-            "• Expiration Watchdog: Samples acquired under expired calibration certificates are tagged with QualityStatus bitmask warnings."
+            "• Illustrative Fixtures: All calibration records shown are deterministic synthetic fixtures. Physical hardware integration requires verified NIST/ISO-17025 certificates."
         )
         nc_desc.setStyleSheet("color: #94a3b8; font-size: 11px; line-height: 1.5;")
         nc_layout.addWidget(nc_desc)
         base_layout.addWidget(notice_card)
+
+    def refresh_sensors_table(self) -> None:
+        """Populates transducer table from database repository or default mock fixtures."""
+        default_sensors_data = [
+            ("PT-SYNTH-01", "Pressure", "Synthetic Metrology", "PT-2000X", "SN-SYNTH-P01", "y = 1000.0 * V + 0.0 (kPa)", "MOCK-SYNTH-PT01", "2028-12-31", "SYNTHETIC_MOCK (NO PHYSICAL CALIBRATION)"),
+            ("TC-SYNTH-02", "Temperature", "Synthetic Metrology", "TC-K-TYPE", "SN-SYNTH-T02", "y = 50.0 * V - 200.0 (°C)", "MOCK-SYNTH-TC02", "2028-12-31", "SYNTHETIC_MOCK (NO PHYSICAL CALIBRATION)"),
+            ("ACC-SYNTH-03", "Vibration", "Synthetic Metrology", "ACCEL-3D", "SN-SYNTH-A03", "y = 100.0 * V - 500.0 (m/s²)", "MOCK-SYNTH-AC03", "2028-12-31", "SYNTHETIC_MOCK (NO PHYSICAL CALIBRATION)"),
+            ("FM-SYNTH-04", "Flow", "Synthetic Metrology", "FLOW-MAG", "SN-SYNTH-F04", "y = 50.0 * V + 0.0 (L/min)", "MOCK-SYNTH-FM04", "2028-12-31", "SYNTHETIC_MOCK (NO PHYSICAL CALIBRATION)"),
+        ]
+
+        if self.repository:
+            try:
+                self.repository.seed_synthetic_sensor_calibrations()
+                db_sensors = self.repository.get_sensors()
+                db_cals = {c["sensor_id"]: c for c in self.repository.get_calibration_records()}
+                if db_sensors:
+                    rows = []
+                    transfer_funcs = {
+                        "PT-SYNTH-01": "y = 1000.0 * V + 0.0 (kPa)",
+                        "TC-SYNTH-02": "y = 50.0 * V - 200.0 (°C)",
+                        "ACC-SYNTH-03": "y = 100.0 * V - 500.0 (m/s²)",
+                        "FM-SYNTH-04": "y = 50.0 * V + 0.0 (L/min)",
+                    }
+                    for s in db_sensors:
+                        sid = s["sensor_id"]
+                        cal = db_cals.get(sid, {})
+                        cal_cert = s.get("calibration_reference") or cal.get("calibration_id") or "MOCK-SYNTH-01"
+                        due = s.get("calibration_due_date") or cal.get("valid_until") or "2028-12-31"
+                        t_func = transfer_funcs.get(sid, "y = 1.0 * V + 0.0")
+                        status = "SYNTHETIC_MOCK (NO PHYSICAL CALIBRATION)" if s.get("is_synthetic", 1) else "VALIDATED"
+                        rows.append((
+                            sid,
+                            s.get("physical_quantity", "Unknown"),
+                            s.get("manufacturer", "Synthetic Metrology"),
+                            s.get("model", "VIRTUAL_TRANSDUCER"),
+                            s.get("serial_number", "SN-SYNTH"),
+                            t_func,
+                            cal_cert,
+                            due,
+                            status,
+                        ))
+                    default_sensors_data = rows
+            except Exception:
+                pass
+
+        self.table.setRowCount(len(default_sensors_data))
+        for row, data in enumerate(default_sensors_data):
+            for col, val in enumerate(data):
+                item = QTableWidgetItem(str(val))
+                if col == 8:  # Status
+                    if "SYNTHETIC_MOCK" in str(val):
+                        item.setForeground(Qt.GlobalColor.cyan)
+                    else:
+                        item.setForeground(Qt.GlobalColor.green)
+                self.table.setItem(row, col, item)

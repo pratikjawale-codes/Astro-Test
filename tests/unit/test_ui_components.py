@@ -256,7 +256,7 @@ def test_sensor_registry_view_transducers(qapp: QApplication):
     assert "TC-SYNTH-02" in sensor_ids
     assert "ACC-SYNTH-03" in sensor_ids
     assert "FM-SYNTH-04" in sensor_ids
-    assert "VALIDATED" in view.table.item(0, 8).text()
+    assert "SYNTHETIC_MOCK" in view.table.item(0, 8).text()
     view.close()
 
 

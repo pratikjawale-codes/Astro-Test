@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import logging
+import shutil
 import threading
 import time
 from datetime import datetime, timezone
@@ -28,11 +29,36 @@ def compute_file_sha256(path: Path) -> str:
     return hasher.hexdigest()
 
 
+def archive_source_file(
+    source_path: Path | str,
+    run_id: str,
+    archive_dir: Path | str = "data/imported_sources",
+) -> Path:
+    """
+    Saves a byte-for-byte controlled archival copy of the source CSV file
+    alongside its SHA-256 hash so provenance can be reconstructed.
+    """
+    src_p = Path(source_path)
+    if not src_p.exists():
+        raise FileNotFoundError(f"Source file not found: {src_p}")
+    dest_dir = Path(archive_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    file_hash = compute_file_sha256(src_p)
+    dest_file = dest_dir / f"{run_id}_{file_hash[:12]}_{src_p.name}"
+    shutil.copy2(src_p, dest_file)
+    dest_hash = compute_file_sha256(dest_file)
+    if dest_hash != file_hash:
+        dest_file.unlink(missing_ok=True)
+        raise RuntimeError("Source archival failed: SHA-256 checksum mismatch after copy")
+    logger.info("Archived controlled copy of CSV source to: %s (SHA-256: %s)", dest_file, file_hash)
+    return dest_file
+
+
 class CsvReplaySource(BaseAcquisitionSource):
     """
     Acquisition adapter that replays previously recorded telemetry CSV files.
     Enforces file size and row limits, computes and retains SHA-256 hashes,
-    and handles explicit timezone mapping.
+    and handles explicit timezone mapping, encoding, and delimiter options.
     """
 
     MANDATORY_CSV_COLUMNS = {
@@ -56,12 +82,22 @@ class CsvReplaySource(BaseAcquisitionSource):
         source_id: str = "CSV_REPLAY_01",
         default_timezone: timezone = timezone.utc,
         override_run_id: str | None = None,
+        delimiter: str = ",",
+        encoding: str = "utf-8",
+        column_mapping: dict[str, str] | None = None,
+        is_synthetic: bool = False,
+        archived_copy_path: Path | None = None,
     ) -> None:
         super().__init__(source_id=source_id, source_name="CSV Telemetry Replay")
         self.csv_path = Path(csv_path)
         self.playback_speed = playback_speed
         self.default_timezone = default_timezone
         self.override_run_id = override_run_id
+        self.delimiter = delimiter
+        self.encoding = encoding
+        self.column_mapping = column_mapping or {}
+        self.is_synthetic = is_synthetic
+        self.archived_copy_path = archived_copy_path
         self.file_hash: str | None = None
         self.file_size_bytes: int = 0
         self.row_count: int = 0
@@ -154,7 +190,7 @@ class CsvReplaySource(BaseAcquisitionSource):
             device_identity_verified=True,
             connection_state=state_map.get(self._status, AcquisitionState.DISCONNECTED),
             read_only_capability_confirmed=True,
-            driver_version=f"CSV_PARSER_1.0_{hash_tag}",
+            driver_version=f"CSV_PARSER_2.0_{hash_tag}",
             firmware_version=None,
             buffer_overrun_count=0,
             clock_sync_status="SYNCHRONIZED_UTC",
@@ -163,25 +199,22 @@ class CsvReplaySource(BaseAcquisitionSource):
 
     def _load_and_validate_csv(self) -> list[MeasurementRecord]:
         records: list[MeasurementRecord] = []
-        with open(self.csv_path, mode="r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            header_keys = set(reader.fieldnames or [])
-            missing = self.MANDATORY_CSV_COLUMNS - header_keys
+        with open(self.csv_path, mode="r", encoding=self.encoding, newline="") as f:
+            reader = csv.DictReader(f, delimiter=self.delimiter)
+            raw_headers = set(reader.fieldnames or [])
+            mapped_headers = set(self.column_mapping.get(h, h) for h in raw_headers)
+            missing = self.MANDATORY_CSV_COLUMNS - mapped_headers
             if missing:
                 raise ValueError(f"CSV missing mandatory columns: {missing}")
 
-            for row_idx, row in enumerate(reader, start=1):
+            for row_idx, raw_row in enumerate(reader, start=1):
                 if row_idx > MAX_CSV_ROW_COUNT:
                     raise ValueError(f"CSV row count exceeds maximum allowed limit of {MAX_CSV_ROW_COUNT}")
 
+                row = {self.column_mapping.get(k, k): v for k, v in raw_row.items()}
+
                 src_ts = datetime.fromisoformat(row["source_timestamp"])
                 if src_ts.tzinfo is None:
-                    logger.warning(
-                        "Row %d: encountered timezone-naive source_timestamp '%s'; setting configured timezone %s",
-                        row_idx,
-                        row["source_timestamp"],
-                        self.default_timezone,
-                    )
                     src_ts = src_ts.replace(tzinfo=self.default_timezone)
 
                 rx_ts = datetime.fromisoformat(row["receive_timestamp"])
@@ -214,10 +247,22 @@ class CsvReplaySource(BaseAcquisitionSource):
         return records
 
     @classmethod
-    def inspect_csv(cls, csv_path: Path | str, max_preview: int = 5) -> dict[str, Any]:
+    def inspect_csv(
+        cls,
+        csv_path: Path | str,
+        max_preview: int = 5,
+        delimiter: str = ",",
+        encoding: str = "utf-8",
+        default_timezone: timezone = timezone.utc,
+        column_mapping: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """
-        Inspects a CSV file without full streaming load:
-        returns file size, sha256 hash, header validation, row count, and preview rows.
+        Inspects and validates a CSV file without full streaming load:
+        - File size and row limit checks
+        - SHA-256 file hash computation
+        - Header schema validation with optional column mapping
+        - Full row-by-row parsing to detect malformed numeric/timestamp rows before activation
+        - First N preview rows
         """
         path = Path(csv_path)
         if not path.exists():
@@ -232,13 +277,17 @@ class CsvReplaySource(BaseAcquisitionSource):
             }
 
         file_hash = compute_file_sha256(path)
-        rows: list[dict] = []
+        preview_rows: list[dict[str, Any]] = []
+        malformed_rows: list[dict[str, Any]] = []
         total_rows = 0
+        col_map = column_mapping or {}
+
         try:
-            with open(path, mode="r", encoding="utf-8") as f:
-                reader = csv.DictReader(f)
+            with open(path, mode="r", encoding=encoding, newline="") as f:
+                reader = csv.DictReader(f, delimiter=delimiter)
                 headers = reader.fieldnames or []
-                missing = cls.MANDATORY_CSV_COLUMNS - set(headers)
+                effective_headers = set(col_map.get(h, h) for h in headers)
+                missing = cls.MANDATORY_CSV_COLUMNS - effective_headers
                 if missing:
                     return {
                         "valid": False,
@@ -246,11 +295,11 @@ class CsvReplaySource(BaseAcquisitionSource):
                         "file_hash": file_hash,
                         "file_size_bytes": size,
                         "headers": headers,
+                        "missing_columns": list(missing),
                     }
-                for r in reader:
+
+                for row_idx, raw_row in enumerate(reader, start=1):
                     total_rows += 1
-                    if len(rows) < max_preview:
-                        rows.append(r)
                     if total_rows > MAX_CSV_ROW_COUNT:
                         return {
                             "valid": False,
@@ -258,6 +307,42 @@ class CsvReplaySource(BaseAcquisitionSource):
                             "file_hash": file_hash,
                             "file_size_bytes": size,
                         }
+
+                    row = {col_map.get(k, k): v for k, v in raw_row.items()}
+
+                    if len(preview_rows) < max_preview:
+                        preview_rows.append(row)
+
+                    # Validate row fields
+                    try:
+                        src_str = row.get("source_timestamp")
+                        if not src_str:
+                            raise ValueError("Missing source_timestamp")
+                        src_ts = datetime.fromisoformat(src_str)
+                        if src_ts.tzinfo is None:
+                            src_ts = src_ts.replace(tzinfo=default_timezone)
+
+                        rx_str = row.get("receive_timestamp")
+                        if not rx_str:
+                            raise ValueError("Missing receive_timestamp")
+                        rx_ts = datetime.fromisoformat(rx_str)
+                        if rx_ts.tzinfo is None:
+                            rx_ts = rx_ts.replace(tzinfo=default_timezone)
+
+                        int(row["sequence_number"])
+                        float(row["raw_value"])
+                        float(row["engineering_value"])
+                        int(row["quality_status"])
+                        if row.get("canonical_value") is not None and row.get("canonical_value") != "":
+                            float(row["canonical_value"])
+                    except Exception as row_exc:
+                        if len(malformed_rows) < 50:
+                            malformed_rows.append({
+                                "row_index": row_idx,
+                                "error": str(row_exc),
+                                "row_data": dict(list(raw_row.items())[:6]),
+                            })
+
         except Exception as exc:
             return {
                 "valid": False,
@@ -266,13 +351,27 @@ class CsvReplaySource(BaseAcquisitionSource):
                 "file_size_bytes": size,
             }
 
+        if malformed_rows:
+            first_err = malformed_rows[0]
+            return {
+                "valid": False,
+                "error": f"CSV preflight detected {len(malformed_rows)} malformed row(s) (Row {first_err['row_index']}: {first_err['error']})",
+                "file_hash": file_hash,
+                "file_size_bytes": size,
+                "headers": headers,
+                "total_rows": total_rows,
+                "malformed_rows": malformed_rows,
+                "preview_rows": preview_rows,
+            }
+
         return {
             "valid": True,
             "file_hash": file_hash,
             "file_size_bytes": size,
             "headers": headers,
             "total_rows": total_rows,
-            "preview_rows": rows,
+            "preview_rows": preview_rows,
+            "malformed_rows": [],
         }
 
     def _replay_worker(self) -> None:

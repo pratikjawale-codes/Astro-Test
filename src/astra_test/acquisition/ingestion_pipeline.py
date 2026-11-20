@@ -90,7 +90,7 @@ class IngestionPipeline:
                 quantity=chan_cfg.canonical_quantity,
                 pressure_reference=pref,
             )
-            return round(conv.canonical_value, 6), conv.canonical_unit
+            return float(conv.canonical_value), conv.canonical_unit
         except Exception:
             return record.engineering_value, chan_cfg.canonical_unit or chan_cfg.engineering_unit
 

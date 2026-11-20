@@ -96,7 +96,10 @@ class SignalAnalyzer:
         duration_s = max(0.0, float(t_sources[-1] - t_sources[0]))
 
         if n_samples < 2 or duration_s <= 0.0:
-            return y_vals, 50.0
+            raise ValueError(
+                f"Cannot determine physical sampling rate: valid samples count ({n_samples}) < 2 "
+                f"or signal duration ({duration_s:.6f}s) <= 0. Valid sequential timestamps are required."
+            )
 
         dts = np.diff(t_sources)
         dts_pos = dts[dts > 1e-7]
@@ -106,7 +109,10 @@ class SignalAnalyzer:
             median_dt = duration_s / max(1, n_samples - 1)
 
         if median_dt <= 0.0:
-            median_dt = 0.02
+            raise ValueError(
+                "Cannot determine physical sampling rate: sample timestamps are identical or non-increasing. "
+                "Valid sequential timestamps are required."
+            )
 
         fs_nominal = 1.0 / median_dt
 
