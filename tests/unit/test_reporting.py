@@ -1198,3 +1198,35 @@ def test_reports_view_ui_export_flow(qapp: QApplication, repo: TelemetryReposito
     assert view.tbl_history.rowCount() >= 1
 
     view.close()
+
+
+def test_pdf_report_canonical_si_generation(repo: TelemetryRepository, populated_run: str, tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST (Stage 8 Canonical SI Integration):
+    Verify PDF report generation with use_canonical_si=True renders
+    canonical SI metrics and plots, and records manifest.
+    """
+    out_pdf = tmp_path / "canonical_si_report.pdf"
+    config = ReportConfig(
+        run_id=populated_run,
+        operator="Pratik Jawale",
+        title="ASTRA-TEST Canonical SI Engineering Report",
+        include_plots=True,
+        include_events=True,
+        include_stats=True,
+        include_rules=True,
+        use_canonical_si=True,
+        output_path=out_pdf,
+    )
+
+    generator = PDFReportGenerator(repo)
+    manifest = generator.generate_report(populated_run, config)
+
+    assert out_pdf.exists()
+    assert out_pdf.stat().st_size > 5000
+    assert manifest.file_size_bytes == out_pdf.stat().st_size
+    assert len(manifest.sha256_checksum) == 64
+
+    pdf_text = _extract_pdf_text(out_pdf)
+    assert "ASTRA-TEST Canonical SI Engineering Report" in pdf_text
+    assert "SYNTHETIC DATA FIRST" in pdf_text

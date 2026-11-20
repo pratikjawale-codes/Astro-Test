@@ -40,6 +40,7 @@ class ReportConfig(BaseModel):
     include_rules: bool = Field(default=True, description="Whether to include active alarm rule configuration snapshot")
     include_materials: bool = Field(default=True, description="Whether to include material provenance and caveats")
     include_calculations: bool = Field(default=True, description="Whether to include engineering calculations and readiness status")
+    use_canonical_si: bool = Field(default=False, description="Whether to format report in canonical SI units (Pa, K, m/s²)")
     output_path: Path | None = Field(default=None, description="Custom target destination path")
     generation_timestamp: datetime | None = Field(
         default=None,

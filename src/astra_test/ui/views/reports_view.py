@@ -249,6 +249,11 @@ class ReportsView(QWidget):
         self.chk_stats.setStyleSheet("color: #f1f5f9; font-weight: 500;")
         opts_layout.addWidget(self.chk_stats)
 
+        self.chk_canonical_si = QCheckBox("Canonical SI Units (Pa, K, m/s²)")
+        self.chk_canonical_si.setChecked(False)
+        self.chk_canonical_si.setStyleSheet("color: #a855f7; font-weight: 600;")
+        opts_layout.addWidget(self.chk_canonical_si)
+
         opts_layout.addStretch()
         grid.addLayout(opts_layout, 3, 1, 1, 3)
 
@@ -408,6 +413,7 @@ class ReportsView(QWidget):
             include_plots=self.chk_plots.isChecked(),
             include_events=self.chk_events.isChecked(),
             include_stats=self.chk_stats.isChecked(),
+            use_canonical_si=self.chk_canonical_si.isChecked(),
             output_path=custom_path,
         )
 

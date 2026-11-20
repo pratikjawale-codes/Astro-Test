@@ -158,10 +158,11 @@ class PDFReportGenerator:
         total_records = sum(len(recs) for recs in records_by_channel.values())
 
         # 3. Retrieve or compute analysis summary
+        use_si = getattr(config, "use_canonical_si", False)
         summary = self.repository.get_analysis_summary(run_id)
-        if not summary and total_records > 0:
+        if (not summary or getattr(summary, "is_canonical_si", False) != use_si) and total_records > 0:
             try:
-                summary = SignalAnalyzer.analyze_run(records_by_channel, run_id)
+                summary = SignalAnalyzer.analyze_run(records_by_channel, run_id, use_canonical_si=use_si)
             except Exception as e:
                 logger.warning("Could not compute complete analysis summary for report: %s", e)
                 summary = None
@@ -197,7 +198,9 @@ class PDFReportGenerator:
             # Render static plots if requested
             plot_images: list[Path] = []
             if config.include_plots and total_records > 0:
-                plot_images = self._render_plots(temp_path, run_id, channels, records_by_channel, summary)
+                plot_images = self._render_plots(
+                    temp_path, run_id, channels, records_by_channel, summary, use_canonical_si=use_si
+                )
 
             # Build ReportLab Document
             self._compile_pdf(
@@ -384,6 +387,7 @@ class PDFReportGenerator:
         channels: list[ChannelConfig],
         records_by_channel: dict[str, list[MeasurementRecord]],
         summary: RunAnalysisSummary | None,
+        use_canonical_si: bool = False,
     ) -> list[Path]:
         """
         Headlessly generates static signal trend and spectral estimation plots.
@@ -403,13 +407,21 @@ class PDFReportGenerator:
                 recs = records_by_channel[ch.channel_id]
                 t0 = recs[0].source_timestamp.timestamp()
                 rel_times = [r.source_timestamp.timestamp() - t0 for r in recs]
-                vals = [r.engineering_value for r in recs]
+                vals = [
+                    (r.canonical_value if use_canonical_si and r.canonical_value is not None else r.engineering_value)
+                    for r in recs
+                ]
+                unit_label = (
+                    (recs[0].canonical_unit if recs[0].canonical_unit else ch.engineering_unit)
+                    if use_canonical_si and recs
+                    else ch.engineering_unit
+                )
                 c = colors_palette[idx % len(colors_palette)]
-                ax1.plot(rel_times, vals, label=f"{ch.channel_id} ({ch.quantity} [{ch.engineering_unit}])", color=c, lw=1.2)
+                ax1.plot(rel_times, vals, label=f"{ch.channel_id} ({ch.quantity} [{unit_label}])", color=c, lw=1.2)
 
             ax1.set_title(f"Multi-Channel Telemetry Time-Series — Run {run_id}", fontsize=10, fontweight="bold", pad=8)
             ax1.set_xlabel("Elapsed Time (seconds)", fontsize=8)
-            ax1.set_ylabel("Engineering Value", fontsize=8)
+            ax1.set_ylabel("Canonical SI Value" if use_canonical_si else "Engineering Value", fontsize=8)
             ax1.grid(True, linestyle="--", alpha=0.5)
             ax1.legend(loc="upper right", fontsize=7, framealpha=0.8)
             fig1.tight_layout()
