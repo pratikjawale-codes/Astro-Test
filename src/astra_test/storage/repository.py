@@ -215,6 +215,19 @@ class TelemetryRepository:
     # -------------------------------------------------------------------------
     def create_run(self, run: TestRunRecord) -> None:
         """Creates a new test run record in the database."""
+        # Ensure source_file_hashes and source_file_path are merged into config_snapshot_json
+        cfg_snap_str = run.config_snapshot_json
+        try:
+            snap_dict = json.loads(cfg_snap_str) if cfg_snap_str.strip() not in ("", "{}") else {}
+            if run.source_file_hashes and "source_file_hashes" not in snap_dict:
+                snap_dict["source_file_hashes"] = run.source_file_hashes
+            if run.source_file_path and "source_file_path" not in snap_dict:
+                snap_dict["source_file_path"] = run.source_file_path
+            if snap_dict:
+                cfg_snap_str = json.dumps(snap_dict)
+        except Exception:
+            pass
+
         with self.db.transaction() as cur:
             cur.execute(
                 """
@@ -234,7 +247,7 @@ class TelemetryRepository:
                     run.status.value,
                     run.start_time.isoformat() if run.start_time else None,
                     run.end_time.isoformat() if run.end_time else None,
-                    run.config_snapshot_json,
+                    cfg_snap_str,
                     run.total_samples,
                     run.total_missing,
                     run.total_duplicates,
@@ -287,6 +300,17 @@ class TelemetryRepository:
         if not row:
             return None
 
+        src_hashes = []
+        src_path = None
+        if row["config_snapshot_json"]:
+            try:
+                snap = json.loads(row["config_snapshot_json"])
+                if isinstance(snap, dict):
+                    src_hashes = snap.get("source_file_hashes", [])
+                    src_path = snap.get("source_file_path")
+            except Exception:
+                pass
+
         return TestRunRecord(
             run_id=row["run_id"],
             name=row["name"],
@@ -303,6 +327,8 @@ class TelemetryRepository:
             total_events=row["total_events"],
             notes=row["notes"],
             is_synthetic=bool(row["is_synthetic"]),
+            source_file_hashes=src_hashes,
+            source_file_path=src_path,
         )
 
     def list_runs(self) -> list[TestRunRecord]:
@@ -311,26 +337,40 @@ class TelemetryRepository:
             cursor.execute("SELECT * FROM runs ORDER BY rowid DESC")
             rows = cursor.fetchall()
 
-        return [
-            TestRunRecord(
-                run_id=row["run_id"],
-                name=row["name"],
-                operator=row["operator"],
-                test_plan_version=row["test_plan_version"],
-                software_version=row["software_version"],
-                status=RunState(row["status"]),
-                start_time=datetime.fromisoformat(row["start_time"]) if row["start_time"] else None,
-                end_time=datetime.fromisoformat(row["end_time"]) if row["end_time"] else None,
-                config_snapshot_json=row["config_snapshot_json"],
-                total_samples=row["total_samples"],
-                total_missing=row["total_missing"],
-                total_duplicates=row["total_duplicates"],
-                total_events=row["total_events"],
-                notes=row["notes"],
-                is_synthetic=bool(row["is_synthetic"]),
+        results = []
+        for row in rows:
+            src_hashes = []
+            src_path = None
+            if row["config_snapshot_json"]:
+                try:
+                    snap = json.loads(row["config_snapshot_json"])
+                    if isinstance(snap, dict):
+                        src_hashes = snap.get("source_file_hashes", [])
+                        src_path = snap.get("source_file_path")
+                except Exception:
+                    pass
+            results.append(
+                TestRunRecord(
+                    run_id=row["run_id"],
+                    name=row["name"],
+                    operator=row["operator"],
+                    test_plan_version=row["test_plan_version"],
+                    software_version=row["software_version"],
+                    status=RunState(row["status"]),
+                    start_time=datetime.fromisoformat(row["start_time"]) if row["start_time"] else None,
+                    end_time=datetime.fromisoformat(row["end_time"]) if row["end_time"] else None,
+                    config_snapshot_json=row["config_snapshot_json"],
+                    total_samples=row["total_samples"],
+                    total_missing=row["total_missing"],
+                    total_duplicates=row["total_duplicates"],
+                    total_events=row["total_events"],
+                    notes=row["notes"],
+                    is_synthetic=bool(row["is_synthetic"]),
+                    source_file_hashes=src_hashes,
+                    source_file_path=src_path,
+                )
             )
-            for row in rows
-        ]
+        return results
 
     # -------------------------------------------------------------------------
     # 3. Raw Telemetry Measurements (Append-Only)

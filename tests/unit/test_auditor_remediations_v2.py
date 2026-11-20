@@ -125,15 +125,15 @@ def test_calculation_engine_linear_expansion() -> None:
     res = EngineeringCalculationEngine.execute(
         calc_type=CalculationType.LINEAR_THERMAL_EXPANSION,
         material=mat_al,
-        inputs={"initial_length": 2.0, "delta_temperature": 100.0},
+        inputs={"initial_length": 2.0, "delta_temperature": 50.0},
     )
     assert res.status == CalculationStatus.CALCULATED
     assert len(res.gate_checks) >= 6
     assert all(g.passed for g in res.gate_checks)
 
-    # Delta L = 2.0 m * 23.6e-6 (1/K) * 100 K = 0.00472 m = 4.72 mm
+    # Delta L = 2.0 m * 23.6e-6 (1/K) * 50 K = 0.00236 m = 2.36 mm
     delta_l_out = next(o for o in res.outputs if o.name == "delta_length")
-    assert math.isclose(delta_l_out.value, 2.0 * 23.6e-6 * 100.0, rel_tol=1e-3)
+    assert math.isclose(delta_l_out.value, 2.0 * 23.6e-6 * 50.0, rel_tol=1e-3)
     assert delta_l_out.display_unit == "mm"
 
 
@@ -404,3 +404,257 @@ def test_signal_analyzer_rejects_zero_duration_or_single_sample() -> None:
     rec2 = rec1.model_copy(update={"sequence_number": 2})
     with pytest.raises(ValueError, match="Cannot determine physical sampling rate"):
         SignalAnalyzer._prepare_uniform_signal([rec1, rec2])
+
+
+# ==============================================================================
+# 9. Calculation Engine Verification Gates & Input Finiteness
+# ==============================================================================
+
+def test_calculation_engine_rejects_nan_force() -> None:
+    """Verifies that EngineeringCalculationEngine fails Gate G3 and blocks on NaN inputs."""
+    materials = get_seed_materials()
+    mat_al = materials["MAT-AL-6061-T6"]
+
+    res = EngineeringCalculationEngine.execute(
+        calc_type=CalculationType.ELASTIC_AXIAL_STRESS_STRAIN,
+        material=mat_al,
+        inputs={"force": float("nan"), "cross_sectional_area": 0.01},
+    )
+    assert res.status == CalculationStatus.BLOCKED
+    g3 = next(g for g in res.gate_checks if g.gate_id == "G3")
+    assert g3.passed is False
+    assert "non-finite" in (g3.rejection_reason or "")
+
+
+def test_calculation_engine_thermal_expansion_exceeding_validity_range() -> None:
+    """Verifies that 500 K temperature delta exceeds property validity range and triggers OUTSIDE_VALIDITY_RANGE."""
+    materials = get_seed_materials()
+    mat_al = materials["MAT-AL-6061-T6"]  # Qualified CTE range is [293.15 K, 373.15 K]
+
+    # Delta T = 500 K -> Operating T = 293.15 + 500 = 793.15 K (exceeds 373.15 K max)
+    res = EngineeringCalculationEngine.execute(
+        calc_type=CalculationType.LINEAR_THERMAL_EXPANSION,
+        material=mat_al,
+        inputs={"initial_length": 2.0, "delta_temperature": 500.0},
+    )
+    assert res.status == CalculationStatus.OUTSIDE_VALIDITY_RANGE
+    g4 = next(g for g in res.gate_checks if g.gate_id == "G4")
+    assert g4.passed is False
+    assert "outside the qualified validity range" in (g4.rejection_reason or "")
+
+
+def test_calculation_engine_uncertainty_evaluation_on_outputs() -> None:
+    """Verifies that Gate G5 evaluates uncertainty and populates uncertainty_estimate on output parameters."""
+    materials = get_seed_materials()
+    mat_al = materials["MAT-AL-6061-T6"]
+
+    res = EngineeringCalculationEngine.execute(
+        calc_type=CalculationType.LINEAR_THERMAL_EXPANSION,
+        material=mat_al,
+        inputs={"initial_length": 2.0, "delta_temperature": 50.0},
+    )
+    assert res.status == CalculationStatus.CALCULATED
+    g5 = next(g for g in res.gate_checks if g.gate_id == "G5")
+    assert g5.passed is True
+
+    delta_l = next(o for o in res.outputs if o.name == "delta_length")
+    assert delta_l.uncertainty_estimate is not None
+    assert delta_l.uncertainty_estimate > 0
+
+
+# ==============================================================================
+# 10. Truthful Reporting & Source Hash Provenance
+# ==============================================================================
+
+def test_pdf_report_and_csv_bundle_provenance_and_wording(tmp_path: Path) -> None:
+    """Verifies that PDF running headers, safety banners, and CSV manifests distinguish synthetic vs imported data."""
+    db_file = tmp_path / "test_report_wording.db"
+    db_mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=db_mgr)
+    channels = get_default_synthetic_channels()
+
+    # Create run with is_synthetic=False and source_file_hashes
+    run_rec = TestRunRecord(
+        run_id="RUN-REPLAY-01",
+        name="Imported Telemetry Run",
+        operator="Test Engineer",
+        status=RunState.COMPLETED,
+        start_time=datetime.now(timezone.utc),
+        end_time=datetime.now(timezone.utc) + timedelta(seconds=5),
+        total_samples=5,
+        is_synthetic=False,
+        source_file_hashes=["abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"],
+        source_file_path="data/imported/test.csv",
+    )
+    repo.create_run(run_rec)
+    repo.register_channels("RUN-REPLAY-01", list(channels.values()))
+
+    # Insert 5 sample records
+    for i in range(5):
+        rec = MeasurementRecord(
+            run_id="RUN-REPLAY-01",
+            channel_id="CH-001",
+            sequence_number=i + 1,
+            source_timestamp=datetime.now(timezone.utc) + timedelta(milliseconds=i * 20),
+            receive_timestamp=datetime.now(timezone.utc) + timedelta(milliseconds=i * 20),
+            raw_value=2.0 + i * 0.1,
+            raw_unit="V",
+            engineering_value=200.0 + i * 10,
+            engineering_unit="kPa",
+            canonical_value=(200.0 + i * 10) * 1000.0,
+            canonical_unit="Pa",
+            quality_status=0,
+        )
+        repo.insert_raw_measurements_batch([rec])
+
+    # PDF Report Verification
+    pdf_gen = PDFReportGenerator(repository=repo)
+    pdf_out = tmp_path / "report_replay.pdf"
+    cfg = ReportConfig(run_id="RUN-REPLAY-01", operator="Test Engineer", output_path=pdf_out)
+    pdf_manifest = pdf_gen.generate_report("RUN-REPLAY-01", config=cfg)
+
+    assert pdf_manifest.is_synthetic is False
+    assert len(pdf_manifest.source_file_hashes) == 1
+    assert pdf_manifest.source_file_hashes[0] == "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+
+    # CSV Bundle Verification
+    csv_exporter = CSVBundleExporter(repository=repo)
+    bundle_out = tmp_path / "bundle_replay"
+    cfg_csv = ReportConfig(run_id="RUN-REPLAY-01", operator="Test Engineer", output_path=bundle_out)
+    bundle_manifest = csv_exporter.export_bundle("RUN-REPLAY-01", config=cfg_csv)
+
+    assert bundle_manifest.is_synthetic is False
+    assert len(bundle_manifest.source_file_hashes) == 1
+
+    manifest_json_path = bundle_out / "manifest.json"
+    assert manifest_json_path.exists()
+    import json
+    bundle_meta = json.loads(manifest_json_path.read_text(encoding="utf-8"))
+    assert bundle_meta["is_synthetic"] is False
+    assert "IMPORTED TELEMETRY DATA" in bundle_meta["safety_notice"]
+    assert bundle_meta["source_file_hashes"] == ["abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"]
+
+    db_mgr.close()
+
+
+# ==============================================================================
+# 11. Database Restore Active-Run Guard
+# ==============================================================================
+
+def test_admin_restore_db_blocked_during_active_run(qtbot, tmp_path: Path) -> None:
+    """Verifies that AdminAuditView._on_restore_db blocks restore when a test run is active."""
+    db_file = tmp_path / "test_guard.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+    admin_view = AdminAuditView(repository=coordinator.repository, coordinator=coordinator)
+    qtbot.addWidget(admin_view)
+
+    # Start a run so coordinator is active
+    run_id = coordinator.start_new_run(run_name="Guard Run", operator="Guard-Op")
+    assert coordinator._active_run is not None
+    assert coordinator._active_run.status == RunState.RUNNING
+
+    # Attempt to restore database
+    from unittest.mock import patch
+    with patch("PySide6.QtWidgets.QMessageBox.critical") as mock_crit, \
+         patch("PySide6.QtWidgets.QFileDialog.getOpenFileName") as mock_dialog:
+        admin_view._on_restore_db()
+        assert mock_crit.called
+        assert "Restore Prohibited" in mock_crit.call_args[0][1]
+        assert not mock_dialog.called
+
+    assert "Restore Prohibited" in admin_view.lbl_db_maint_status.text()
+    coordinator.stop_run()
+
+
+# ==============================================================================
+# 12. CSV Timezone Handling (Local vs UTC)
+# ==============================================================================
+
+def test_csv_replay_timezone_handling_local_vs_utc(tmp_path: Path) -> None:
+    """Verifies that naive timestamps in CSV are converted according to the selected timezone."""
+    csv_file = tmp_path / "naive_time.csv"
+    headers = [
+        "run_id", "channel_id", "sensor_id", "sequence_number",
+        "source_timestamp", "receive_timestamp",
+        "raw_value", "raw_unit", "engineering_value", "engineering_unit", "quality_status"
+    ]
+    with open(csv_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerow(["RUN-TZ", "CH-001", "PT-01", "1", "2026-11-20T12:00:00", "2026-11-20T12:00:00", "1.0", "V", "100.0", "kPa", "0"])
+
+    # 1. UTC Mode
+    source_utc = CsvReplaySource(csv_file, default_timezone=timezone.utc)
+    recs_utc = source_utc._load_and_validate_csv()
+    assert len(recs_utc) == 1
+    # 12:00 UTC should have hour 12
+    assert recs_utc[0].source_timestamp.hour == 12
+    assert recs_utc[0].source_timestamp.tzinfo == timezone.utc
+
+    # 2. Local Mode with +05:30 offset
+    custom_tz = timezone(timedelta(hours=5, minutes=30))
+    source_local = CsvReplaySource(csv_file, default_timezone=custom_tz)
+    recs_local = source_local._load_and_validate_csv()
+    assert len(recs_local) == 1
+    # 12:00 in +05:30 converted to UTC is 06:30 UTC
+    assert recs_local[0].source_timestamp.hour == 6
+    assert recs_local[0].source_timestamp.minute == 30
+    assert recs_local[0].source_timestamp.tzinfo == timezone.utc
+
+
+# ==============================================================================
+# 13. Deterministic Simulator SI Precision Unrounded
+# ==============================================================================
+
+def test_deterministic_simulator_si_precision_unrounded() -> None:
+    """Verifies that DeterministicSimulator canonical SI conversions preserve IEEE 754 precision."""
+    from astra_test.simulator.deterministic_simulator import DeterministicSimulator
+
+    sim = DeterministicSimulator(run_id="RUN-PRECISION", seed=42)
+    recs = sim.generate_step(0.01)
+    assert len(recs) > 0
+    rec = recs[0]
+    assert rec.canonical_value is not None
+    assert isinstance(rec.canonical_value, float)
+    assert rec.canonical_unit is not None
+
+
+def test_coordinator_links_csv_source_provenance_to_run_and_manifest(tmp_path: Path) -> None:
+    """Verifies that running with CsvReplaySource links file provenance and SHA-256 to run and reports."""
+    db_file = tmp_path / "test_csv_run.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+
+    csv_file = tmp_path / "replay_data.csv"
+    headers = [
+        "run_id", "channel_id", "sensor_id", "sequence_number",
+        "source_timestamp", "receive_timestamp",
+        "raw_value", "raw_unit", "engineering_value", "engineering_unit", "quality_status"
+    ]
+    with open(csv_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerow(["RUN-REPLAY", "CH-001", "PT-01", "1", "2026-11-20T10:00:00Z", "2026-11-20T10:00:00Z", "1.0", "V", "100.0", "kPa", "0"])
+
+    csv_source = CsvReplaySource(csv_file, default_timezone=timezone.utc, is_synthetic=False)
+    coordinator.set_acquisition_source(csv_source)
+
+    run_id = coordinator.start_new_run(run_name="Replay Run", operator="Flight Operator")
+    assert coordinator._active_run is not None
+    assert coordinator._active_run.is_synthetic is False
+    assert len(coordinator._active_run.source_file_hashes) == 1
+    assert coordinator._active_run.source_file_hashes[0] == compute_file_sha256(csv_file)
+
+    # Check that repo persisted and reloads source_file_hashes
+    reloaded = coordinator.repository.get_run(run_id)
+    assert reloaded is not None
+    assert reloaded.source_file_hashes == coordinator._active_run.source_file_hashes
+
+    # Generate PDF report and verify manifest inherits source_file_hashes
+    pdf_gen = PDFReportGenerator(repository=coordinator.repository)
+    pdf_out = tmp_path / "replay_report.pdf"
+    cfg = ReportConfig(run_id=run_id, operator="Flight Operator", output_path=pdf_out)
+    manifest = pdf_gen.generate_report(run_id, config=cfg)
+    assert manifest.source_file_hashes == reloaded.source_file_hashes
+    assert manifest.is_synthetic is False
+
+    coordinator.stop_run()

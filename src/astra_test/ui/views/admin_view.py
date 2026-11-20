@@ -34,6 +34,7 @@ class AdminAuditView(BasePlaceholderView):
     def __init__(
         self,
         repository: TelemetryRepository | None = None,
+        coordinator: Any | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(
@@ -44,8 +45,13 @@ class AdminAuditView(BasePlaceholderView):
             parent=parent,
         )
         self.repository = repository
+        self.coordinator = coordinator
         self._all_audit_logs = []
         self._build_admin_ui()
+
+    def set_coordinator(self, coordinator: Any) -> None:
+        """Sets the coordinator reference for state checking during administrative actions."""
+        self.coordinator = coordinator
 
     def set_repository(self, repository: TelemetryRepository) -> None:
         """Sets the repository reference and refreshes the audit trail."""
@@ -306,6 +312,24 @@ class AdminAuditView(BasePlaceholderView):
     def _on_restore_db(self) -> None:
         if not self.repository:
             return
+
+        if self.coordinator:
+            active_run = getattr(self.coordinator, "_active_run", None)
+            is_acq = getattr(self.coordinator, "is_acquiring", False)
+            run_status = getattr(active_run, "status", None) if active_run else None
+            from astra_test.contracts.run import RunState
+            if is_acq or run_status in (RunState.RUNNING, RunState.CONFIGURED, RunState.PAUSED, RunState.STOPPING):
+                run_id_str = getattr(active_run, "run_id", "UNKNOWN")
+                QMessageBox.critical(
+                    self,
+                    "Database Restore Prohibited",
+                    f"Cannot restore database while a test run is active (Run ID: {run_id_str}, Status: {run_status}).\n\n"
+                    "You must stop the active run and ensure acquisition is idle before restoring from backup.",
+                )
+                self.lbl_db_maint_status.setText("Restore Prohibited: Active test run in progress")
+                self.lbl_db_maint_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+                return
+
         src_path, _ = QFileDialog.getOpenFileName(self, "Select Database Backup to Restore", "", "SQLite Database (*.db);;All Files (*)")
         if not src_path:
             return

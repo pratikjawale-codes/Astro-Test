@@ -152,6 +152,16 @@ class CSVBundleExporter:
             sha256_hash = hashlib.sha256(bundle_bytes).hexdigest()
             file_size = sum(f.stat().st_size for f in out_target.glob("*") if f.is_file())
 
+        # Extract source hashes from run if available
+        source_hashes = list(getattr(run, "source_file_hashes", []) or [])
+        if not source_hashes and run.config_snapshot_json:
+            try:
+                snap = json.loads(run.config_snapshot_json)
+                if isinstance(snap, dict):
+                    source_hashes = snap.get("source_file_hashes", []) or []
+            except Exception:
+                pass
+
         manifest = ReportManifest(
             run_id=run_id,
             file_path=str(out_target.resolve()),
@@ -163,6 +173,7 @@ class CSVBundleExporter:
             software_version=run.software_version or "0.1.0",
             total_records=total_records,
             is_synthetic=run.is_synthetic,
+            source_file_hashes=source_hashes,
         )
 
         # Immutable Audit Log
@@ -540,6 +551,20 @@ class CSVBundleExporter:
         if ml_eval_count > 0:
             counts["ml_evaluations"] = ml_eval_count
 
+        if run.is_synthetic:
+            safety_notice = "SYNTHETIC — NOT ASTROBASE DATA • MONITORING ONLY • NO ACTUATION AUTHORITY"
+        else:
+            safety_notice = "IMPORTED TELEMETRY DATA • PRESERVED PROVENANCE • MONITORING ONLY • NO ACTUATION AUTHORITY"
+
+        source_hashes = list(getattr(run, "source_file_hashes", []) or [])
+        if not source_hashes and run.config_snapshot_json:
+            try:
+                snap = json.loads(run.config_snapshot_json)
+                if isinstance(snap, dict):
+                    source_hashes = snap.get("source_file_hashes", []) or []
+            except Exception:
+                pass
+
         manifest_data = {
             "run_id": run.run_id,
             "run_name": run.name,
@@ -548,7 +573,8 @@ class CSVBundleExporter:
             "software_version": run.software_version or "0.1.0",
             "is_synthetic": run.is_synthetic,
             "is_truncated": False,
-            "safety_notice": "SYNTHETIC — NOT ASTROBASE DATA • MONITORING ONLY • NO ACTUATION AUTHORITY",
+            "safety_notice": safety_notice,
+            "source_file_hashes": source_hashes,
             "record_counts": counts,
             "bundle_files": file_entries,
         }

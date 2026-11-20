@@ -49,3 +49,5 @@ class TestRunRecord(BaseModel):
     total_events: int = Field(default=0, ge=0)
     notes: str | None = Field(default=None, description="Post-test operator remarks")
     is_synthetic: bool = Field(default=True, description="Strictly True for prototype")
+    source_file_hashes: list[str] = Field(default_factory=list, description="Hashes of imported source files")
+    source_file_path: str | None = Field(default=None, description="Path to primary imported or replayed source file")

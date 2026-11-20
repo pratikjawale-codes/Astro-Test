@@ -249,7 +249,7 @@ class MainWindow(QMainWindow):
         self.view_ml_advisory = MLAdvisoryView(self)
         self.view_alarm_centre = AlarmCentreView(self)
         self.view_reports = ReportsView(self)
-        self.view_admin = AdminAuditView(repository=self.coordinator.repository, parent=self)
+        self.view_admin = AdminAuditView(repository=self.coordinator.repository, coordinator=self.coordinator, parent=self)
 
         nav_items = [
             ("01. Home / Dashboard", self.view_home),

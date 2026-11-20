@@ -32,13 +32,79 @@ from astra_test.contracts.material import (
 class EngineeringCalculationEngine:
     """
     Evaluates preliminary physical engineering equations with G0-G6 verification gates.
-    Enforces that unverified, missing, or out-of-domain properties safely block calculation.
+    Enforces that unverified, missing, out-of-domain, or out-of-validity-range properties
+    safely block calculation or trigger appropriate non-certified statuses.
     """
 
     MANDATORY_DISCLAIMER = (
         "PRELIMINARY ENGINEERING ESTIMATE ONLY — NOT CERTIFIED FOR FLIGHT HARDWARE, "
         "SAFETY INTERLOCK, OR DESIGN SIGN-OFF"
     )
+
+    @classmethod
+    def _validate_finite_inputs(cls, inputs: dict[str, float]) -> tuple[bool, str | None]:
+        """Verifies that all input parameters are finite real numbers (no NaN or Inf)."""
+        for k, v in inputs.items():
+            if not isinstance(v, (int, float)) or math.isnan(v) or math.isinf(v):
+                return False, f"Input parameter '{k}' is non-finite ({v}). Finite real numbers required."
+        return True, None
+
+    @classmethod
+    def _check_temperature_validity(
+        cls,
+        prop: MaterialPropertyRecord,
+        operating_temp_k: float,
+    ) -> tuple[bool, str | None]:
+        """Verifies that operating temperature falls within the qualified validity interval."""
+        if prop.validity_range_temp_k:
+            t_min, t_max = prop.validity_range_temp_k
+            if operating_temp_k < t_min or operating_temp_k > t_max:
+                return False, (
+                    f"Operating temperature ({operating_temp_k:.1f} K) is outside the qualified "
+                    f"validity range [{t_min:.1f} K, {t_max:.1f} K] for property '{prop.property_id.value}'."
+                )
+        return True, None
+
+    @classmethod
+    def _evaluate_uncertainty(
+        cls,
+        prop: MaterialPropertyRecord,
+        warnings: list[str],
+    ) -> tuple[CalculationGateCheck, float]:
+        """Evaluates property uncertainty model and determines relative uncertainty fraction."""
+        unc_str = (prop.uncertainty or "").upper()
+        if not unc_str or unc_str == "UNKNOWN":
+            return (
+                CalculationGateCheck(
+                    gate_id="G5",
+                    gate_name="Uncertainty Gate",
+                    passed=False,
+                    rejection_reason=f"Property '{prop.property_id.value}' uncertainty is UNKNOWN.",
+                ),
+                0.0,
+            )
+
+        if "LOW_CONFIDENCE" in unc_str:
+            warnings.append(f"Property '{prop.property_id.value}' has LOW_CONFIDENCE rating.")
+            rel_unc = 0.20
+        elif "SECONDARY" in unc_str:
+            warnings.append(f"Property '{prop.property_id.value}' requires peer engineering review.")
+            rel_unc = 0.15
+        elif "TYPICAL_NOT_FOR_DESIGN" in unc_str:
+            warnings.append(f"Property '{prop.property_id.value}' is TYPICAL_NOT_FOR_DESIGN (±10% variance).")
+            rel_unc = 0.10
+        elif "NOMINAL" in unc_str:
+            rel_unc = 0.02
+        else:
+            rel_unc = 0.05
+
+        gate = CalculationGateCheck(
+            gate_id="G5",
+            gate_name="Uncertainty Gate",
+            passed=True,
+            rejection_reason=f"Evaluated {prop.uncertainty} (relative uncertainty: ±{rel_unc*100:.1f}%)",
+        )
+        return gate, rel_unc
 
     @classmethod
     def execute(
@@ -57,9 +123,6 @@ class EngineeringCalculationEngine:
         gates: list[CalculationGateCheck] = []
         assumptions: list[str] = []
         warnings: list[str] = []
-        outputs: list[CalculationOutputParam] = []
-        input_params: list[CalculationInputParam] = []
-        property_ids_used: list[str] = []
 
         # Gate G0: Material Identity Verification
         g0_pass = material is not None and bool(material.material_id)
@@ -99,6 +162,26 @@ class EngineeringCalculationEngine:
             )
         )
         if not g2_pass:
+            return CalculationResult(
+                calculation_id=calc_type,
+                status=CalculationStatus.BLOCKED,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings,
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
+
+        # Early Input Finiteness Validation (Gate G3 upfront check)
+        finite_ok, finite_err = cls._validate_finite_inputs(inputs)
+        if not finite_ok:
+            gates.append(
+                CalculationGateCheck(
+                    gate_id="G3",
+                    gate_name="Input Gate (Finiteness)",
+                    passed=False,
+                    rejection_reason=finite_err,
+                )
+            )
             return CalculationResult(
                 calculation_id=calc_type,
                 status=CalculationStatus.BLOCKED,
@@ -209,7 +292,7 @@ class EngineeringCalculationEngine:
                 rejection_reason=None if g1_pass else "Material property 'density' is missing or non-positive.",
             )
         )
-        if not g1_pass:
+        if not g1_pass or prop is None:
             return CalculationResult(
                 calculation_id=CalculationType.MASS_FROM_DENSITY_VOLUME,
                 status=CalculationStatus.BLOCKED,
@@ -220,13 +303,13 @@ class EngineeringCalculationEngine:
             )
 
         volume = inputs.get("volume", 0.0)
-        g3_pass = volume > 0
+        g3_pass = volume > 0 and not math.isnan(volume) and not math.isinf(volume)
         gates.append(
             CalculationGateCheck(
                 gate_id="G3",
                 gate_name="Input Gate (Volume)",
                 passed=g3_pass,
-                rejection_reason=None if g3_pass else "Input parameter 'volume' must be > 0 m³.",
+                rejection_reason=None if g3_pass else "Input parameter 'volume' must be a finite real number > 0 m³.",
             )
         )
         if not g3_pass:
@@ -242,9 +325,19 @@ class EngineeringCalculationEngine:
         assumptions.append("Homogeneous, void-free material volume.")
         gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
 
+        g5_check, rel_unc = cls._evaluate_uncertainty(prop, warnings)
+        gates.append(g5_check)
+
         mass = prop.value_si * volume
-        gates.append(CalculationGateCheck(gate_id="G5", gate_name="Uncertainty Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=True))
+        g6_pass = mass > 0 and not math.isnan(mass) and not math.isinf(mass)
+        gates.append(
+            CalculationGateCheck(
+                gate_id="G6",
+                gate_name="Validation Gate",
+                passed=g6_pass,
+                rejection_reason=None if g6_pass else "Calculated mass is non-physical.",
+            )
+        )
 
         in_params = [
             CalculationInputParam(
@@ -255,11 +348,19 @@ class EngineeringCalculationEngine:
             ),
         ]
         out_params = [
-            CalculationOutputParam(name="mass", value=mass, unit="kg", display_value=mass, display_unit="kg")
+            CalculationOutputParam(
+                name="mass",
+                value=mass,
+                unit="kg",
+                display_value=mass,
+                display_unit="kg",
+                uncertainty_estimate=mass * rel_unc if g5_check.passed else None,
+            )
         ]
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.MASS_FROM_DENSITY_VOLUME,
-            status=CalculationStatus.CALCULATED,
+            status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.DENSITY.value],
             gate_checks=gates,
@@ -287,12 +388,12 @@ class EngineeringCalculationEngine:
         gates.append(
             CalculationGateCheck(
                 gate_id="G1",
-                gate_name="Property Gate (Thermal Expansion)",
+                gate_name="Property Gate (CTE)",
                 passed=g1_pass,
-                rejection_reason=None if g1_pass else "Material property 'thermal_expansion' is missing or non-positive.",
+                rejection_reason=None if g1_pass else "Material property 'cte' is missing or non-positive.",
             )
         )
-        if not g1_pass:
+        if not g1_pass or prop is None:
             return CalculationResult(
                 calculation_id=CalculationType.LINEAR_THERMAL_EXPANSION,
                 status=CalculationStatus.BLOCKED,
@@ -304,13 +405,16 @@ class EngineeringCalculationEngine:
 
         l0 = inputs.get("initial_length", 0.0)
         dt = inputs.get("delta_temperature", 0.0)
-        g3_pass = l0 > 0 and abs(dt) < 5000.0
+        ref_t = inputs.get("temperature_k", prop.temperature_k or 293.15)
+        operating_t = ref_t + dt
+
+        g3_pass = l0 > 0 and not math.isnan(l0) and not math.isnan(dt)
         gates.append(
             CalculationGateCheck(
                 gate_id="G3",
                 gate_name="Input Gate (L0, Delta T)",
                 passed=g3_pass,
-                rejection_reason=None if g3_pass else "Parameter 'initial_length' must be > 0 m.",
+                rejection_reason=None if g3_pass else "Parameter 'initial_length' must be finite and > 0 m.",
             )
         )
         if not g3_pass:
@@ -323,36 +427,65 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
+        # Temperature Validity Range Verification
+        t_ok, t_err = cls._check_temperature_validity(prop, operating_t)
+        gates.append(
+            CalculationGateCheck(
+                gate_id="G4",
+                gate_name="Temperature Domain Gate",
+                passed=t_ok,
+                rejection_reason=t_err,
+            )
+        )
+        if not t_ok:
+            return CalculationResult(
+                calculation_id=CalculationType.LINEAR_THERMAL_EXPANSION,
+                status=CalculationStatus.OUTSIDE_VALIDITY_RANGE,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings + [t_err or ""],
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
+
         assumptions.append("Isotropic thermal expansion; constant coefficient of thermal expansion (alpha).")
         assumptions.append("Unconstrained free expansion without external mechanical boundary reaction.")
-        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
+
+        g5_check, rel_unc = cls._evaluate_uncertainty(prop, warnings)
+        gates.append(g5_check)
 
         delta_l = l0 * prop.value_si * dt
         final_l = l0 + delta_l
 
-        gates.append(CalculationGateCheck(gate_id="G5", gate_name="Uncertainty Gate", passed=True))
-        g6_pass = final_l > 0
+        g6_pass = final_l > 0 and not math.isnan(delta_l) and not math.isinf(delta_l)
         gates.append(
             CalculationGateCheck(
                 gate_id="G6",
                 gate_name="Validation Gate",
                 passed=g6_pass,
-                rejection_reason=None if g6_pass else "Calculated final length is non-positive.",
+                rejection_reason=None if g6_pass else "Calculated final length is non-positive or non-finite.",
             )
         )
 
         in_params = [
             CalculationInputParam(name="initial_length", value=l0, unit="m", canonical_value=l0, canonical_unit="m"),
             CalculationInputParam(name="delta_temperature", value=dt, unit="K", canonical_value=dt, canonical_unit="K"),
-            CalculationInputParam(name="alpha", value=prop.value_si, unit="1/K", canonical_value=prop.value_si, canonical_unit="1/K"),
+            CalculationInputParam(name="cte", value=prop.value_si, unit="1/K", canonical_value=prop.value_si, canonical_unit="1/K"),
         ]
         out_params = [
-            CalculationOutputParam(name="delta_length", value=delta_l, unit="m", display_value=delta_l * 1000.0, display_unit="mm"),
+            CalculationOutputParam(
+                name="delta_length",
+                value=delta_l,
+                unit="m",
+                display_value=delta_l * 1000.0,
+                display_unit="mm",
+                uncertainty_estimate=abs(delta_l * rel_unc) if g5_check.passed else None,
+            ),
             CalculationOutputParam(name="final_length", value=final_l, unit="m", display_value=final_l, display_unit="m"),
         ]
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.LINEAR_THERMAL_EXPANSION,
-            status=CalculationStatus.CALCULATED,
+            status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.CTE.value],
             gate_checks=gates,
@@ -377,8 +510,8 @@ class EngineeringCalculationEngine:
     ) -> CalculationResult:
         prop = cls._get_property(material, MaterialPropertyType.CTE)
         g1_pass = prop is not None and prop.value_si > 0
-        gates.append(CalculationGateCheck(gate_id="G1", gate_name="Property Gate", passed=g1_pass))
-        if not g1_pass:
+        gates.append(CalculationGateCheck(gate_id="G1", gate_name="Property Gate (CTE)", passed=g1_pass))
+        if not g1_pass or prop is None:
             return CalculationResult(
                 calculation_id=CalculationType.VOLUMETRIC_THERMAL_EXPANSION,
                 status=CalculationStatus.BLOCKED,
@@ -390,7 +523,10 @@ class EngineeringCalculationEngine:
 
         v0 = inputs.get("initial_volume", 0.0)
         dt = inputs.get("delta_temperature", 0.0)
-        g3_pass = v0 > 0
+        ref_t = inputs.get("temperature_k", prop.temperature_k or 293.15)
+        operating_t = ref_t + dt
+
+        g3_pass = v0 > 0 and not math.isnan(v0) and not math.isnan(dt)
         gates.append(CalculationGateCheck(gate_id="G3", gate_name="Input Gate", passed=g3_pass))
         if not g3_pass:
             return CalculationResult(
@@ -402,25 +538,47 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
+        t_ok, t_err = cls._check_temperature_validity(prop, operating_t)
+        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Temperature Domain Gate", passed=t_ok, rejection_reason=t_err))
+        if not t_ok:
+            return CalculationResult(
+                calculation_id=CalculationType.VOLUMETRIC_THERMAL_EXPANSION,
+                status=CalculationStatus.OUTSIDE_VALIDITY_RANGE,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings + [t_err or ""],
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
+
         assumptions.append("Isotropic material (volumetric beta approximately 3 * alpha).")
-        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
+        g5_check, rel_unc = cls._evaluate_uncertainty(prop, warnings)
+        gates.append(g5_check)
+
         beta = 3.0 * prop.value_si
         delta_v = v0 * beta * dt
         final_v = v0 + delta_v
-        gates.append(CalculationGateCheck(gate_id="G5", gate_name="Uncertainty Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=final_v > 0))
+        g6_pass = final_v > 0 and not math.isnan(delta_v)
+        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=g6_pass))
 
         in_params = [
             CalculationInputParam(name="initial_volume", value=v0, unit="m³", canonical_value=v0, canonical_unit="m³"),
             CalculationInputParam(name="delta_temperature", value=dt, unit="K", canonical_value=dt, canonical_unit="K"),
         ]
         out_params = [
-            CalculationOutputParam(name="delta_volume", value=delta_v, unit="m³", display_value=delta_v, display_unit="m³"),
+            CalculationOutputParam(
+                name="delta_volume",
+                value=delta_v,
+                unit="m³",
+                display_value=delta_v,
+                display_unit="m³",
+                uncertainty_estimate=abs(delta_v * rel_unc) if g5_check.passed else None,
+            ),
             CalculationOutputParam(name="final_volume", value=final_v, unit="m³", display_value=final_v, display_unit="m³"),
         ]
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.VOLUMETRIC_THERMAL_EXPANSION,
-            status=CalculationStatus.CALCULATED,
+            status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.CTE.value],
             gate_checks=gates,
@@ -446,7 +604,7 @@ class EngineeringCalculationEngine:
         prop = cls._get_property(material, MaterialPropertyType.THERMAL_CONDUCTIVITY)
         g1_pass = prop is not None and prop.value_si > 0
         gates.append(CalculationGateCheck(gate_id="G1", gate_name="Property Gate (Thermal Conductivity)", passed=g1_pass))
-        if not g1_pass:
+        if not g1_pass or prop is None:
             return CalculationResult(
                 calculation_id=CalculationType.STEADY_CONDUCTION_1D,
                 status=CalculationStatus.BLOCKED,
@@ -459,7 +617,10 @@ class EngineeringCalculationEngine:
         area = inputs.get("area", 0.0)
         thickness = inputs.get("thickness", 0.0)
         dt = inputs.get("delta_temperature", 0.0)
-        g3_pass = area > 0 and thickness > 0
+        ref_t = inputs.get("temperature_k", prop.temperature_k or 293.15)
+        operating_t = ref_t + dt / 2.0  # Mean conduction temperature
+
+        g3_pass = area > 0 and thickness > 0 and not math.isnan(area) and not math.isnan(thickness) and not math.isnan(dt)
         gates.append(CalculationGateCheck(gate_id="G3", gate_name="Input Gate", passed=g3_pass))
         if not g3_pass:
             return CalculationResult(
@@ -471,11 +632,25 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
+        t_ok, t_err = cls._check_temperature_validity(prop, operating_t)
+        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Temperature Domain Gate", passed=t_ok, rejection_reason=t_err))
+        if not t_ok:
+            return CalculationResult(
+                calculation_id=CalculationType.STEADY_CONDUCTION_1D,
+                status=CalculationStatus.OUTSIDE_VALIDITY_RANGE,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings + [t_err or ""],
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
+
         assumptions.append("Fourier's law 1D steady-state conduction; no internal heat generation.")
-        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
+        g5_check, rel_unc = cls._evaluate_uncertainty(prop, warnings)
+        gates.append(g5_check)
+
         q_dot = prop.value_si * area * dt / thickness
-        gates.append(CalculationGateCheck(gate_id="G5", gate_name="Uncertainty Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=True))
+        g6_pass = not math.isnan(q_dot) and not math.isinf(q_dot)
+        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=g6_pass))
 
         in_params = [
             CalculationInputParam(name="area", value=area, unit="m²", canonical_value=area, canonical_unit="m²"),
@@ -483,11 +658,19 @@ class EngineeringCalculationEngine:
             CalculationInputParam(name="delta_temperature", value=dt, unit="K", canonical_value=dt, canonical_unit="K"),
         ]
         out_params = [
-            CalculationOutputParam(name="heat_transfer_rate", value=q_dot, unit="W", display_value=q_dot, display_unit="W")
+            CalculationOutputParam(
+                name="heat_transfer_rate",
+                value=q_dot,
+                unit="W",
+                display_value=q_dot,
+                display_unit="W",
+                uncertainty_estimate=abs(q_dot * rel_unc) if g5_check.passed else None,
+            )
         ]
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.STEADY_CONDUCTION_1D,
-            status=CalculationStatus.CALCULATED,
+            status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.THERMAL_CONDUCTIVITY.value],
             gate_checks=gates,
@@ -513,7 +696,7 @@ class EngineeringCalculationEngine:
         prop = cls._get_property(material, MaterialPropertyType.SPECIFIC_HEAT)
         g1_pass = prop is not None and prop.value_si > 0
         gates.append(CalculationGateCheck(gate_id="G1", gate_name="Property Gate (Specific Heat)", passed=g1_pass))
-        if not g1_pass:
+        if not g1_pass or prop is None:
             return CalculationResult(
                 calculation_id=CalculationType.THERMAL_ENERGY,
                 status=CalculationStatus.BLOCKED,
@@ -525,7 +708,10 @@ class EngineeringCalculationEngine:
 
         mass = inputs.get("mass", 0.0)
         dt = inputs.get("delta_temperature", 0.0)
-        g3_pass = mass > 0
+        ref_t = inputs.get("temperature_k", prop.temperature_k or 293.15)
+        operating_t = ref_t + dt
+
+        g3_pass = mass > 0 and not math.isnan(mass) and not math.isnan(dt)
         gates.append(CalculationGateCheck(gate_id="G3", gate_name="Input Gate (Mass)", passed=g3_pass))
         if not g3_pass:
             return CalculationResult(
@@ -537,22 +723,44 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
+        t_ok, t_err = cls._check_temperature_validity(prop, operating_t)
+        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Temperature Domain Gate", passed=t_ok, rejection_reason=t_err))
+        if not t_ok:
+            return CalculationResult(
+                calculation_id=CalculationType.THERMAL_ENERGY,
+                status=CalculationStatus.OUTSIDE_VALIDITY_RANGE,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings + [t_err or ""],
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
+
         assumptions.append("Constant specific heat cp over delta T; no phase transitions.")
-        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
+        g5_check, rel_unc = cls._evaluate_uncertainty(prop, warnings)
+        gates.append(g5_check)
+
         q = mass * prop.value_si * dt
-        gates.append(CalculationGateCheck(gate_id="G5", gate_name="Uncertainty Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=True))
+        g6_pass = not math.isnan(q) and not math.isinf(q)
+        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=g6_pass))
 
         in_params = [
             CalculationInputParam(name="mass", value=mass, unit="kg", canonical_value=mass, canonical_unit="kg"),
             CalculationInputParam(name="delta_temperature", value=dt, unit="K", canonical_value=dt, canonical_unit="K"),
         ]
         out_params = [
-            CalculationOutputParam(name="thermal_energy", value=q, unit="J", display_value=q / 1000.0, display_unit="kJ")
+            CalculationOutputParam(
+                name="thermal_energy",
+                value=q,
+                unit="J",
+                display_value=q / 1000.0,
+                display_unit="kJ",
+                uncertainty_estimate=abs(q * rel_unc) if g5_check.passed else None,
+            )
         ]
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.THERMAL_ENERGY,
-            status=CalculationStatus.CALCULATED,
+            status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.SPECIFIC_HEAT.value],
             gate_checks=gates,
@@ -578,7 +786,7 @@ class EngineeringCalculationEngine:
         prop = cls._get_property(material, MaterialPropertyType.ELASTIC_MODULUS)
         g1_pass = prop is not None and prop.value_si > 0
         gates.append(CalculationGateCheck(gate_id="G1", gate_name="Property Gate (Elastic Modulus)", passed=g1_pass))
-        if not g1_pass:
+        if not g1_pass or prop is None:
             return CalculationResult(
                 calculation_id=CalculationType.ELASTIC_AXIAL_STRESS_STRAIN,
                 status=CalculationStatus.BLOCKED,
@@ -590,8 +798,15 @@ class EngineeringCalculationEngine:
 
         force = inputs.get("force", 0.0)
         area = inputs.get("area", 0.0)
-        g3_pass = area > 0
-        gates.append(CalculationGateCheck(gate_id="G3", gate_name="Input Gate (Area)", passed=g3_pass))
+        g3_pass = area > 0 and not math.isnan(force) and not math.isnan(area) and not math.isinf(force) and not math.isinf(area)
+        gates.append(
+            CalculationGateCheck(
+                gate_id="G3",
+                gate_name="Input Gate (Force, Area)",
+                passed=g3_pass,
+                rejection_reason=None if g3_pass else "Parameters 'force' and 'area' must be finite numbers; area must be > 0 m².",
+            )
+        )
         if not g3_pass:
             return CalculationResult(
                 calculation_id=CalculationType.ELASTIC_AXIAL_STRESS_STRAIN,
@@ -603,6 +818,11 @@ class EngineeringCalculationEngine:
             )
 
         assumptions.append("Uniaxial uniform stress distribution; small elastic strains (epsilon < 0.2%).")
+        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
+
+        g5_check, rel_unc = cls._evaluate_uncertainty(prop, warnings)
+        gates.append(g5_check)
+
         stress = force / area
         strain = stress / prop.value_si
 
@@ -610,21 +830,35 @@ class EngineeringCalculationEngine:
         if yield_prop and abs(stress) > yield_prop.value_si:
             warnings.append(f"Applied stress ({stress/1e6:.1f} MPa) exceeds yield strength ({yield_prop.value_si/1e6:.1f} MPa). Plastic deformation occurs.")
 
-        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G5", gate_name="Uncertainty Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=True))
+        g6_pass = not math.isnan(stress) and not math.isnan(strain) and not math.isinf(stress)
+        gates.append(
+            CalculationGateCheck(
+                gate_id="G6",
+                gate_name="Validation Gate",
+                passed=g6_pass,
+                rejection_reason=None if g6_pass else "Calculated stress or strain is non-finite.",
+            )
+        )
 
         in_params = [
             CalculationInputParam(name="force", value=force, unit="N", canonical_value=force, canonical_unit="N"),
             CalculationInputParam(name="area", value=area, unit="m²", canonical_value=area, canonical_unit="m²"),
         ]
         out_params = [
-            CalculationOutputParam(name="stress", value=stress, unit="Pa", display_value=stress / 1e6, display_unit="MPa"),
+            CalculationOutputParam(
+                name="stress",
+                value=stress,
+                unit="Pa",
+                display_value=stress / 1e6,
+                display_unit="MPa",
+                uncertainty_estimate=abs(stress * rel_unc) if g5_check.passed else None,
+            ),
             CalculationOutputParam(name="strain", value=strain, unit="m/m", display_value=strain * 1e6, display_unit="microstrain"),
         ]
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.ELASTIC_AXIAL_STRESS_STRAIN,
-            status=CalculationStatus.CALCULATED,
+            status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.ELASTIC_MODULUS.value],
             gate_checks=gates,
@@ -650,8 +884,8 @@ class EngineeringCalculationEngine:
         e_prop = cls._get_property(material, MaterialPropertyType.ELASTIC_MODULUS)
         a_prop = cls._get_property(material, MaterialPropertyType.CTE)
         g1_pass = (e_prop is not None and e_prop.value_si > 0) and (a_prop is not None and a_prop.value_si > 0)
-        gates.append(CalculationGateCheck(gate_id="G1", gate_name="Property Gate (E and Alpha)", passed=g1_pass))
-        if not g1_pass:
+        gates.append(CalculationGateCheck(gate_id="G1", gate_name="Property Gate (E and CTE)", passed=g1_pass))
+        if not g1_pass or e_prop is None or a_prop is None:
             return CalculationResult(
                 calculation_id=CalculationType.IDEAL_CONSTRAINED_THERMAL_STRESS,
                 status=CalculationStatus.BLOCKED,
@@ -662,24 +896,59 @@ class EngineeringCalculationEngine:
             )
 
         dt = inputs.get("delta_temperature", 0.0)
-        gates.append(CalculationGateCheck(gate_id="G3", gate_name="Input Gate (Delta T)", passed=True))
+        ref_t = inputs.get("temperature_k", a_prop.temperature_k or 293.15)
+        operating_t = ref_t + dt
+
+        g3_pass = not math.isnan(dt) and not math.isinf(dt)
+        gates.append(CalculationGateCheck(gate_id="G3", gate_name="Input Gate (Delta T)", passed=g3_pass))
+        if not g3_pass:
+            return CalculationResult(
+                calculation_id=CalculationType.IDEAL_CONSTRAINED_THERMAL_STRESS,
+                status=CalculationStatus.BLOCKED,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings,
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
+
+        t_ok, t_err = cls._check_temperature_validity(a_prop, operating_t)
+        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Temperature Domain Gate", passed=t_ok, rejection_reason=t_err))
+        if not t_ok:
+            return CalculationResult(
+                calculation_id=CalculationType.IDEAL_CONSTRAINED_THERMAL_STRESS,
+                status=CalculationStatus.OUTSIDE_VALIDITY_RANGE,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings + [t_err or ""],
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
 
         assumptions.append("Rigid 1D boundary constraints (zero axial displacement allowed).")
-        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
+
+        g5_check, rel_unc = cls._evaluate_uncertainty(a_prop, warnings)
+        gates.append(g5_check)
 
         thermal_stress = -e_prop.value_si * a_prop.value_si * dt
-        gates.append(CalculationGateCheck(gate_id="G5", gate_name="Uncertainty Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=True))
+        g6_pass = not math.isnan(thermal_stress) and not math.isinf(thermal_stress)
+        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=g6_pass))
 
         in_params = [
             CalculationInputParam(name="delta_temperature", value=dt, unit="K", canonical_value=dt, canonical_unit="K")
         ]
         out_params = [
-            CalculationOutputParam(name="constrained_thermal_stress", value=thermal_stress, unit="Pa", display_value=thermal_stress / 1e6, display_unit="MPa")
+            CalculationOutputParam(
+                name="constrained_thermal_stress",
+                value=thermal_stress,
+                unit="Pa",
+                display_value=thermal_stress / 1e6,
+                display_unit="MPa",
+                uncertainty_estimate=abs(thermal_stress * rel_unc) if g5_check.passed else None,
+            )
         ]
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.IDEAL_CONSTRAINED_THERMAL_STRESS,
-            status=CalculationStatus.CALCULATED,
+            status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.ELASTIC_MODULUS.value, MaterialPropertyType.CTE.value],
             gate_checks=gates,
@@ -705,7 +974,7 @@ class EngineeringCalculationEngine:
         prop = cls._get_property(material, MaterialPropertyType.THERMAL_CONDUCTIVITY)
         g1_pass = prop is not None and prop.value_si > 0
         gates.append(CalculationGateCheck(gate_id="G1", gate_name="Property Gate (Thermal Conductivity)", passed=g1_pass))
-        if not g1_pass:
+        if not g1_pass or prop is None:
             return CalculationResult(
                 calculation_id=CalculationType.THERMAL_RESISTANCE,
                 status=CalculationStatus.BLOCKED,
@@ -717,7 +986,7 @@ class EngineeringCalculationEngine:
 
         thickness = inputs.get("thickness", 0.0)
         area = inputs.get("area", 0.0)
-        g3_pass = thickness > 0 and area > 0
+        g3_pass = thickness > 0 and area > 0 and not math.isnan(thickness) and not math.isnan(area)
         gates.append(CalculationGateCheck(gate_id="G3", gate_name="Input Gate", passed=g3_pass))
         if not g3_pass:
             return CalculationResult(
@@ -730,21 +999,33 @@ class EngineeringCalculationEngine:
             )
 
         assumptions.append("Planar 1D conduction geometry; negligible contact resistance.")
-        r_th = thickness / (prop.value_si * area)
         gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G5", gate_name="Uncertainty Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=True))
+
+        g5_check, rel_unc = cls._evaluate_uncertainty(prop, warnings)
+        gates.append(g5_check)
+
+        r_th = thickness / (prop.value_si * area)
+        g6_pass = r_th > 0 and not math.isnan(r_th)
+        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=g6_pass))
 
         in_params = [
             CalculationInputParam(name="thickness", value=thickness, unit="m", canonical_value=thickness, canonical_unit="m"),
             CalculationInputParam(name="area", value=area, unit="m²", canonical_value=area, canonical_unit="m²"),
         ]
         out_params = [
-            CalculationOutputParam(name="thermal_resistance", value=r_th, unit="K/W", display_value=r_th, display_unit="K/W")
+            CalculationOutputParam(
+                name="thermal_resistance",
+                value=r_th,
+                unit="K/W",
+                display_value=r_th,
+                display_unit="K/W",
+                uncertainty_estimate=abs(r_th * rel_unc) if g5_check.passed else None,
+            )
         ]
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.THERMAL_RESISTANCE,
-            status=CalculationStatus.CALCULATED,
+            status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.THERMAL_CONDUCTIVITY.value],
             gate_checks=gates,
@@ -770,7 +1051,7 @@ class EngineeringCalculationEngine:
         prop = cls._get_property(material, MaterialPropertyType.YIELD_STRENGTH)
         g1_pass = prop is not None and prop.value_si > 0
         gates.append(CalculationGateCheck(gate_id="G1", gate_name="Property Gate (Yield Strength)", passed=g1_pass))
-        if not g1_pass:
+        if not g1_pass or prop is None:
             return CalculationResult(
                 calculation_id=CalculationType.SAFETY_FACTOR,
                 status=CalculationStatus.BLOCKED,
@@ -781,7 +1062,7 @@ class EngineeringCalculationEngine:
             )
 
         applied_stress = inputs.get("applied_stress", 0.0)
-        g3_pass = applied_stress > 0
+        g3_pass = applied_stress > 0 and not math.isnan(applied_stress) and not math.isinf(applied_stress)
         gates.append(CalculationGateCheck(gate_id="G3", gate_name="Input Gate (Applied Stress)", passed=g3_pass))
         if not g3_pass:
             return CalculationResult(
@@ -794,27 +1075,38 @@ class EngineeringCalculationEngine:
             )
 
         assumptions.append("Yield strength based on 0.2% offset typical room temperature value.")
-        sf = prop.value_si / applied_stress
+        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
 
+        g5_check, rel_unc = cls._evaluate_uncertainty(prop, warnings)
+        gates.append(g5_check)
+
+        sf = prop.value_si / applied_stress
         if sf < 1.0:
             warnings.append(f"SAFETY VIOLATION: Factor of Safety ({sf:.2f}) < 1.0. Yield threshold exceeded!")
         elif sf < 1.5:
             warnings.append(f"ADVISORY WARNING: Factor of Safety ({sf:.2f}) is below standard aerospace design margin (1.5).")
 
-        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G5", gate_name="Uncertainty Gate", passed=True))
-        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=True))
+        g6_pass = sf > 0 and not math.isnan(sf)
+        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=g6_pass))
 
         in_params = [
             CalculationInputParam(name="applied_stress", value=applied_stress, unit="Pa", canonical_value=applied_stress, canonical_unit="Pa"),
             CalculationInputParam(name="yield_strength", value=prop.value_si, unit="Pa", canonical_value=prop.value_si, canonical_unit="Pa"),
         ]
         out_params = [
-            CalculationOutputParam(name="safety_factor", value=sf, unit="dimensionless", display_value=sf, display_unit="")
+            CalculationOutputParam(
+                name="safety_factor",
+                value=sf,
+                unit="dimensionless",
+                display_value=sf,
+                display_unit="",
+                uncertainty_estimate=abs(sf * rel_unc) if g5_check.passed else None,
+            )
         ]
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.SAFETY_FACTOR,
-            status=CalculationStatus.CALCULATED,
+            status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.YIELD_STRENGTH.value],
             gate_checks=gates,

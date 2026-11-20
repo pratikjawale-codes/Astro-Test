@@ -91,7 +91,7 @@ class DeterministicSimulator:
                 quantity=chan_cfg.canonical_quantity,
                 pressure_reference=pref,
             )
-            return round(conv.canonical_value, 6), conv.canonical_unit
+            return float(conv.canonical_value), conv.canonical_unit
         except Exception as exc:
             logger.warning("Canonical SI conversion failed for %s: %s", chan_cfg.channel_id, exc)
             return eng_val, chan_cfg.canonical_unit or chan_cfg.engineering_unit

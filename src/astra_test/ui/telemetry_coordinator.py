@@ -102,11 +102,36 @@ class TelemetryCoordinator(QObject):
 
         # Reset alarm engine and prepare historical configuration snapshot
         self.alarm_engine.reset(run_id=run_id)
+
+        # Link source file provenance and hash if acquiring from file/replay
+        source_hashes: list[str] = []
+        source_path: str | None = None
+        if hasattr(self.source, "file_hash") and self.source.file_hash:
+            source_hashes.append(str(self.source.file_hash))
+        if hasattr(self.source, "csv_path") and self.source.csv_path:
+            source_path = str(self.source.csv_path)
+            try:
+                from astra_test.acquisition.csv_replay_source import archive_source_file, compute_file_sha256
+                if not source_hashes and Path(source_path).exists():
+                    h = compute_file_sha256(Path(source_path))
+                    source_hashes.append(h)
+                    self.source.file_hash = h
+                if Path(source_path).exists():
+                    archived = archive_source_file(source_path, run_id=run_id)
+                    self.source.archived_copy_path = archived
+            except Exception as exc:
+                logger.warning("Could not archive source file for run %s: %s", run_id, exc)
+
         snapshot_dict = {
             "channels": [ch.model_dump(mode="json") for ch in self.channels.values()],
             "rules": [rule.model_dump(mode="json") for rule in self.alarm_engine.rules.values()],
             "snapshot_timestamp": datetime.now(timezone.utc).isoformat(),
         }
+        if source_hashes:
+            snapshot_dict["source_file_hashes"] = source_hashes
+        if source_path:
+            snapshot_dict["source_file_path"] = source_path
+
         config_snapshot_json = json.dumps(snapshot_dict)
 
         self._active_run = TestRunRecord(
@@ -117,10 +142,23 @@ class TelemetryCoordinator(QObject):
             start_time=datetime.now(timezone.utc),
             config_snapshot_json=config_snapshot_json,
             is_synthetic=is_synthetic,
+            source_file_hashes=source_hashes,
+            source_file_path=source_path,
         )
 
         # Persist run and channels into SQLite
         self.repository.create_run(self._active_run)
+        if source_hashes:
+            self.repository.log_audit(
+                AuditEvent(
+                    actor=operator,
+                    action="LINK_SOURCE_PROVENANCE",
+                    object_type="RUN",
+                    object_id=run_id,
+                    timestamp=datetime.now(timezone.utc),
+                    reason=f"Linked source file provenance ({source_path}) with SHA-256: {source_hashes[0]}",
+                )
+            )
         self.repository.register_channels(run_id, list(self.channels.values()))
 
         # Persist default rules for run into repository

@@ -268,6 +268,7 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.combo_tz = QComboBox()
         self.combo_tz.addItems(["UTC", "Local"])
         self.combo_tz.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
+        self.combo_tz.currentIndexChanged.connect(self._on_inspect_csv)
         opts_row.addWidget(self.combo_tz)
 
         self.chk_is_synthetic = QCheckBox("Synthetic Simulation Data (Uncheck for physical/imported test data)")
@@ -477,7 +478,8 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         delim = self.combo_delimiter.currentData() or ","
         enc = self.combo_encoding.currentText()
-        tz_sel = timezone.utc
+        tz_choice = self.combo_tz.currentText()
+        tz_sel = datetime.now().astimezone().tzinfo if tz_choice == "Local" else timezone.utc
 
         info = CsvReplaySource.inspect_csv(
             path_str,
@@ -502,6 +504,7 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         tot = info["total_rows"]
         self.lbl_rows.setText(f"Rows: {tot:,} (Pass - All Rows Validated)")
+        self.lbl_tz.setText(f"Timezone: Confirmed {tz_choice}")
 
         preview = info.get("preview_rows", [])
         self.csv_preview_table.setRowCount(len(preview))
@@ -523,9 +526,17 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         delim = self.combo_delimiter.currentData() or ","
         enc = self.combo_encoding.currentText()
+        tz_choice = self.combo_tz.currentText()
+        tz_sel = datetime.now().astimezone().tzinfo if tz_choice == "Local" else timezone.utc
         is_syn = self.chk_is_synthetic.isChecked()
 
-        info = CsvReplaySource.inspect_csv(path_str, max_preview=1, delimiter=delim, encoding=enc)
+        info = CsvReplaySource.inspect_csv(
+            path_str,
+            max_preview=1,
+            delimiter=delim,
+            encoding=enc,
+            default_timezone=tz_sel,
+        )
         if not info.get("valid"):
             self.lbl_active_source_status.setText(f"Error: {info.get('error', 'CSV file failed integrity check')}")
             self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
@@ -541,6 +552,7 @@ class AcquisitionSetupView(BasePlaceholderView):
                 playback_speed=1.0,
                 delimiter=delim,
                 encoding=enc,
+                default_timezone=tz_sel,
                 is_synthetic=is_syn,
                 archived_copy_path=archived_path,
             )

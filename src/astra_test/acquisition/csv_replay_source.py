@@ -6,7 +6,7 @@ import logging
 import shutil
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Callable
 
@@ -80,7 +80,7 @@ class CsvReplaySource(BaseAcquisitionSource):
         csv_path: Path | str,
         playback_speed: float = 1.0,
         source_id: str = "CSV_REPLAY_01",
-        default_timezone: timezone = timezone.utc,
+        default_timezone: tzinfo = timezone.utc,
         override_run_id: str | None = None,
         delimiter: str = ",",
         encoding: str = "utf-8",
@@ -215,11 +215,15 @@ class CsvReplaySource(BaseAcquisitionSource):
 
                 src_ts = datetime.fromisoformat(row["source_timestamp"])
                 if src_ts.tzinfo is None:
-                    src_ts = src_ts.replace(tzinfo=self.default_timezone)
+                    src_ts = src_ts.replace(tzinfo=self.default_timezone).astimezone(timezone.utc)
+                else:
+                    src_ts = src_ts.astimezone(timezone.utc)
 
                 rx_ts = datetime.fromisoformat(row["receive_timestamp"])
                 if rx_ts.tzinfo is None:
-                    rx_ts = rx_ts.replace(tzinfo=self.default_timezone)
+                    rx_ts = rx_ts.replace(tzinfo=self.default_timezone).astimezone(timezone.utc)
+                else:
+                    rx_ts = rx_ts.astimezone(timezone.utc)
 
                 can_val = float(row["canonical_value"]) if row.get("canonical_value") is not None and row.get("canonical_value") != "" else None
                 can_unit = row.get("canonical_unit") or None
@@ -253,7 +257,7 @@ class CsvReplaySource(BaseAcquisitionSource):
         max_preview: int = 5,
         delimiter: str = ",",
         encoding: str = "utf-8",
-        default_timezone: timezone = timezone.utc,
+        default_timezone: tzinfo = timezone.utc,
         column_mapping: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """
@@ -320,14 +324,18 @@ class CsvReplaySource(BaseAcquisitionSource):
                             raise ValueError("Missing source_timestamp")
                         src_ts = datetime.fromisoformat(src_str)
                         if src_ts.tzinfo is None:
-                            src_ts = src_ts.replace(tzinfo=default_timezone)
+                            src_ts = src_ts.replace(tzinfo=default_timezone).astimezone(timezone.utc)
+                        else:
+                            src_ts = src_ts.astimezone(timezone.utc)
 
                         rx_str = row.get("receive_timestamp")
                         if not rx_str:
                             raise ValueError("Missing receive_timestamp")
                         rx_ts = datetime.fromisoformat(rx_str)
                         if rx_ts.tzinfo is None:
-                            rx_ts = rx_ts.replace(tzinfo=default_timezone)
+                            rx_ts = rx_ts.replace(tzinfo=default_timezone).astimezone(timezone.utc)
+                        else:
+                            rx_ts = rx_ts.astimezone(timezone.utc)
 
                         int(row["sequence_number"])
                         float(row["raw_value"])
