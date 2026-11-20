@@ -368,14 +368,20 @@ class MainWindow(QMainWindow):
     def _on_navigation_clicked(self, view_id: int) -> None:
         if 0 <= view_id < self.views_stack.count():
             self.views_stack.setCurrentIndex(view_id)
-            if view_id == 2:  # UI-03 Run Manager
+            if view_id == 1:  # UI-02 Sources & Acquisition
+                self.view_acq_setup.refresh_runs_list()
+            elif view_id == 2:  # UI-03 Run Manager
                 self.view_test_runs.refresh_runs_table()
+            elif view_id == 3:  # UI-04 Channel & Sensor Registry
+                self.view_sensor_registry.refresh_sensors_table()
             elif view_id == 5:  # UI-06 Analysis Workspace
                 self.view_run_analysis.refresh_runs_list()
             elif view_id == 6:  # UI-07 Run Comparison
                 self.view_run_comparison.refresh_runs()
             elif view_id == 7:  # UI-08 ML Advisory
                 self.view_ml_advisory.refresh_runs()
+            elif view_id == 8:  # UI-09 Event & Diagnostics
+                self.view_alarm_centre.refresh_runs_list()
             elif view_id == 9:  # UI-10 Report Builder
                 self.view_reports.refresh_runs_list()
                 self.view_reports.refresh_history_table()

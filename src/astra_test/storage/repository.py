@@ -84,10 +84,18 @@ class TelemetryRepository:
         with self.db.transaction() as cur:
             cur.execute(
                 """
-                INSERT OR REPLACE INTO calibration_records (
+                INSERT INTO calibration_records (
                     calibration_id, sensor_id, version_tag, polynomial_coefficients_json,
                     uncertainty_estimate, valid_from, valid_until, source_document
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(calibration_id) DO UPDATE SET
+                    sensor_id=excluded.sensor_id,
+                    version_tag=excluded.version_tag,
+                    polynomial_coefficients_json=excluded.polynomial_coefficients_json,
+                    uncertainty_estimate=excluded.uncertainty_estimate,
+                    valid_from=excluded.valid_from,
+                    valid_until=excluded.valid_until,
+                    source_document=excluded.source_document
                 """,
                 (
                     calibration_id,
@@ -161,11 +169,24 @@ class TelemetryRepository:
 
                 cur.execute(
                     """
-                    INSERT OR REPLACE INTO channels (
+                    INSERT INTO channels (
                         channel_id, run_id, label, quantity, raw_unit, engineering_unit,
                         expected_rate_hz, min_range, max_range, sensor_id,
                         source_adapter, calibration_version, enabled, is_synthetic
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, channel_id) DO UPDATE SET
+                        label=excluded.label,
+                        quantity=excluded.quantity,
+                        raw_unit=excluded.raw_unit,
+                        engineering_unit=excluded.engineering_unit,
+                        expected_rate_hz=excluded.expected_rate_hz,
+                        min_range=excluded.min_range,
+                        max_range=excluded.max_range,
+                        sensor_id=excluded.sensor_id,
+                        source_adapter=excluded.source_adapter,
+                        calibration_version=excluded.calibration_version,
+                        enabled=excluded.enabled,
+                        is_synthetic=excluded.is_synthetic
                     """,
                     (
                         ch.channel_id,
@@ -654,11 +675,22 @@ class TelemetryRepository:
         with self.db.transaction() as cur:
             cur.execute(
                 """
-                INSERT OR REPLACE INTO alarm_rules (
+                INSERT INTO alarm_rules (
                     rule_id, rule_version, channel_id, rule_type, severity,
                     threshold_value, persistence_seconds, hysteresis_value,
                     description, is_active, is_synthetic
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(rule_id) DO UPDATE SET
+                    rule_version=excluded.rule_version,
+                    channel_id=excluded.channel_id,
+                    rule_type=excluded.rule_type,
+                    severity=excluded.severity,
+                    threshold_value=excluded.threshold_value,
+                    persistence_seconds=excluded.persistence_seconds,
+                    hysteresis_value=excluded.hysteresis_value,
+                    description=excluded.description,
+                    is_active=excluded.is_active,
+                    is_synthetic=excluded.is_synthetic
                 """,
                 (
                     rule_id,
