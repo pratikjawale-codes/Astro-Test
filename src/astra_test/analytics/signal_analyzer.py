@@ -34,9 +34,25 @@ class SignalAnalyzer:
     """
 
     @staticmethod
+    def _extract_val(r: MeasurementRecord, use_canonical_si: bool = False) -> float:
+        """Extracts numerical value: canonical SI if requested and available, else engineering value."""
+        if use_canonical_si and getattr(r, "canonical_value", None) is not None:
+            return r.canonical_value
+        return r.engineering_value
+
+    @staticmethod
+    def _extract_unit(r: MeasurementRecord, use_canonical_si: bool = False) -> str:
+        """Extracts unit string: canonical SI if requested and available, else engineering unit."""
+        if use_canonical_si and getattr(r, "canonical_unit", None):
+            return r.canonical_unit
+        return r.engineering_unit
+
+    @classmethod
     def _filter_records(
+        cls,
         records: Sequence[MeasurementRecord],
         filter_invalid: bool = True,
+        use_canonical_si: bool = False,
     ) -> tuple[list[MeasurementRecord], int, int]:
         """
         Filters measurement records by quality and finite values.
@@ -44,18 +60,21 @@ class SignalAnalyzer:
         """
         total_count = len(records)
         if not filter_invalid:
-            valid_recs = [r for r in records if math.isfinite(r.engineering_value)]
+            valid_recs = [r for r in records if math.isfinite(cls._extract_val(r, use_canonical_si))]
         else:
             valid_recs = [
                 r for r in records
-                if math.isfinite(r.engineering_value) and (r.quality_status == QualityStatus.GOOD or r.quality_status == 0)
+                if math.isfinite(cls._extract_val(r, use_canonical_si))
+                and (r.quality_status == QualityStatus.GOOD or r.quality_status == 0)
             ]
         invalid_count = total_count - len(valid_recs)
         return valid_recs, total_count, invalid_count
 
-    @staticmethod
+    @classmethod
     def _prepare_uniform_signal(
+        cls,
         valid_records: Sequence[MeasurementRecord],
+        use_canonical_si: bool = False,
     ) -> tuple[np.ndarray, float]:
         """
         Prepares a uniformly sampled signal from valid records.
@@ -67,7 +86,7 @@ class SignalAnalyzer:
         """
         t0 = valid_records[0].source_timestamp
         t_sources = np.array([(r.source_timestamp - t0).total_seconds() for r in valid_records], dtype=np.float64)
-        y_vals = np.array([r.engineering_value for r in valid_records], dtype=np.float64)
+        y_vals = np.array([cls._extract_val(r, use_canonical_si) for r in valid_records], dtype=np.float64)
 
         order = np.argsort(t_sources)
         t_sources = t_sources[order]
@@ -111,6 +130,7 @@ class SignalAnalyzer:
         records: Sequence[MeasurementRecord],
         filter_invalid: bool = True,
         is_truncated: bool = False,
+        use_canonical_si: bool = False,
     ) -> SignalStatisticsResult:
         """
         Calculates comprehensive summary statistics for a sequence of measurement records:
@@ -123,7 +143,9 @@ class SignalAnalyzer:
         if not records:
             raise ValueError("Cannot compute statistics on empty measurement records.")
 
-        valid_records, total_count, invalid_count = cls._filter_records(records, filter_invalid=filter_invalid)
+        valid_records, total_count, invalid_count = cls._filter_records(
+            records, filter_invalid=filter_invalid, use_canonical_si=use_canonical_si
+        )
         if not valid_records:
             raise ValueError(
                 f"No valid measurement records remain after quality filtering (total={total_count}, invalid={invalid_count})."
@@ -131,10 +153,10 @@ class SignalAnalyzer:
 
         channel_id = valid_records[0].channel_id
         sensor_id = valid_records[0].sensor_id
-        unit = valid_records[0].engineering_unit
+        unit = cls._extract_unit(valid_records[0], use_canonical_si=use_canonical_si)
 
         # Extract values and timestamps
-        y = np.array([r.engineering_value for r in valid_records], dtype=np.float64)
+        y = np.array([cls._extract_val(r, use_canonical_si=use_canonical_si) for r in valid_records], dtype=np.float64)
         t_sources = [r.source_timestamp for r in valid_records]
         n_samples = len(y)
 
@@ -211,6 +233,7 @@ class SignalAnalyzer:
         window: str = "boxcar",
         detrend: bool = True,
         filter_invalid: bool = True,
+        use_canonical_si: bool = False,
     ) -> FFTAnalysisResult:
         """
         Computes the single-sided Discrete Fourier Transform (FFT) amplitude spectrum:
@@ -221,17 +244,19 @@ class SignalAnalyzer:
         if len(records) < 4:
             raise ValueError("At least 4 samples required to compute FFT amplitude spectrum.")
 
-        valid_records, total_count, invalid_count = cls._filter_records(records, filter_invalid=filter_invalid)
+        valid_records, total_count, invalid_count = cls._filter_records(
+            records, filter_invalid=filter_invalid, use_canonical_si=use_canonical_si
+        )
         if len(valid_records) < 4:
             raise ValueError(
                 f"At least 4 valid samples required after quality filtering to compute FFT spectrum (valid={len(valid_records)}, total={total_count})."
             )
 
         channel_id = valid_records[0].channel_id
-        unit = valid_records[0].engineering_unit
+        unit = cls._extract_unit(valid_records[0], use_canonical_si=use_canonical_si)
 
         # Prepare uniform signal (resampling onto documented uniform time grid if dropouts/missing samples exist)
-        y, fs = cls._prepare_uniform_signal(valid_records)
+        y, fs = cls._prepare_uniform_signal(valid_records, use_canonical_si=use_canonical_si)
         n_samples = len(y)
 
         # Detrend constant (mean subtraction to suppress DC leakage into AC bins)
@@ -290,6 +315,7 @@ class SignalAnalyzer:
         noverlap: int | None = None,
         overlap_ratio: float = 0.5,
         filter_invalid: bool = True,
+        use_canonical_si: bool = False,
     ) -> SpectralAnalysisResult:
         """
         Computes the Power Spectral Density (PSD) using Welch's averaged periodogram method:
@@ -299,17 +325,19 @@ class SignalAnalyzer:
         if len(records) < 4:
             raise ValueError("At least 4 samples required to compute spectral PSD.")
 
-        valid_records, total_count, invalid_count = cls._filter_records(records, filter_invalid=filter_invalid)
+        valid_records, total_count, invalid_count = cls._filter_records(
+            records, filter_invalid=filter_invalid, use_canonical_si=use_canonical_si
+        )
         if len(valid_records) < 4:
             raise ValueError(
                 f"At least 4 valid samples required after quality filtering to compute spectral PSD (valid={len(valid_records)}, total={total_count})."
             )
 
         channel_id = valid_records[0].channel_id
-        unit = valid_records[0].engineering_unit
+        unit = cls._extract_unit(valid_records[0], use_canonical_si=use_canonical_si)
 
         # Prepare uniform signal (resampling onto documented uniform time grid if dropouts/missing samples exist)
-        y, fs = cls._prepare_uniform_signal(valid_records)
+        y, fs = cls._prepare_uniform_signal(valid_records, use_canonical_si=use_canonical_si)
         n_samples = len(y)
 
         # Adapt segment length if fewer samples than requested nperseg
@@ -370,6 +398,7 @@ class SignalAnalyzer:
         records_a: Sequence[MeasurementRecord],
         records_b: Sequence[MeasurementRecord],
         filter_invalid: bool = True,
+        use_canonical_si: bool = False,
     ) -> CrossChannelCorrelationResult | None:
         """
         Computes the pairwise Pearson correlation coefficient between two synchronized channels:
@@ -380,8 +409,8 @@ class SignalAnalyzer:
         if not records_a or not records_b:
             raise ValueError("Both record sequences must be non-empty for cross-channel correlation.")
 
-        valid_a, _, _ = cls._filter_records(records_a, filter_invalid=filter_invalid)
-        valid_b, _, _ = cls._filter_records(records_b, filter_invalid=filter_invalid)
+        valid_a, _, _ = cls._filter_records(records_a, filter_invalid=filter_invalid, use_canonical_si=use_canonical_si)
+        valid_b, _, _ = cls._filter_records(records_b, filter_invalid=filter_invalid, use_canonical_si=use_canonical_si)
 
         if len(valid_a) < 2 or len(valid_b) < 2:
             channel_a = valid_a[0].channel_id if valid_a else (records_a[0].channel_id if records_a else "unknown")
@@ -401,9 +430,9 @@ class SignalAnalyzer:
         # Convert timestamps to float seconds relative to earliest start timestamp
         t0 = min(valid_a[0].source_timestamp, valid_b[0].source_timestamp)
         t_a = np.array([(r.source_timestamp - t0).total_seconds() for r in valid_a], dtype=np.float64)
-        y_a = np.array([r.engineering_value for r in valid_a], dtype=np.float64)
+        y_a = np.array([cls._extract_val(r, use_canonical_si=use_canonical_si) for r in valid_a], dtype=np.float64)
         t_b = np.array([(r.source_timestamp - t0).total_seconds() for r in valid_b], dtype=np.float64)
-        y_b = np.array([r.engineering_value for r in valid_b], dtype=np.float64)
+        y_b = np.array([cls._extract_val(r, use_canonical_si=use_canonical_si) for r in valid_b], dtype=np.float64)
 
         # Enforce temporal sort order
         order_a = np.argsort(t_a)
@@ -465,6 +494,7 @@ class SignalAnalyzer:
         fft_window: str = "boxcar",
         filter_invalid: bool = True,
         is_truncated: bool = False,
+        use_canonical_si: bool = False,
     ) -> RunAnalysisSummary:
         """
         Conducts a complete end-to-end signal analysis for an entire test run across all channels:
@@ -483,7 +513,7 @@ class SignalAnalyzer:
             if recs:
                 try:
                     channel_stats[cid] = cls.compute_channel_statistics(
-                        recs, filter_invalid=filter_invalid, is_truncated=is_truncated
+                        recs, filter_invalid=filter_invalid, is_truncated=is_truncated, use_canonical_si=use_canonical_si
                     )
                 except ValueError as exc:
                     logger.warning("Could not compute statistics for %s: %s", cid, exc)
@@ -496,6 +526,7 @@ class SignalAnalyzer:
                             window=window,
                             overlap_ratio=overlap_ratio,
                             filter_invalid=filter_invalid,
+                            use_canonical_si=use_canonical_si,
                         )
                     except ValueError as exc:
                         logger.warning("Could not compute Welch PSD for %s: %s", cid, exc)
@@ -505,6 +536,7 @@ class SignalAnalyzer:
                             recs,
                             window=fft_window,
                             filter_invalid=filter_invalid,
+                            use_canonical_si=use_canonical_si,
                         )
                     except ValueError as exc:
                         logger.warning("Could not compute FFT spectrum for %s: %s", cid, exc)
@@ -518,7 +550,9 @@ class SignalAnalyzer:
                 recs_b = records_by_channel.get(cb, [])
                 if recs_a and recs_b:
                     try:
-                        corr = cls.compute_cross_correlation(recs_a, recs_b, filter_invalid=filter_invalid)
+                        corr = cls.compute_cross_correlation(
+                            recs_a, recs_b, filter_invalid=filter_invalid, use_canonical_si=use_canonical_si
+                        )
                         if corr is not None:
                             correlations.append(corr)
                         else:

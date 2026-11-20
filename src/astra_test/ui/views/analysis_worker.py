@@ -34,6 +34,7 @@ class AnalysisWorker(QThread):
         fft_window: str = "boxcar",
         filter_invalid: bool = True,
         sample_limit: int | None = None,
+        use_canonical_si: bool = False,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -46,6 +47,7 @@ class AnalysisWorker(QThread):
         self.fft_window = fft_window
         self.filter_invalid = filter_invalid
         self.sample_limit = sample_limit
+        self.use_canonical_si = use_canonical_si
 
     def run(self) -> None:
         """Executes repository queries and mathematical signal analysis off the GUI thread."""
@@ -96,6 +98,7 @@ class AnalysisWorker(QThread):
                 fft_window=self.fft_window,
                 filter_invalid=self.filter_invalid,
                 is_truncated=is_truncated,
+                use_canonical_si=self.use_canonical_si,
             )
 
             self.progress.emit("Persisting analysis results to database...", 85)

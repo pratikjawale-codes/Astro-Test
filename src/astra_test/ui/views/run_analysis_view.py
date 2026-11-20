@@ -273,6 +273,11 @@ class RunAnalysisView(QWidget):
         self.chk_filter_invalid.setStyleSheet("color: #38bdf8; font-weight: 600;")
         config_layout.addWidget(self.chk_filter_invalid)
 
+        self.chk_canonical_si = QCheckBox("Canonical SI (Pa, K, m/s²)")
+        self.chk_canonical_si.setChecked(False)
+        self.chk_canonical_si.setStyleSheet("color: #a855f7; font-weight: 600;")
+        config_layout.addWidget(self.chk_canonical_si)
+
         config_layout.addWidget(QLabel("Sample Limit:"))
         self.cb_sample_limit = QComboBox()
         self.cb_sample_limit.addItems(["Full Run (Unlimited)", "10,000 max", "50,000 max"])
@@ -678,6 +683,7 @@ class RunAnalysisView(QWidget):
         overlap_str = self.cb_overlap.currentText().replace("%", "")
         overlap_ratio = float(overlap_str) / 100.0
         filter_invalid = self.chk_filter_invalid.isChecked()
+        use_canonical_si = self.chk_canonical_si.isChecked()
 
         limit_text = self.cb_sample_limit.currentText()
         if "10,000" in limit_text:
@@ -724,6 +730,7 @@ class RunAnalysisView(QWidget):
                 fft_window=window,
                 filter_invalid=filter_invalid,
                 is_truncated=is_truncated,
+                use_canonical_si=use_canonical_si,
             )
 
             try:
@@ -748,6 +755,7 @@ class RunAnalysisView(QWidget):
             fft_window=window,
             filter_invalid=filter_invalid,
             sample_limit=sample_limit,
+            use_canonical_si=use_canonical_si,
             parent=self,
         )
         self._worker.progress.connect(self._on_analysis_progress)

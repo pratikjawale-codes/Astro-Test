@@ -22,7 +22,20 @@ def _create_synthetic_record(
     sensor_id: str = "PT-101",
     unit: str = "kPa",
     run_id: str = "RUN-ANALYSIS-01",
+    canonical_si_val: float | None = None,
+    canonical_si_unit: str | None = None,
 ) -> MeasurementRecord:
+    if canonical_si_val is None:
+        if unit == "kPa":
+            canonical_si_val = val * 1000.0
+            canonical_si_unit = "Pa"
+        elif unit in ("deg C", "°C"):
+            canonical_si_val = val + 273.15
+            canonical_si_unit = "K"
+        else:
+            canonical_si_val = val
+            canonical_si_unit = unit
+
     return MeasurementRecord(
         run_id=run_id,
         channel_id=channel_id,
@@ -34,18 +47,27 @@ def _create_synthetic_record(
         raw_unit="V",
         engineering_value=val,
         engineering_unit=unit,
+        canonical_value=canonical_si_val,
+        canonical_unit=canonical_si_unit,
         quality_status=QualityStatus.GOOD,
         calibration_version="1.0.0",
         acquisition_source="SYNTHETIC",
-        schema_version="1.0.0",
+        schema_version="1.6.0",
     )
 
 
 def test_signal_statistics_against_reference_values():
     """
-    CRITICAL ACCEPTANCE TEST (REQ-009):
-    Verify that summary statistics match independent reference values:
-    Mean, Variance, Std Dev, RMS, Peak-to-Peak, Slope, Median, MAD.
+    CRITICAL ACCEPTANCE TEST (REQ-009, Stage 7 Exit Gate):
+    Verify that summary statistics match independent reference values within
+    Table 3 allowable numerical tolerances:
+    - Arithmetic Mean: Rel Tol 10^-9
+    - Sample Variance: Rel Tol 10^-9
+    - Standard Deviation: Rel Tol 10^-9
+    - RMS: Rel Tol 10^-9
+    - Peak-to-Peak: Abs Tol 0.0
+    - Slope: Rel Tol 10^-7
+    - Median and MAD exact
     """
     # Sample vector: [10, 20, 30, 40, 50] uniformly spaced by 0.1s
     t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
@@ -59,27 +81,27 @@ def test_signal_statistics_against_reference_values():
 
     assert stats.sample_count == 5
     # fs = (5 - 1) / 0.4s = 10.0 Hz
-    assert pytest.approx(stats.sampling_rate_hz, rel=1e-4) == 10.0
+    assert pytest.approx(stats.sampling_rate_hz, rel=1e-9) == 10.0
 
-    # Mean: (10 + 20 + 30 + 40 + 50)/5 = 30.0
-    assert pytest.approx(stats.mean, rel=1e-5) == 30.0
+    # Mean: (10 + 20 + 30 + 40 + 50)/5 = 30.0 (Rel Tol: 10^-9)
+    assert pytest.approx(stats.mean, rel=1e-9) == 30.0
 
-    # Sample variance: sum((x - 30)^2)/4 = (400 + 100 + 0 + 100 + 400)/4 = 250.0
-    assert pytest.approx(stats.variance, rel=1e-5) == 250.0
+    # Sample variance: sum((x - 30)^2)/4 = (400 + 100 + 0 + 100 + 400)/4 = 250.0 (Rel Tol: 10^-9)
+    assert pytest.approx(stats.variance, rel=1e-9) == 250.0
 
-    # Std Dev: sqrt(250) = 15.8113883
-    assert pytest.approx(stats.std_dev, rel=1e-5) == math.sqrt(250.0)
+    # Std Dev: sqrt(250) = 15.811388300841896 (Rel Tol: 10^-9)
+    assert pytest.approx(stats.std_dev, rel=1e-9) == math.sqrt(250.0)
 
-    # RMS: sqrt(sum(x^2)/5) = sqrt((100 + 400 + 900 + 1600 + 2500)/5) = sqrt(1100) = 33.1662479
-    assert pytest.approx(stats.rms, rel=1e-5) == math.sqrt(1100.0)
+    # RMS: sqrt(sum(x^2)/5) = sqrt((100 + 400 + 900 + 1600 + 2500)/5) = sqrt(1100) = 33.166247903554 (Rel Tol: 10^-9)
+    assert pytest.approx(stats.rms, rel=1e-9) == math.sqrt(1100.0)
 
-    # Min, Max, Peak-to-Peak
+    # Min, Max, Peak-to-Peak (Absolute Tol: 0.0)
     assert stats.min_value == 10.0
     assert stats.max_value == 50.0
     assert stats.peak_to_peak == 40.0
 
-    # Slope: delta_x / delta_t = (50 - 10) / (0.4 - 0.0) = 100.0 kPa/sec
-    assert pytest.approx(stats.slope, rel=1e-4) == 100.0
+    # Slope: delta_x / delta_t = (50 - 10) / (0.4 - 0.0) = 100.0 kPa/sec (Rel Tol: 10^-7)
+    assert pytest.approx(stats.slope, rel=1e-7) == 100.0
 
     # Median: 30.0, MAD: median(|x - 30|) = median([20, 10, 0, 10, 20]) = 10.0
     assert stats.median == 30.0
@@ -649,4 +671,246 @@ def test_correlation_skips_when_filtering_leaves_insufficient_samples():
     assert len(summary.correlations) == 0
     assert None not in summary.correlations
     assert "CH-001" in summary.channel_stats
+
+
+def test_signal_statistics_rigorous_numerical_tolerances_against_numpy_scipy():
+    """
+    CRITICAL ACCEPTANCE TEST (TEST_STRATEGY Table 3 Exit Gate):
+    Validates arithmetic mean, sample variance (ddof=1), standard deviation,
+    RMS, peak-to-peak, and slope against numpy/scipy reference functions:
+    - Arithmetic Mean: Rel Tol 10^-9
+    - Sample Variance: Rel Tol 10^-9
+    - Standard Deviation: Rel Tol 10^-9
+    - RMS: Rel Tol 10^-9
+    - Peak-to-Peak: Absolute Tol 0.0
+    - Slope: Rel Tol 10^-7
+    """
+    from scipy import stats as sp_stats
+
+    np.random.seed(42)
+    n = 1000
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    dt = 0.01  # 100 Hz
+
+    t_arr = np.array([i * dt for i in range(n)], dtype=np.float64)
+    # Synthetic realistic rocket combustion chamber pressure signal with drift and noise
+    y_raw = 4500.0 + 35.0 * t_arr + 120.0 * np.sin(2.0 * np.pi * 5.0 * t_arr) + np.random.normal(0, 5.0, n)
+
+    records = [
+        _create_synthetic_record(float(y_raw[i]), i + 1, t0 + timedelta(seconds=float(t_arr[i])))
+        for i in range(n)
+    ]
+
+    res = SignalAnalyzer.compute_channel_statistics(records)
+
+    # 1. Arithmetic mean vs numpy.mean (Rel Tol: 10^-9)
+    ref_mean = float(np.mean(y_raw))
+    assert pytest.approx(res.mean, rel=1e-9) == ref_mean
+
+    # 2. Sample variance vs numpy.var(ddof=1) (Rel Tol: 10^-9)
+    ref_var = float(np.var(y_raw, ddof=1))
+    assert pytest.approx(res.variance, rel=1e-9) == ref_var
+
+    # 3. Standard deviation vs numpy.std(ddof=1) (Rel Tol: 10^-9)
+    ref_std = float(np.std(y_raw, ddof=1))
+    assert pytest.approx(res.std_dev, rel=1e-9) == ref_std
+
+    # 4. RMS vs sqrt(mean(y^2)) (Rel Tol: 10^-9)
+    ref_rms = float(np.sqrt(np.mean(np.square(y_raw))))
+    assert pytest.approx(res.rms, rel=1e-9) == ref_rms
+
+    # 5. Peak-to-peak vs numpy.ptp (Abs Tol: 0.0)
+    ref_ptp = float(np.ptp(y_raw))
+    assert res.peak_to_peak == pytest.approx(ref_ptp, abs=1e-12)
+
+    # 6. Slope vs scipy.stats.linregress(t, y).slope (Rel Tol: 10^-7)
+    ref_slope = float(sp_stats.linregress(t_arr, y_raw).slope)
+    assert pytest.approx(res.slope, rel=1e-7) == ref_slope
+
+
+def test_welch_psd_rigorous_frequency_and_power_reconciliation():
+    """
+    CRITICAL ACCEPTANCE TEST (TEST_STRATEGY Table 3 Exit Gate):
+    Validates Welch PSD peak frequency within 0.5% tolerance
+    and peak power within 1.0% tolerance against scipy.signal.welch.
+    """
+    from scipy import signal as sp_signal
+
+    fs = 200.0
+    f0 = 25.0
+    a_amp = 80.0
+    duration = 5.0  # 1000 samples
+    n = int(fs * duration)
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+
+    t_arr = np.array([i / fs for i in range(n)], dtype=np.float64)
+    y_raw = 3000.0 + a_amp * np.sin(2.0 * np.pi * f0 * t_arr)
+
+    records = [
+        _create_synthetic_record(float(y_raw[i]), i + 1, t0 + timedelta(seconds=float(t_arr[i])))
+        for i in range(n)
+    ]
+
+    res = SignalAnalyzer.compute_welch_psd(records, nperseg=256, window="hann", overlap_ratio=0.5)
+
+    # Reference scipy welch output on zero-mean signal
+    ref_f, ref_psd = sp_signal.welch(
+        y_raw - np.mean(y_raw),
+        fs=fs,
+        window="hann",
+        nperseg=256,
+        noverlap=128,
+        detrend="constant",
+    )
+    ref_peak_idx = int(np.argmax(ref_psd[1:]) + 1)
+    ref_peak_f = float(ref_f[ref_peak_idx])
+    ref_peak_pwr = float(ref_psd[ref_peak_idx])
+
+    # 1. Frequency tolerance: within 0.5% of true known frequency f0 = 25.0 Hz
+    freq_error_pct = abs(res.peak_frequency_hz - f0) / f0
+    assert freq_error_pct <= 0.005, f"Frequency error {freq_error_pct:.4f} exceeds 0.5% tolerance"
+
+    # 2. Peak frequency matches reference scipy frequency exactly
+    assert pytest.approx(res.peak_frequency_hz, rel=1e-9) == ref_peak_f
+
+    # 3. Peak PSD power matches scipy.signal.welch reference within 1.0% (rel=0.01)
+    assert pytest.approx(res.peak_power, rel=0.01) == ref_peak_pwr
+
+
+def test_multi_harmonic_dual_frequency_resolution():
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verifies that FFT single-sided amplitude spectrum resolves multiple distinct
+    harmonic components simultaneously (e.g. 15 Hz and 45 Hz) without smearing.
+    """
+    fs = 200.0
+    f1, a1 = 15.0, 100.0
+    f2, a2 = 45.0, 60.0
+    duration = 5.0  # 1000 samples
+    n = int(fs * duration)
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+
+    t_arr = np.array([i / fs for i in range(n)], dtype=np.float64)
+    y_raw = 500.0 + a1 * np.sin(2.0 * np.pi * f1 * t_arr) + a2 * np.sin(2.0 * np.pi * f2 * t_arr)
+
+    records = [
+        _create_synthetic_record(float(y_raw[i]), i + 1, t0 + timedelta(seconds=float(t_arr[i])))
+        for i in range(n)
+    ]
+
+    fft_res = SignalAnalyzer.compute_fft_amplitude_spectrum(records, window="boxcar")
+
+    freqs = np.array(fft_res.frequencies)
+    amps = np.array(fft_res.amplitudes)
+
+    # Bin nearest to 15 Hz
+    idx_15 = np.argmin(np.abs(freqs - f1))
+    assert abs(freqs[idx_15] - f1) <= fft_res.frequency_resolution_hz
+    assert pytest.approx(amps[idx_15], rel=0.02) == a1
+
+    # Bin nearest to 45 Hz
+    idx_45 = np.argmin(np.abs(freqs - f2))
+    assert abs(freqs[idx_45] - f2) <= fft_res.frequency_resolution_hz
+    assert pytest.approx(amps[idx_45], rel=0.02) == a2
+
+
+def test_canonical_si_analytical_mode():
+    """
+    CRITICAL ACCEPTANCE TEST (Canonical SI Analytical Mode):
+    Verifies that use_canonical_si=True executes all statistical, FFT,
+    and PSD analyses in canonical SI units (e.g. Pa vs kPa).
+    """
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    n = 200
+    fs = 50.0
+
+    records = []
+    for i in range(n):
+        t_sec = i / fs
+        val_kpa = 5000.0 + 100.0 * math.sin(2.0 * math.pi * 5.0 * t_sec)
+        val_pa = val_kpa * 1000.0
+        records.append(
+            _create_synthetic_record(
+                val=val_kpa,
+                seq=i + 1,
+                ts=t0 + timedelta(seconds=t_sec),
+                channel_id="CH-001",
+                unit="kPa",
+                canonical_si_val=val_pa,
+                canonical_si_unit="Pa",
+            )
+        )
+
+    # 1. Engineering value analysis (default: kPa)
+    stats_eng = SignalAnalyzer.compute_channel_statistics(records, use_canonical_si=False)
+    assert stats_eng.engineering_unit == "kPa"
+    assert pytest.approx(stats_eng.mean, rel=1e-4) == 5000.0
+
+    # 2. Canonical SI analysis (Pa)
+    stats_si = SignalAnalyzer.compute_channel_statistics(records, use_canonical_si=True)
+    assert stats_si.engineering_unit == "Pa"
+    assert pytest.approx(stats_si.mean, rel=1e-4) == 5000000.0
+    assert pytest.approx(stats_si.rms, rel=1e-4) == stats_eng.rms * 1000.0
+    assert pytest.approx(stats_si.variance, rel=1e-4) == stats_eng.variance * 1e6
+
+    # 3. Full run analysis with canonical SI
+    summary = SignalAnalyzer.analyze_run(
+        {"CH-001": records},
+        run_id="RUN-SI-TEST-01",
+        use_canonical_si=True,
+    )
+    assert summary.channel_stats["CH-001"].engineering_unit == "Pa"
+    assert summary.spectral_results["CH-001"].engineering_unit == "Pa"
+    assert summary.fft_results["CH-001"].engineering_unit == "Pa"
+
+
+def test_run_analysis_view_canonical_si_toggle(qapp: QApplication, tmp_path: Path):
+    """
+    CRITICAL ACCEPTANCE TEST:
+    Verifies that toggling the 'Canonical SI' checkbox in RunAnalysisView
+    updates the rendered metric cards from engineering units (kPa) to SI units (Pa).
+    """
+    db_file = tmp_path / "ui_si_toggle_test.db"
+    coordinator = TelemetryCoordinator(db_path=db_file)
+    run_id = coordinator.start_new_run("SI Unit Test Run", "Operator Pratik")
+
+    t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
+    records = [
+        _create_synthetic_record(
+            val=5000.0,
+            seq=i + 1,
+            ts=t0 + timedelta(seconds=i * 0.02),
+            channel_id="CH-001",
+            unit="kPa",
+            run_id=run_id,
+            canonical_si_val=5000000.0,
+            canonical_si_unit="Pa",
+        )
+        for i in range(50)
+    ]
+    coordinator.repository.insert_raw_measurements_batch(records)
+
+    view = RunAnalysisView()
+    view.set_coordinator(coordinator)
+    view.select_run(run_id)
+
+    # 1. Run in default engineering units (kPa)
+    view.chk_canonical_si.setChecked(False)
+    summary_eng = view.run_analysis(sync=True)
+    assert summary_eng is not None
+    assert summary_eng.channel_stats["CH-001"].engineering_unit == "kPa"
+    assert "kPa" in view.card_mean.lbl_val.text()
+    assert "5000" in view.card_mean.lbl_val.text()
+
+    # 2. Toggle to Canonical SI units (Pa)
+    view.chk_canonical_si.setChecked(True)
+    summary_si = view.run_analysis(sync=True)
+    assert summary_si is not None
+    assert summary_si.channel_stats["CH-001"].engineering_unit == "Pa"
+    assert "Pa" in view.card_mean.lbl_val.text()
+    assert "5000000" in view.card_mean.lbl_val.text()
+
+    coordinator.stop_run()
+    coordinator.close()
+    view.close()
 
