@@ -53,15 +53,23 @@ class EngineeringCalculationEngine:
     def _check_temperature_validity(
         cls,
         prop: MaterialPropertyRecord,
-        operating_temp_k: float,
+        *temperatures: float,
     ) -> tuple[bool, str | None]:
-        """Verifies that operating temperature falls within the qualified validity interval."""
-        if prop.validity_range_temp_k:
-            t_min, t_max = prop.validity_range_temp_k
-            if operating_temp_k < t_min or operating_temp_k > t_max:
+        """
+        Verifies that all applicable operating temperatures and boundary endpoints
+        fall strictly within the qualified validity interval [T_min, T_max].
+        """
+        if not prop.validity_range_temp_k:
+            return True, None
+
+        t_min, t_max = prop.validity_range_temp_k
+        for t in temperatures:
+            if not isinstance(t, (int, float)) or math.isnan(t) or math.isinf(t):
+                return False, f"Temperature value ({t}) is non-finite."
+            if t < t_min or t > t_max:
                 return False, (
-                    f"Operating temperature ({operating_temp_k:.1f} K) is outside the qualified "
-                    f"validity range [{t_min:.1f} K, {t_max:.1f} K] for property '{prop.property_id.value}'."
+                    f"Operating temperature ({t:.2f} K) is outside the qualified "
+                    f"validity range [{t_min:.2f} K, {t_max:.2f} K] for property '{prop.property_id.value}'."
                 )
         return True, None
 
@@ -70,41 +78,67 @@ class EngineeringCalculationEngine:
         cls,
         prop: MaterialPropertyRecord,
         warnings: list[str],
-    ) -> tuple[CalculationGateCheck, float]:
-        """Evaluates property uncertainty model and determines relative uncertainty fraction."""
-        unc_str = (prop.uncertainty or "").upper()
-        if not unc_str or unc_str == "UNKNOWN":
+    ) -> tuple[CalculationGateCheck, float | None]:
+        """
+        Evaluates property uncertainty model.
+        Only calculates and returns a numerical relative uncertainty when the property record
+        contains a verified, sourced numerical uncertainty model (e.g. '±5%', '±0.02', '3.5%').
+        For qualitative labels (e.g. 'TYPICAL', 'NOMINAL', 'UNKNOWN', 'LOW_CONFIDENCE'),
+        the qualitative descriptor is preserved, G5 is marked not passed (unverified numerical bounds),
+        and no numerical uncertainty estimate is emitted.
+        """
+        unc_raw = (prop.uncertainty or "").strip()
+        if not unc_raw or unc_raw.upper() == "UNKNOWN":
             return (
                 CalculationGateCheck(
                     gate_id="G5",
                     gate_name="Uncertainty Gate",
                     passed=False,
-                    rejection_reason=f"Property '{prop.property_id.value}' uncertainty is UNKNOWN.",
+                    rejection_reason=f"Property '{prop.property_id.value}' uncertainty model is UNKNOWN.",
                 ),
-                0.0,
+                None,
             )
 
-        if "LOW_CONFIDENCE" in unc_str:
-            warnings.append(f"Property '{prop.property_id.value}' has LOW_CONFIDENCE rating.")
-            rel_unc = 0.20
-        elif "SECONDARY" in unc_str:
-            warnings.append(f"Property '{prop.property_id.value}' requires peer engineering review.")
-            rel_unc = 0.15
-        elif "TYPICAL_NOT_FOR_DESIGN" in unc_str:
-            warnings.append(f"Property '{prop.property_id.value}' is TYPICAL_NOT_FOR_DESIGN (±10% variance).")
-            rel_unc = 0.10
-        elif "NOMINAL" in unc_str:
-            rel_unc = 0.02
-        else:
-            rel_unc = 0.05
+        # Check for sourced numerical uncertainty expression (e.g., '±5%', '+/- 2.5%', '0.05', '5%')
+        import re
+        match_pct = re.search(r"[±\+\-\s]*([0-9]+(?:\.[0-9]+)?)\s*%", unc_raw)
+        match_num = re.search(r"^[±\+\-\s]*([0-9]+(?:\.[0-9]+)?)$", unc_raw)
 
+        if match_pct:
+            pct_val = float(match_pct.group(1))
+            rel_unc = pct_val / 100.0
+            gate = CalculationGateCheck(
+                gate_id="G5",
+                gate_name="Uncertainty Gate",
+                passed=True,
+                rejection_reason=f"Sourced numeric uncertainty model evaluated: ±{pct_val:.2f}%",
+            )
+            return gate, rel_unc
+        elif match_num and "." in unc_raw:  # e.g., '0.05'
+            rel_unc = float(match_num.group(1))
+            gate = CalculationGateCheck(
+                gate_id="G5",
+                gate_name="Uncertainty Gate",
+                passed=True,
+                rejection_reason=f"Sourced numeric uncertainty model evaluated: ±{rel_unc*100:.2f}%",
+            )
+            return gate, rel_unc
+
+        # Qualitative uncertainty label without sourced numerical interval
+        warnings.append(
+            f"Property '{prop.property_id.value}' has qualitative uncertainty '{unc_raw}'; "
+            "numerical uncertainty estimate omitted due to absence of sourced variance data."
+        )
         gate = CalculationGateCheck(
             gate_id="G5",
             gate_name="Uncertainty Gate",
-            passed=True,
-            rejection_reason=f"Evaluated {prop.uncertainty} (relative uncertainty: ±{rel_unc*100:.1f}%)",
+            passed=False,
+            rejection_reason=(
+                f"Property '{prop.property_id.value}' uncertainty is qualitative ({unc_raw}). "
+                "No sourced numerical uncertainty interval; numeric bounds omitted."
+            ),
         )
-        return gate, rel_unc
+        return gate, None
 
     @classmethod
     def execute(
@@ -354,7 +388,7 @@ class EngineeringCalculationEngine:
                 unit="kg",
                 display_value=mass,
                 display_unit="kg",
-                uncertainty_estimate=mass * rel_unc if g5_check.passed else None,
+                uncertainty_estimate=mass * rel_unc if (g5_check.passed and rel_unc is not None) else None,
             )
         ]
         status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
@@ -427,8 +461,8 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
-        # Temperature Validity Range Verification
-        t_ok, t_err = cls._check_temperature_validity(prop, operating_t)
+        # Temperature Validity Range Verification (Endpoints and Interval)
+        t_ok, t_err = cls._check_temperature_validity(prop, ref_t, ref_t + dt, operating_t)
         gates.append(
             CalculationGateCheck(
                 gate_id="G4",
@@ -478,7 +512,7 @@ class EngineeringCalculationEngine:
                 unit="m",
                 display_value=delta_l * 1000.0,
                 display_unit="mm",
-                uncertainty_estimate=abs(delta_l * rel_unc) if g5_check.passed else None,
+                uncertainty_estimate=abs(delta_l * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
             ),
             CalculationOutputParam(name="final_length", value=final_l, unit="m", display_value=final_l, display_unit="m"),
         ]
@@ -538,7 +572,7 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
-        t_ok, t_err = cls._check_temperature_validity(prop, operating_t)
+        t_ok, t_err = cls._check_temperature_validity(prop, ref_t, ref_t + dt, operating_t)
         gates.append(CalculationGateCheck(gate_id="G4", gate_name="Temperature Domain Gate", passed=t_ok, rejection_reason=t_err))
         if not t_ok:
             return CalculationResult(
@@ -571,7 +605,7 @@ class EngineeringCalculationEngine:
                 unit="m³",
                 display_value=delta_v,
                 display_unit="m³",
-                uncertainty_estimate=abs(delta_v * rel_unc) if g5_check.passed else None,
+                uncertainty_estimate=abs(delta_v * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
             ),
             CalculationOutputParam(name="final_volume", value=final_v, unit="m³", display_value=final_v, display_unit="m³"),
         ]
@@ -632,7 +666,7 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
-        t_ok, t_err = cls._check_temperature_validity(prop, operating_t)
+        t_ok, t_err = cls._check_temperature_validity(prop, ref_t, ref_t + dt, operating_t)
         gates.append(CalculationGateCheck(gate_id="G4", gate_name="Temperature Domain Gate", passed=t_ok, rejection_reason=t_err))
         if not t_ok:
             return CalculationResult(
@@ -664,7 +698,7 @@ class EngineeringCalculationEngine:
                 unit="W",
                 display_value=q_dot,
                 display_unit="W",
-                uncertainty_estimate=abs(q_dot * rel_unc) if g5_check.passed else None,
+                uncertainty_estimate=abs(q_dot * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
             )
         ]
         status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
@@ -723,7 +757,7 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
-        t_ok, t_err = cls._check_temperature_validity(prop, operating_t)
+        t_ok, t_err = cls._check_temperature_validity(prop, ref_t, ref_t + dt, operating_t)
         gates.append(CalculationGateCheck(gate_id="G4", gate_name="Temperature Domain Gate", passed=t_ok, rejection_reason=t_err))
         if not t_ok:
             return CalculationResult(
@@ -754,7 +788,7 @@ class EngineeringCalculationEngine:
                 unit="J",
                 display_value=q / 1000.0,
                 display_unit="kJ",
-                uncertainty_estimate=abs(q * rel_unc) if g5_check.passed else None,
+                uncertainty_estimate=abs(q * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
             )
         ]
         status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
@@ -851,7 +885,7 @@ class EngineeringCalculationEngine:
                 unit="Pa",
                 display_value=stress / 1e6,
                 display_unit="MPa",
-                uncertainty_estimate=abs(stress * rel_unc) if g5_check.passed else None,
+                uncertainty_estimate=abs(stress * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
             ),
             CalculationOutputParam(name="strain", value=strain, unit="m/m", display_value=strain * 1e6, display_unit="microstrain"),
         ]
@@ -911,7 +945,10 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
-        t_ok, t_err = cls._check_temperature_validity(a_prop, operating_t)
+        t_ok_a, t_err_a = cls._check_temperature_validity(a_prop, ref_t, operating_t)
+        t_ok_e, t_err_e = cls._check_temperature_validity(e_prop, ref_t, operating_t)
+        t_ok = t_ok_a and t_ok_e
+        t_err = t_err_a or t_err_e
         gates.append(CalculationGateCheck(gate_id="G4", gate_name="Temperature Domain Gate", passed=t_ok, rejection_reason=t_err))
         if not t_ok:
             return CalculationResult(
@@ -942,7 +979,7 @@ class EngineeringCalculationEngine:
                 unit="Pa",
                 display_value=thermal_stress / 1e6,
                 display_unit="MPa",
-                uncertainty_estimate=abs(thermal_stress * rel_unc) if g5_check.passed else None,
+                uncertainty_estimate=abs(thermal_stress * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
             )
         ]
         status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
@@ -1019,7 +1056,7 @@ class EngineeringCalculationEngine:
                 unit="K/W",
                 display_value=r_th,
                 display_unit="K/W",
-                uncertainty_estimate=abs(r_th * rel_unc) if g5_check.passed else None,
+                uncertainty_estimate=abs(r_th * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
             )
         ]
         status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
@@ -1100,7 +1137,7 @@ class EngineeringCalculationEngine:
                 unit="dimensionless",
                 display_value=sf,
                 display_unit="",
-                uncertainty_estimate=abs(sf * rel_unc) if g5_check.passed else None,
+                uncertainty_estimate=abs(sf * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
             )
         ]
         status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS

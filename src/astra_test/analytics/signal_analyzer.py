@@ -158,7 +158,7 @@ class SignalAnalyzer:
             )
 
         channel_id = valid_records[0].channel_id
-        sensor_id = valid_records[0].sensor_id
+        sensor_id = valid_records[0].sensor_id or f"SENSOR-{channel_id}"
         unit = cls._extract_unit(valid_records[0], use_canonical_si=use_canonical_si)
 
         # Extract values and timestamps
@@ -172,9 +172,9 @@ class SignalAnalyzer:
 
         # Observed sampling frequency fs = (N - 1) / duration
         if n_samples > 1 and duration_s > 0.0:
-            observed_fs = float((n_samples - 1) / duration_s)
+            observed_fs: float | None = float((n_samples - 1) / duration_s)
         else:
-            observed_fs = 50.0
+            observed_fs = None
 
         # 1. Arithmetic Mean: x_bar = sum(x) / N
         mean_val = float(np.mean(y))
@@ -460,8 +460,13 @@ class SignalAnalyzer:
         # Estimate sampling frequencies of both channels
         dur_a = t_a[-1] - t_a[0]
         dur_b = t_b[-1] - t_b[0]
-        fs_a = (len(t_a) - 1) / dur_a if dur_a > 0 else 50.0
-        fs_b = (len(t_b) - 1) / dur_b if dur_b > 0 else 50.0
+        if dur_a <= 0.0 or dur_b <= 0.0 or len(t_a) < 2 or len(t_b) < 2:
+            raise ValueError(
+                f"Cannot compute cross-correlation: non-positive duration or insufficient samples "
+                f"({channel_a}: {len(t_a)} samples, {dur_a:.3f}s; {channel_b}: {len(t_b)} samples, {dur_b:.3f}s)."
+            )
+        fs_a = (len(t_a) - 1) / dur_a
+        fs_b = (len(t_b) - 1) / dur_b
 
         # Target regular grid rate: use min fs to prevent oversampling beyond slower channel
         fs_common = max(1.0, min(fs_a, fs_b))
@@ -629,7 +634,7 @@ class SignalAnalyzer:
                     st.total_records,
                     st.invalid_sample_count,
                     st.is_truncated,
-                    f"{st.sampling_rate_hz:.2f}",
+                    f"{st.sampling_rate_hz:.2f}" if st.sampling_rate_hz is not None else "N/A",
                     f"{st.mean:.4f}",
                     f"{st.std_dev:.4f}",
                     f"{st.variance:.4f}",

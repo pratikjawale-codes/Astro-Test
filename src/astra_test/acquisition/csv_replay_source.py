@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from astra_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
 from astra_test.contracts.hardware import AcquisitionState, AdapterDiagnostics
-from astra_test.contracts.measurement import MeasurementRecord
+from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
 
 logger = logging.getLogger("astra_test.acquisition.csv_replay")
 
@@ -228,11 +228,20 @@ class CsvReplaySource(BaseAcquisitionSource):
                 can_val = float(row["canonical_value"]) if row.get("canonical_value") is not None and row.get("canonical_value") != "" else None
                 can_unit = row.get("canonical_unit") or None
 
+                seq_orig = SequenceOrigin.IMPORT
+                if "sequence_origin" in row and row["sequence_origin"]:
+                    try:
+                        seq_orig = SequenceOrigin(row["sequence_origin"])
+                    except Exception:
+                        seq_orig = SequenceOrigin.IMPORT
+
                 rec = MeasurementRecord(
                     run_id=row["run_id"],
                     channel_id=row["channel_id"],
                     sensor_id=row["sensor_id"],
+                    source_id=row.get("source_id") or self.source_id,
                     sequence_number=int(row["sequence_number"]),
+                    sequence_origin=seq_orig,
                     source_timestamp=src_ts,
                     receive_timestamp=rx_ts,
                     raw_value=float(row["raw_value"]),

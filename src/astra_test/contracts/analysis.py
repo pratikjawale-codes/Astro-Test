@@ -14,7 +14,7 @@ class SignalStatisticsResult(BaseModel):
     channel_id: str = Field(..., description="Channel identifier (e.g. CH-001)")
     sensor_id: str = Field(..., description="Sensor identifier (e.g. PT-101)")
     sample_count: int = Field(..., ge=0, description="Total number of valid samples analyzed")
-    sampling_rate_hz: float = Field(..., ge=0.0, description="Observed average sampling frequency fs = 1/dt")
+    sampling_rate_hz: float | None = Field(default=None, ge=0.0, description="Observed average sampling frequency fs = 1/dt, or None if insufficient timing data")
     
     mean: float = Field(..., description="Arithmetic mean x_bar = sum(x)/N")
     variance: float = Field(..., ge=0.0, description="Sample variance s^2 = sum(x - x_bar)^2 / (N-1)")

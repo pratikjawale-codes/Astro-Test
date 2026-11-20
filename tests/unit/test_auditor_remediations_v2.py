@@ -127,14 +127,18 @@ def test_calculation_engine_linear_expansion() -> None:
         material=mat_al,
         inputs={"initial_length": 2.0, "delta_temperature": 50.0},
     )
-    assert res.status == CalculationStatus.CALCULATED
+    # Qualitative uncertainty ('TYPICAL') in seed catalogue leaves numeric bounds uncalculated
+    assert res.status == CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
     assert len(res.gate_checks) >= 6
-    assert all(g.passed for g in res.gate_checks)
+    g5 = next(g for g in res.gate_checks if g.gate_id == "G5")
+    assert g5.passed is False
+    assert "qualitative" in g5.rejection_reason
 
     # Delta L = 2.0 m * 23.6e-6 (1/K) * 50 K = 0.00236 m = 2.36 mm
     delta_l_out = next(o for o in res.outputs if o.name == "delta_length")
     assert math.isclose(delta_l_out.value, 2.0 * 23.6e-6 * 50.0, rel_tol=1e-3)
     assert delta_l_out.display_unit == "mm"
+    assert delta_l_out.uncertainty_estimate is None
 
 
 def test_calculation_engine_safety_factor() -> None:
@@ -148,9 +152,10 @@ def test_calculation_engine_safety_factor() -> None:
         material=mat_al,
         inputs={"applied_stress": 200.0e6},
     )
-    assert res.status == CalculationStatus.CALCULATED
+    assert res.status == CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
     sf_out = next(o for o in res.outputs if o.name == "safety_factor")
     assert math.isclose(sf_out.value, 276.0e6 / 200.0e6, rel_tol=1e-3)
+    assert sf_out.uncertainty_estimate is None
     assert any("ADVISORY WARNING" in w for w in res.warnings)
 
 
@@ -443,23 +448,56 @@ def test_calculation_engine_thermal_expansion_exceeding_validity_range() -> None
     assert "outside the qualified validity range" in (g4.rejection_reason or "")
 
 
+def test_calculation_engine_temperature_interval_endpoints_check() -> None:
+    """Verifies that reference temperature 400 K with delta -50 K is blocked because T_ref is outside validity range."""
+    materials = get_seed_materials()
+    mat_al = materials["MAT-AL-6061-T6"]  # Qualified CTE range is [293.15 K, 373.15 K]
+
+    # Reference T = 400 K is outside [293.15, 373.15], even though 400 - 50 = 350 K is inside
+    res = EngineeringCalculationEngine.execute(
+        calc_type=CalculationType.LINEAR_THERMAL_EXPANSION,
+        material=mat_al,
+        inputs={"initial_length": 2.0, "delta_temperature": -50.0, "temperature_k": 400.0},
+    )
+    assert res.status == CalculationStatus.OUTSIDE_VALIDITY_RANGE
+    g4 = next(g for g in res.gate_checks if g.gate_id == "G4")
+    assert g4.passed is False
+    assert "outside the qualified validity range" in (g4.rejection_reason or "")
+
+
 def test_calculation_engine_uncertainty_evaluation_on_outputs() -> None:
-    """Verifies that Gate G5 evaluates uncertainty and populates uncertainty_estimate on output parameters."""
+    """Verifies that Gate G5 only computes numeric uncertainty when a sourced numeric model exists."""
     materials = get_seed_materials()
     mat_al = materials["MAT-AL-6061-T6"]
 
-    res = EngineeringCalculationEngine.execute(
+    # 1. Qualitative uncertainty (seed catalogue: 'TYPICAL')
+    res_qual = EngineeringCalculationEngine.execute(
         calc_type=CalculationType.LINEAR_THERMAL_EXPANSION,
         material=mat_al,
         inputs={"initial_length": 2.0, "delta_temperature": 50.0},
     )
-    assert res.status == CalculationStatus.CALCULATED
-    g5 = next(g for g in res.gate_checks if g.gate_id == "G5")
-    assert g5.passed is True
+    assert res_qual.status == CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
+    g5_qual = next(g for g in res_qual.gate_checks if g.gate_id == "G5")
+    assert g5_qual.passed is False
+    assert "qualitative" in g5_qual.rejection_reason
+    delta_l_qual = next(o for o in res_qual.outputs if o.name == "delta_length")
+    assert delta_l_qual.uncertainty_estimate is None
 
-    delta_l = next(o for o in res.outputs if o.name == "delta_length")
-    assert delta_l.uncertainty_estimate is not None
-    assert delta_l.uncertainty_estimate > 0
+    # 2. Sourced numerical uncertainty model (e.g. ±2.0%)
+    cte_prop = mat_al.properties["cte"].model_copy(update={"uncertainty": "±2.0%"})
+    mat_num = mat_al.model_copy(update={"properties": {**mat_al.properties, "cte": cte_prop}})
+
+    res_num = EngineeringCalculationEngine.execute(
+        calc_type=CalculationType.LINEAR_THERMAL_EXPANSION,
+        material=mat_num,
+        inputs={"initial_length": 2.0, "delta_temperature": 50.0},
+    )
+    assert res_num.status == CalculationStatus.CALCULATED
+    g5_num = next(g for g in res_num.gate_checks if g.gate_id == "G5")
+    assert g5_num.passed is True
+    delta_l_num = next(o for o in res_num.outputs if o.name == "delta_length")
+    assert delta_l_num.uncertainty_estimate is not None
+    assert math.isclose(delta_l_num.uncertainty_estimate, delta_l_num.value * 0.02, rel_tol=1e-3)
 
 
 # ==============================================================================
@@ -533,6 +571,13 @@ def test_pdf_report_and_csv_bundle_provenance_and_wording(tmp_path: Path) -> Non
     assert bundle_meta["is_synthetic"] is False
     assert "IMPORTED TELEMETRY DATA" in bundle_meta["safety_notice"]
     assert bundle_meta["source_file_hashes"] == ["abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"]
+
+    # Verify run_provenance.csv in bundle
+    prov_csv_path = bundle_out / "run_provenance.csv"
+    assert prov_csv_path.exists()
+    prov_text = prov_csv_path.read_text(encoding="utf-8")
+    assert "IMPORTED TELEMETRY DATA" in prov_text
+    assert "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890" in prov_text
 
     db_mgr.close()
 
@@ -658,3 +703,82 @@ def test_coordinator_links_csv_source_provenance_to_run_and_manifest(tmp_path: P
     assert manifest.is_synthetic is False
 
     coordinator.stop_run()
+
+
+def test_csv_replay_imported_records_retain_source_id_and_sequence_origin_in_storage(tmp_path: Path) -> None:
+    """Verifies that imported measurements carry source_id and sequence_origin=IMPORT through SQLite round trip."""
+    from astra_test.contracts.measurement import SequenceOrigin
+
+    db_file = tmp_path / "test_import_prov.db"
+    db_mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=db_mgr)
+    channels = get_default_synthetic_channels()
+
+    csv_file = tmp_path / "import_prov.csv"
+    headers = [
+        "run_id", "channel_id", "sensor_id", "sequence_number",
+        "source_timestamp", "receive_timestamp",
+        "raw_value", "raw_unit", "engineering_value", "engineering_unit", "quality_status"
+    ]
+    with open(csv_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerow(["RUN-IMP-01", "CH-001", "PT-01", "101", "2026-11-20T10:00:00Z", "2026-11-20T10:00:00Z", "1.5", "V", "150.0", "kPa", "0"])
+
+    source = CsvReplaySource(csv_file, source_id="CSV_IMPORT_DAQ_42", is_synthetic=False)
+    recs = source._load_and_validate_csv()
+
+    assert len(recs) == 1
+    assert recs[0].source_id == "CSV_IMPORT_DAQ_42"
+    assert recs[0].sequence_origin == SequenceOrigin.IMPORT
+
+    # Register run & channels, then store in SQLite
+    run_rec = TestRunRecord(
+        run_id="RUN-IMP-01",
+        name="Import Provenance Run",
+        operator="Test Metrologist",
+        status=RunState.COMPLETED,
+        is_synthetic=False,
+    )
+    repo.create_run(run_rec)
+    repo.register_channels("RUN-IMP-01", list(channels.values()))
+    repo.insert_raw_measurements_batch(recs)
+
+    # Reload from SQLite and verify fidelity
+    reloaded = repo.get_raw_measurements("RUN-IMP-01", "CH-001")
+    assert len(reloaded) == 1
+    assert reloaded[0].sequence_number == 101
+    assert reloaded[0].source_id == "CSV_IMPORT_DAQ_42"
+    assert reloaded[0].sequence_origin == SequenceOrigin.IMPORT
+
+    db_mgr.close()
+
+
+def test_signal_statistics_reports_sampling_rate_none_for_insufficient_samples() -> None:
+    """Verifies that SignalAnalyzer assigns sampling_rate_hz=None for single samples without assuming 50 Hz."""
+    t0 = datetime(2026, 11, 20, 12, 0, 0, tzinfo=timezone.utc)
+    rec_single = MeasurementRecord(
+        channel_id="CH-001",
+        sensor_id="PT-01",
+        run_id="RUN-FS-TEST",
+        sequence_number=1,
+        source_timestamp=t0,
+        receive_timestamp=t0,
+        raw_value=1.0,
+        raw_unit="V",
+        engineering_value=100.0,
+        engineering_unit="kPa",
+        canonical_value=100000.0,
+        canonical_unit="Pa",
+        quality_status=0,
+    )
+
+    stats = SignalAnalyzer.compute_channel_statistics([rec_single])
+    assert stats.sample_count == 1
+    assert stats.sampling_rate_hz is None
+
+    # Two samples with same timestamp (zero duration)
+    rec2 = rec_single.model_copy(update={"sequence_number": 2})
+    stats_zero_dur = SignalAnalyzer.compute_channel_statistics([rec_single, rec2])
+    assert stats_zero_dur.duration_seconds == 0.0
+    assert stats_zero_dur.sampling_rate_hz is None

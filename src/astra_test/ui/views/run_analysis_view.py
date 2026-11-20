@@ -861,16 +861,19 @@ class RunAnalysisView(QWidget):
         self.card_rms.lbl_val.setText(f"{stats.rms:.2f} {unit}")
         self.card_pk_to_pk.lbl_val.setText(f"{stats.peak_to_peak:.2f} {unit}")
         self.card_slope.lbl_val.setText(f"{stats.slope:+.2f} {unit}/s")
-        self.card_rate.lbl_val.setText(f"{stats.sampling_rate_hz:.1f} Hz (N={stats.sample_count})")
+        fs_rate_str = f"{stats.sampling_rate_hz:.1f} Hz" if stats.sampling_rate_hz is not None else "N/A"
+        self.card_rate.lbl_val.setText(f"{fs_rate_str} (N={stats.sample_count})")
 
         # 2. Update Detailed Stats Table
         trunc_str = "TRUNCATED (Query limit reached)" if stats.is_truncated else "COMPLETE (Full run analyzed)"
+        fs_detail = f"{stats.sampling_rate_hz:.2f}" if stats.sampling_rate_hz is not None else "N/A"
+        fs_unit = "Hz" if stats.sampling_rate_hz is not None else "—"
         rows_data = [
             ("Valid Sample Count (N)", f"{stats.sample_count}", "samples", "Total discrete valid measurements"),
             ("Total Records Extracted", f"{stats.total_records}", "records", "Raw database records fetched"),
             ("Defective / Excluded", f"{stats.invalid_sample_count}", "samples", "Samples excluded by quality filter"),
             ("Dataset Completeness", trunc_str, "status", "Whether query limit truncated the run"),
-            ("Observed Sampling Rate (fs)", f"{stats.sampling_rate_hz:.2f}", "Hz", "fs = (N - 1) / Delta_t observed rate"),
+            ("Observed Sampling Rate (fs)", fs_detail, fs_unit, "fs = (N - 1) / Delta_t observed rate"),
             ("Arithmetic Mean (x_bar)", f"{stats.mean:.4f}", unit, "sum(x_i) / N central tendency"),
             ("Sample Variance (s^2)", f"{stats.variance:.4f}", f"{unit}^2", "sum(x_i - x_bar)^2 / (N - 1) dispersion"),
             ("Standard Deviation (s)", f"{stats.std_dev:.4f}", unit, "sqrt(s^2) spread"),

@@ -200,6 +200,24 @@ class CSVBundleExporter:
         config: ReportConfig,
         gen_timestamp: datetime,
     ) -> None:
+        if run.is_synthetic:
+            disclaimer = "SYNTHETIC — NOT ASTROBASE DATA • MONITORING ONLY • NO ACTUATION"
+        else:
+            disclaimer = "IMPORTED TELEMETRY DATA • PRESERVED PROVENANCE • MONITORING ONLY • NO ACTUATION AUTHORITY"
+
+        source_hashes = list(getattr(run, "source_file_hashes", []) or [])
+        source_path_val = getattr(run, "source_file_path", None)
+        if not source_hashes and run.config_snapshot_json:
+            try:
+                snap = json.loads(run.config_snapshot_json)
+                if isinstance(snap, dict):
+                    source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_path_val:
+                        source_path_val = snap.get("source_file_path")
+            except Exception:
+                pass
+        src_hashes_str = ";".join(source_hashes) if source_hashes else ""
+
         with path.open("w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f, lineterminator="\n")
             writer.writerow([
@@ -217,6 +235,8 @@ class CSVBundleExporter:
                 "total_events",
                 "notes",
                 "is_synthetic",
+                "source_file_hashes",
+                "source_file_path",
                 "exported_timestamp",
                 "disclaimer",
             ])
@@ -235,8 +255,10 @@ class CSVBundleExporter:
                 run.total_events,
                 run.notes or "",
                 1 if run.is_synthetic else 0,
+                src_hashes_str,
+                source_path_val or "",
                 gen_timestamp.isoformat(),
-                "SYNTHETIC — NOT ASTROBASE DATA • MONITORING ONLY • NO ACTUATION",
+                disclaimer,
             ])
 
     def _write_channels_csv(self, path: Path, channels: list[ChannelConfig]) -> None:
@@ -411,7 +433,7 @@ class CSVBundleExporter:
                         ch_id,
                         st.sensor_id,
                         st.sample_count,
-                        st.sampling_rate_hz,
+                        st.sampling_rate_hz if st.sampling_rate_hz is not None else "",
                         st.mean,
                         st.variance,
                         st.std_dev,

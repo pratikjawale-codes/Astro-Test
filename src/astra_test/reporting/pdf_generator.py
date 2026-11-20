@@ -651,6 +651,38 @@ class PDFReportGenerator:
                 Paragraph(str(len(events)), body_style),
             ],
         ]
+
+        # Sourced File Provenance / In-Memory Lineage Row
+        source_hashes = list(getattr(run, "source_file_hashes", []) or [])
+        source_path_val = getattr(run, "source_file_path", None)
+        if not source_hashes and run.config_snapshot_json:
+            try:
+                snap = json.loads(run.config_snapshot_json)
+                if isinstance(snap, dict):
+                    source_hashes = snap.get("source_file_hashes", []) or []
+                    if not source_path_val:
+                        source_path_val = snap.get("source_file_path")
+            except Exception:
+                pass
+
+        if source_hashes:
+            hash_display = source_hashes[0]
+            if len(source_hashes) > 1:
+                hash_display = f"{source_hashes[0][:16]}... (+{len(source_hashes)-1} more)"
+            src_ref = str(Path(source_path_val).name) if source_path_val else "External CSV Replay"
+            provenance_data.append([
+                Paragraph("<b>Source SHA-256:</b>", body_style),
+                Paragraph(f"<font size=5.5 fontName='Helvetica-Oblique'>{hash_display}</font>", body_style),
+                Paragraph("<b>Source File Ref:</b>", body_style),
+                Paragraph(src_ref, body_style),
+            ])
+        else:
+            provenance_data.append([
+                Paragraph("<b>Data Lineage:</b>", body_style),
+                Paragraph("Deterministic Synthetic Generator", body_style),
+                Paragraph("<b>Data Integrity:</b>", body_style),
+                Paragraph("Synthetic Benchmark • In-Memory", body_style),
+            ])
         provenance_table = Table(provenance_data, colWidths=[100, 152, 100, 152])
         provenance_table.setStyle(
             TableStyle(
