@@ -15,6 +15,7 @@ from astra_test.contracts.quality_status import QualityFlag
 from astra_test.contracts.ml import MLEvaluationMetrics
 from astra_test.contracts.report import ReportManifest
 from astra_test.contracts.run import RecoveryJournalContract, RunManifestContract, RunState, TestRunRecord
+from astra_test.contracts.trigger import TriggerCaptureRecord
 from astra_test.storage.connection import DatabaseManager
 
 logger = logging.getLogger("astra_test.storage.repository")
@@ -626,6 +627,65 @@ class TelemetryRepository:
         if not row:
             return {"total_samples": 0, "max_sequence": 0, "first_timestamp": None, "last_timestamp": None, "channel_count": 0}
         return dict(row)
+
+    # -------------------------------------------------------------------------
+    # 2b. Deterministic Trigger Captures (Stage 5)
+    # -------------------------------------------------------------------------
+    def save_trigger_capture(self, capture: TriggerCaptureRecord) -> str:
+        """
+        Persists a deterministic trigger event capture and its sample buffer (REQ-TRIG-001).
+        """
+        if not capture.capture_sha256:
+            capture = capture.with_computed_hash()
+
+        capture_json = capture.model_dump_json()
+        now_utc = datetime.now(timezone.utc).isoformat()
+
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO trigger_captures (
+                    capture_id, run_id, trigger_id, trigger_type,
+                    triggered_channel_id, trigger_timestamp_utc, trigger_sequence_number,
+                    trigger_value, pre_trigger_count, post_trigger_count, total_samples,
+                    capture_sha256, capture_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    capture.capture_id,
+                    capture.run_id,
+                    capture.trigger_id,
+                    capture.trigger_type.value,
+                    capture.triggered_channel_id,
+                    capture.trigger_timestamp_utc.isoformat(),
+                    capture.trigger_sequence_number,
+                    capture.trigger_value,
+                    capture.pre_trigger_count,
+                    capture.post_trigger_count,
+                    capture.total_samples,
+                    capture.capture_sha256,
+                    capture_json,
+                    now_utc,
+                ),
+            )
+        logger.info("Saved trigger capture %s for run %s (trigger: %s, samples: %d, SHA-256: %s)",
+                    capture.capture_id, capture.run_id, capture.trigger_id, capture.total_samples, capture.capture_sha256[:12])
+        return capture.capture_id
+
+    def get_trigger_captures(self, run_id: str | None = None) -> list[TriggerCaptureRecord]:
+        """Retrieves trigger capture records, optionally filtered by run_id."""
+        with self.db.cursor() as cursor:
+            if run_id:
+                cursor.execute(
+                    "SELECT capture_json FROM trigger_captures WHERE run_id = ? ORDER BY rowid DESC",
+                    (run_id,),
+                )
+            else:
+                cursor.execute("SELECT capture_json FROM trigger_captures ORDER BY rowid DESC")
+            rows = cursor.fetchall()
+
+        return [TriggerCaptureRecord.model_validate_json(row["capture_json"]) for row in rows]
+
 
     # -------------------------------------------------------------------------
     # 3. Raw Telemetry Measurements (Append-Only)

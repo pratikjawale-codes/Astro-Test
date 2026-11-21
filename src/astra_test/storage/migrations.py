@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("astra_test.storage.migrations")
 
-SCHEMA_VERSION = "1.7.0"
+SCHEMA_VERSION = "1.8.0"
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
@@ -127,7 +127,49 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.7.0")
         logger.info("Applied migration v1.7.0 (tables_created=%s)", migrated)
 
+    # 9. Migration v1.8.0: Add trigger_captures table for Stage 5 Deterministic Trigger Engine
+    if "1.8.0" not in applied_versions:
+        migrated = _migrate_v1_7_0_to_v1_8_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.8.0", now_utc, "Add trigger_captures table for deterministic trigger engine (Stage 5)"),
+        )
+        conn.commit()
+        applied.append("1.8.0")
+        logger.info("Applied migration v1.8.0 (tables_created=%s)", migrated)
+
     return applied
+
+
+def _migrate_v1_7_0_to_v1_8_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates schema to v1.8.0 by creating trigger_captures table and index.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS trigger_captures (
+            capture_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            trigger_id TEXT NOT NULL,
+            trigger_type TEXT NOT NULL,
+            triggered_channel_id TEXT NOT NULL,
+            trigger_timestamp_utc TEXT NOT NULL,
+            trigger_sequence_number INTEGER NOT NULL,
+            trigger_value REAL NOT NULL,
+            pre_trigger_count INTEGER NOT NULL,
+            post_trigger_count INTEGER NOT NULL,
+            total_samples INTEGER NOT NULL,
+            capture_sha256 TEXT NOT NULL,
+            capture_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE RESTRICT
+        );
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_trigger_capture_run ON trigger_captures(run_id);")
+    conn.commit()
+    return True
 
 
 def _migrate_v1_6_0_to_v1_7_0(conn: sqlite3.Connection) -> bool:

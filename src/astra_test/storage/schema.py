@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRA-TEST."""
 
-SCHEMA_VERSION = "1.7.0"
+SCHEMA_VERSION = "1.8.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -327,4 +327,26 @@ CREATE TABLE IF NOT EXISTS recovery_journals (
 
 CREATE INDEX IF NOT EXISTS idx_recovery_run
 ON recovery_journals(run_id);
+
+-- 17. Trigger Captures Table (REQ-TRIG-001, Stage 5 Deterministic Trigger Engine)
+CREATE TABLE IF NOT EXISTS trigger_captures (
+    capture_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    trigger_id TEXT NOT NULL,
+    trigger_type TEXT NOT NULL,
+    triggered_channel_id TEXT NOT NULL,
+    trigger_timestamp_utc TEXT NOT NULL,
+    trigger_sequence_number INTEGER NOT NULL,
+    trigger_value REAL NOT NULL,
+    pre_trigger_count INTEGER NOT NULL,
+    post_trigger_count INTEGER NOT NULL,
+    total_samples INTEGER NOT NULL,
+    capture_sha256 TEXT NOT NULL,
+    capture_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_trigger_capture_run
+ON trigger_captures(run_id);
 """

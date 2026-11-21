@@ -82,6 +82,13 @@ from .run import (
     RunState,
     TestRunRecord,
 )
+from .trigger import (
+    TriggerCaptureRecord,
+    TriggerConfig,
+    TriggerRearmMode,
+    TriggerState,
+    TriggerType,
+)
 from .event import EventLifecycleState, EventRecord, EventSeverity
 from .alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
 from .annotation import RunAnnotation
@@ -166,6 +173,12 @@ __all__ = [
     "InstrumentProtocol",
     "DeviceDescriptor",
     "AdapterDiagnostics",
+    # Triggers (Stage 5 Deterministic Trigger Engine)
+    "TriggerType",
+    "TriggerState",
+    "TriggerRearmMode",
+    "TriggerConfig",
+    "TriggerCaptureRecord",
     # Legacy Core
     "FaultConfig",
     "FaultType",

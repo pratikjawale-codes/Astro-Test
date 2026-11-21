@@ -23,6 +23,7 @@ from astra_test.storage.manifest_service import ManifestService
 from astra_test.storage.recovery_service import CrashRecoveryService
 from astra_test.storage.repository import TelemetryRepository
 from astra_test.storage.storage_worker import StorageWorker
+from astra_test.trigger.trigger_service import TriggerService
 
 logger = logging.getLogger("astra_test.ui.coordinator")
 
@@ -47,6 +48,9 @@ class TelemetryCoordinator(QObject):
     alarm_acknowledged = Signal(object)  # EventRecord
     alarm_reviewed = Signal(object)  # EventRecord
     alarm_summary_updated = Signal(dict)  # Alarm counts dictionary
+
+    # Deterministic Trigger Signals (Stage 5)
+    trigger_capture_completed = Signal(object)  # TriggerCaptureRecord
 
     def __init__(
         self,
@@ -87,6 +91,12 @@ class TelemetryCoordinator(QObject):
         self.pipeline = IngestionPipeline(source=self.source, channels=self.channels)
         self.pipeline.set_overflow_callback(self._on_ingestion_overflow)
 
+        # Deterministic Trigger Engine (Stage 5)
+        self.trigger_service = TriggerService(
+            repository=self.repository,
+            on_capture_event=self.trigger_capture_completed.emit,
+        )
+
         # 1. Throttled UI Plot / Ingestion Drain Timer (30 Hz = ~33ms)
         self._drain_timer = QTimer(self)
         self._drain_timer.timeout.connect(self._drain_telemetry_queue)
@@ -115,6 +125,8 @@ class TelemetryCoordinator(QObject):
 
         # Reset alarm engine and prepare historical configuration snapshot
         self.alarm_engine.reset(run_id=run_id)
+        self.trigger_service.reset(run_id=run_id)
+        self.trigger_service.arm_all()
 
         # Sync channel configurations from source if available (e.g. from wide/tall CSV import)
         if hasattr(self.source, "channel_configs") and self.source.channel_configs:
@@ -521,6 +533,9 @@ class TelemetryCoordinator(QObject):
             }
 
             self._sample_batch_buffer.append(rec)
+
+            # 3. Deterministic Trigger Evaluation (Stage 5)
+            self.trigger_service.process_sample(rec)
 
             # 3. Evaluate advisory alarms
             trig_events, clear_events = self.alarm_engine.evaluate_measurement(rec)
