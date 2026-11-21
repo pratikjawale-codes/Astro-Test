@@ -103,6 +103,10 @@ class TelemetryCoordinator(QObject):
         # Reset alarm engine and prepare historical configuration snapshot
         self.alarm_engine.reset(run_id=run_id)
 
+        # Sync channel configurations from source if available (e.g. from wide/tall CSV import)
+        if hasattr(self.source, "channel_configs") and self.source.channel_configs:
+            self.channels.update(self.source.channel_configs)
+
         # Link source file provenance and hash if acquiring from file/replay
         source_hashes: list[str] = []
         source_path: str | None = None
@@ -245,6 +249,8 @@ class TelemetryCoordinator(QObject):
             raise RuntimeError("Cannot change acquisition source while a run is actively streaming.")
 
         self.source = source
+        if hasattr(source, "channel_configs") and source.channel_configs:
+            self.channels.update(source.channel_configs)
         validator = self.pipeline.validator if hasattr(self, "pipeline") else None
         self.pipeline = IngestionPipeline(source=self.source, channels=self.channels, validation_engine=validator)
         logger.info("Acquisition source updated to: %s (%s)", source.source_id, source.source_name)
