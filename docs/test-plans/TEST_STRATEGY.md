@@ -1,87 +1,95 @@
-# ASTRA-TEST — Verification & Test Strategy
+# ASTRA-TEST — Verification & Testing Strategy
 
-**Document ID:** TP-ASTRA-001  
-**Version:** 1.0.0-APPROVED  
-**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
-**Date:** 18 November 2026  
-**Author:** Lead Software & Systems Engineer (Coding Agent)  
-**Governance Authority:** ASTRA-TEST Verification Baseline
-
----
-
-## 1. Testing Philosophy & Quality Policy
-
-In strict adherence to the **ASTRA-TEST Master Development Operating Instructions**:
-1. **Never Claim Without Executing**: A test is only reported as passed if it was actually executed in the environment and returned exit code 0.
-2. **Explicit Fixtures**: All signal algorithms, alarm rules, and data validation steps must be evaluated against independent mathematical fixtures.
-3. **No Muted Failures**: Tests must fail loudly upon contract violation, data corruption, or timing regressions.
+**Document ID:** TP-ASTRA-002  
+**Version:** 2.0.0-FREEZE  
+**Status:** STAGE 1 DESIGN FREEZE  
+**Date:** 21 November 2026  
+**Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
+**Lead Architect:** Lead Software Architect & Systems Engineer  
+**Project Owner:** Pratik Jawale  
 
 ---
 
-## 2. Testing Levels & Pyramid
+## 1. Testing Philosophy & Zero-Hallucination Governance
+
+The ASTRA-TEST verification framework enforces strict engineering discipline:
+1. **Never Claim Without Executing:** A test is only reported as passing if it was executed in the target Windows 11 x64 environment and returned exit code 0. No fabricated test results, assumed passes, or unmeasured benchmarks are permitted.
+2. **Explicit Verification Governance (Owner Mandate):**
+   * **After Every Stage:** Execute a formal **Two-Pass Verification Protocol**:
+     * **Verification Pass 1:** Complete audit of all stage artifacts, source code, data contracts, and safety boundaries against the governing specification.
+     * **Verification Pass 2:** Complete execution of the automated warning-strict test suite (`uv run pytest -W error::UserWarning -W error::DeprecationWarning`) and git tree integrity check. If incomplete or failing, resolve immediately before proceeding.
+   * **Every 3 Stages (Stages 3, 6, 9, 12):** Perform a comprehensive, deep gap analysis across all project layers, comparing implementation against DewesoftX workflows and master specification requirements. All discovered gaps must be resolved before proceeding to subsequent stages.
+3. **Mandatory Evidence Records:** Every test claim must record: requirement ID, git commit hash, changed files, dependency versions, exact CLI command, test input fixture, expected vs. observed output, host environment, and exit code.
+
+---
+
+## 2. 8-Tier Testing Pyramid
 
 ```
-           / \
-          /   \     Acceptance Tests (End-to-End Run Lifecycle, PDF Report Checksums)
-         /-----\
-        /       \   Integration Tests (Replay Fidelity, Database Concurrency, Alarm Timelines)
-       /---------\
-      /           \ Unit Tests (Contracts, Validation Bitmask, SciPy Math, Persistence DDL)
-     /-------------\
+                / \
+               /   \      Tier 8: Release Hardening (Clean VM, Offline Installer, SBOM)
+              /-----\
+             /       \    Tier 7: Hardware-in-the-Loop (cDAQ-9177/9187/9189, C Series Modules)
+            /---------\
+           /           \  Tier 6: Fault Injection & Soak (Crash, Disk-Full, Buffer Overflow)
+          /-------------\
+         /               \ Tier 5: Performance & Benchmarking (Throughput, Latency, Heap RSS)
+        /-----------------\
+       /                   \ Tier 4: UI & Workflow Testing (PySide6 / pytest-qt, Workspaces)
+      /---------------------\
+     /                       \ Tier 3: Integration & Storage (SQLite WAL, Chunks, Manifests)
+    /-------------------------\
+   /                           \ Tier 2: Property-Based Testing (Hypothesis Invariants, Parsers)
+  /-----------------------------\
+ /                               \ Tier 1: Unit & Numerical Testing (SciPy Vectors, Contracts)
+/---------------------------------\
 ```
 
-### 2.1 Level 1: Unit Testing (`tests/unit/`)
-* **Contract Tests**: Validate Pydantic schema validation, frozen model immutability, and rejection of invalid payloads.
-* **Validation Tests**: Test each individual quality bitmask flag (`OUT_OF_RANGE`, `NON_FINITE`, `DUPLICATE_SEQ`, `OUT_OF_ORDER`, `TIME_SKEW_FUTURE`, `FLATLINE`).
-* **Numerical Mathematics Tests**: Verify statistical functions against fixed analytical vectors with strict tolerances ($10^{-9}$ relative tolerance).
-* **Alarm Rule Logic**: Verify threshold violations, rate-of-change window differences, and persistence timers.
+### Tier 1: Unit & Numerical Verification (`tests/unit/`)
+* **Data Contracts:** Validate Pydantic v2 schemas, type safety, field ranges, and immutable model enforcement (`frozen=True`).
+* **Validation Bitmasks:** Test each quality flag bitmask (`VALID`, `MISSING`, `INVALID`, `SATURATED`, `OUT_OF_RANGE`, etc.).
+* **DSP & Math Vectors:** Verify FFT magnitude, Welch PSD, Butterworth/Bessel filters, and numerical integration against published analytical golden vectors with strict tolerances ($10^{-9}$ relative tolerance where mathematically exact).
+* **Engineering Formulas:** Validate thin-walled cylinder stress (hoop/axial) and thermal expansion across G1–G5 validity ranges. Verify rejection of out-of-bounds inputs.
 
-### 2.2 Level 2: Deterministic Replay & Fault Injection (`tests/replay/`)
-* **Fixed Seed Repeatability**: Generate two runs with seed `42` and verify that sample values, sequence numbers, and relative intervals match 100%.
-* **Fault Injection Scenarios**:
-  * Inject `FAULT-SPIKE` at $t = [10.0, 10.5]$ and verify that alarm engine flags the spike and clears according to hysteresis.
-  * Inject `FAULT-DROPOUT` and verify that missing sample counter increments and `quality_status` contains `0x0040 (STALE_DROPOUT)`.
-  * Inject `FAULT-FLATLINE` and verify detection after $N$ identical samples.
+### Tier 2: Property-Based Invariant Testing (Hypothesis)
+* **Parser Fuzzing:** Generate arbitrary binary/text byte streams into CSV and chunk parsers to verify crash-free error handling and safe rejection.
+* **Unit Conversions:** Test bidirectional unit conversions across arbitrary physical values with Pint; assert that dimensional round-trips preserve numerical value within machine epsilon.
+* **Timestamp Monotonicity:** Test clock unwrapping, jitter tolerance, and sequence gap detection across randomized sequence counter streams.
 
-### 2.3 Level 3: Integration & Persistence (`tests/integration/`)
-* **Append-Only Verification**: Execute attempt to `UPDATE` or `DELETE` rows in `measurements_raw` and verify that application repository raises an exception.
-* **Database Reopening**: Persist a run of 1,000 samples, close connection, reopen database, and verify that all 1,000 records reconcile with complete field integrity.
-* **Concurrency / WAL Test**: Write samples continuously on a background thread while querying aggregates from the UI thread; ensure zero `database is locked` errors.
+### Tier 3: Integration & Persistence (`tests/integration/`)
+* **Append-Only Enforcement:** Attempt explicit `UPDATE` and `DELETE` queries on `measurements_raw` and verify that SQLite triggers abort with `RAISE(ABORT)`.
+* **Database Reopening & Reconciliation:** Write runs of 10,000+ samples, cleanly close connections, reopen, and assert 100% record reconciliation and manifest SHA-256 match.
+* **WAL Concurrency:** Continuous background writes while UI thread executes read queries; verify zero `database is locked` errors.
 
-### 2.4 Level 4: Acceptance & Reporting (`tests/acceptance/`)
-* **Full Run Lifecycle**: Create run → acquire 5 seconds of synthetic data → inject alarm condition → acknowledge alarm → annotate run → close run.
-* **Report Reproducibility**: Generate PDF report from SQLite archive; regenerate report a second time; verify content and structure match.
+### Tier 4: User Interface & Workflow Testing (`tests/ui/`)
+* **PySide6 / pytest-qt:** Test main navigation, workspace dock switching, plot zoom/pan interactions, and channel selection without manual clicking.
+* **Non-Blocking GUI:** Verify that high-rate streaming does not starve the Qt event loop ($< 16\text{ ms}$ processing time per frame).
+
+### Tier 5: Performance & Soak Testing (`tests/benchmarks/`)
+* **Sustained Ingestion SLA:** Ingestion rate $\ge 1,000\text{ samples/sec}$ (measured baseline: $3,913\text{ samples/sec}$).
+* **Database Write Latency:** SQLite batch write latency $< 25.0\text{ ms}$ (measured baseline: $4.60\text{ ms}$).
+* **Heap Memory Stability:** 10-minute continuous soak test asserting flat heap memory slope without memory leaks.
+
+### Tier 6: Fault Injection & Recovery (`tests/fault/`)
+* **Process Crash Simulation:** Terminate Python process abruptly during active chunk writing; verify on relaunch that recovery journal detects incomplete run and marks state `INCOMPLETE` with audit entry.
+* **Disk Full Simulation:** Trigger simulated `OSError(ENOSPC)`; assert pipeline gracefully pauses, enters `DEGRADED_LOGGING`, records `QUEUE_OVERFLOW_LOSS`, and preserves uncorrupted data.
+* **Network & Driver Disconnect:** Simulate Ethernet cable unplug on cDAQ-9187/9189; assert transition to `RECOVERING` state without crashing UI.
+
+### Tier 7: Hardware-in-the-Loop (HIL) Testing (`tests/hardware/`)
+* **NI-DAQmx Verification:** Test device enumeration, channel configuration, cold-junction compensation, and continuous streaming using NI-DAQmx simulated chassis or physical cDAQ hardware.
+* **Strict Read-Only Enforcement:** Automated negative test verifying that `ao_channels`, `do_channels`, and relay methods raise permission exceptions and cannot be invoked.
+
+### Tier 8: Release Hardening & Packaging (`tests/release/`)
+* **Clean Machine Test:** Verify installation and smoke launch on clean Windows 11 x64 environment without pre-installed Python, compilers, or developer tools.
+* **Supply Chain Audit:** Generate complete Software Bill of Materials (SBOM) and open-source license audit verifying 100% FOSS compliance ($0 spend).
 
 ---
 
-## 3. Numerical Verification Formulas & Tolerances
+## 3. Regression & Verification Command Baseline
 
-All analytical calculations must match independent references within documented tolerances:
-
-| Metric | Mathematical Formula | Reference Implementation | Allowable Numerical Tolerance |
-| :--- | :--- | :--- | :--- |
-| **Arithmetic Mean** | $\bar{x} = \frac{1}{N}\sum_{i=1}^N x_i$ | `numpy.mean(x)` | Rel Tol: $10^{-9}$ |
-| **Sample Variance** | $s^2 = \frac{1}{N-1}\sum_{i=1}^N (x_i - \bar{x})^2$ | `numpy.var(x, ddof=1)` | Rel Tol: $10^{-9}$ |
-| **Standard Deviation** | $s = \sqrt{s^2}$ | `numpy.std(x, ddof=1)` | Rel Tol: $10^{-9}$ |
-| **RMS** | $x_{\text{RMS}} = \sqrt{\frac{1}{N}\sum_{i=1}^N x_i^2}$ | `np.sqrt(np.mean(x**2))` | Rel Tol: $10^{-9}$ |
-| **Peak-to-Peak** | $\Delta x = \max(x) - \min(x)$ | `numpy.ptp(x)` | Absolute Tol: $0.0$ |
-| **Slope ($\Delta x / \Delta t$)** | Least-squares linear regression slope | `scipy.stats.linregress(t, x).slope` | Rel Tol: $10^{-7}$ |
-| **Welch PSD Peak** | $\hat{S}_{xx}(f)$ via overlapping averaged periodograms | `scipy.signal.welch(x, fs, window='hann', nperseg=256)` | Frequency Tol: $0.5\%$; Peak Amp Tol: $1.0\%$ |
-
----
-
-## 4. Milestone Acceptance Exit Gates
-
-| Stage | Deliverable | Exit Criteria (What Must Pass) |
-| :---: | :--- | :--- |
-| **0** | SRS, Data Contracts, Architecture, Schemas, Open Decisions | CONFIRMED & APPROVED BY PROJECT OWNER (Pratik Jawale) — Stage 0 Exit Gate Passed. |
-| **1** | Python project foundation, PySide6 shell, pytest configuration | App launches from command line; pytest smoke tests pass; honest empty states. |
-| **2** | Deterministic synthetic simulator & fault injection | Fixed seed produces identical outputs; fault scenarios pass pytest assertions. |
-| **3** | Acquisition adapter interface & validation pipeline | Known synthetic stream reconciles with validated records; quality flags tested. |
-| **4** | SQLite persistence & append-only repository | Database creation, WAL mode, append-only enforcement, run reopening tests pass. |
-| **5** | Live PySide6 + pyqtgraph dashboard | Real-time 4-channel plotting without GUI blocking; stale indicator tested. |
-| **6** | Advisory alarm & event management engine | Threshold, RoC, flatline, persistence, hysteresis, and lifecycle tests pass. |
-| **7** | Signal processing & spectral analysis | Mean, RMS, variance, FFT, and Welch PSD match reference fixtures within tolerance. |
-| **8** | ReportLab PDF report generation & CSV export | Reproducible PDF and CSV exports regenerate accurately from archived runs. |
-| **9** | Exploratory ML anomaly detection | Baseline + Isolation Forest precision, recall, F1, and delay documented honestly. |
-| **10** | Hardening, failure injection & demo runbook | Complete end-to-end failure recovery verified; demo runbook verified clean. |
+All development stages must pass the warning-strict automated test suite:
+```powershell
+uv run pytest -W error::UserWarning -W error::DeprecationWarning
+```
+* **Required Exit Code:** `0`
+* **Current Passing Baseline:** **244 passed, 0 failed, 0 warnings in 152.16s** (Commit `c360114`).

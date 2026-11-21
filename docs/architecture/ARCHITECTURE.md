@@ -1,190 +1,292 @@
 # ASTRA-TEST — System Architecture & Component Design
 
-**Document ID:** ARCH-ASTRA-001  
-**Version:** 1.0.0-APPROVED  
-**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
-**Date:** 18 November 2026  
-**Author:** Lead Software & Systems Engineer (Coding Agent)  
-**Governance Authority:** ASTRA-TEST Engineering Architecture Baseline
+**Document ID:** ARCH-ASTRA-002  
+**Version:** 2.0.0-FREEZE  
+**Status:** STAGE 1 DESIGN FREEZE  
+**Date:** 21 November 2026  
+**Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
+**Lead Architect:** Lead Software Architect & Systems Engineer  
+**Project Owner:** Pratik Jawale  
 
 ---
 
-## 1. Architectural Principles & Goals
+## 1. Architectural Principles & Invariants
 
-ASTRA-TEST is architected around six core engineering principles:
+ASTRA-TEST is architected as an offline-first Windows 11 x64 desktop modular monolith. It is governed by six immutable architectural invariants:
 
-1. **Strict Pipeline Decoupling**: Hardware I/O / simulation, validation, live visualization, alarm rule evaluation, and database persistence operate across independent queue-decoupled boundaries. A slow disk write or complex chart rendering must **never** drop samples or block telemetry ingestion.
-2. **Measurement Immutability**: Raw incoming samples are immutable. Derived transformations (calibrations, filters) are stored as separate entities with full transform provenance.
-3. **Responsive Operator Interface**: The PySide6 GUI thread handles user interaction and pyqtgraph rendering only. All mathematical calculations, disk writes, and synthetic sample generation run on dedicated background threads.
-4. **Deterministic Repeatability**: Given identical random seeds and channel configurations, the entire test run lifecycle can be replayed bit-for-bit.
-5. **Advisory Safety Separation**: The software provides advisory monitoring only. It is completely isolated from hardware actuation, valve control, or shutdown authority.
-6. **Single-Machine Simplicity for Release 1**: Built as a self-contained local desktop application using SQLite and in-memory thread queues. No external broker, microservices, cloud dependencies, or database servers are permitted in Release 1.
+1. **Strict Read-Only Acquisition Boundary (REQ-SAFE-001, REQ-SAFE-002):**  
+   The application is strictly passive. No actuator, valve, relay, ignition, motor, or physical equipment control commands exist in code, UI, or plugin APIs. All alarm events and ML indicators are strictly advisory monitoring notices.
+2. **Measurement Immutability (REQ-DATA-001):**  
+   Raw acquired measurements are append-only. They are permanently shielded from updates and deletions by database triggers and filesystem permissions. Derived engineering values (calibrated, filtered, resampled) are stored in separate tables/files with complete algorithm and parameter lineage.
+3. **Queue-Decoupled Pipeline (REQ-ACQ-001):**  
+   Acquisition, validation, persistence, live plotting, and reporting execute on separate threads isolated by bounded memory queues. Ingestion never waits on disk writes, UI painting, or ML evaluation.
+4. **Deterministic Reproducibility:**  
+   Given identical input streams, configuration snapshots, and random seeds, test runs, signal transforms, and reports reproduce bit-for-bit.
+5. **Decoupled Channel Identity (REQ-CHAN-001):**  
+   Channel identity relies on immutable internal IDs. Operator-facing display names can be edited freely without breaking foreign keys, historical runs, or workspace layouts.
+6. **Zero Microservices / Single-Process Monolith:**  
+   To maximize deterministic real-time performance on Windows 11 x64, the application runs as a cohesive single desktop process. No cloud services, external message brokers (Kafka/RabbitMQ), or multi-container stacks are permitted.
 
 ---
 
-## 2. High-Level System Architecture Diagram
+## 2. High-Level Modular Monolith Architecture
 
 ```mermaid
 flowchart TD
-    subgraph SOURCELAYER["Layer 1: Telemetry Data Sources"]
-        SIM["Deterministic Synthetic Simulator<br>(Fixed Seed, Fault Injection)"]
-        CSV["CSV Replay Adapter<br>(Historical / Fixture Playback)"]
-        FUTURE["Future Hardware DAQ Adapter<br>(Deferred / Authorised Only)"]
+    subgraph UI_LAYER["UI Shell Layer (PySide6 / Qt 6.12.0)"]
+        MW["MainWindow & Dockable Workspace Manager"]
+        WIDGETS["12-Widget Catalogue<br>(Time Recorder, XY, FFT, Meters, Alarms)"]
+        MW --> WIDGETS
     end
 
-    subgraph ADAPTERLAYER["Layer 2: Acquisition Adapter Boundary"]
-        ACQ_IF["BaseAcquisitionSource Interface"]
-        SIM --> ACQ_IF
-        CSV --> ACQ_IF
-        FUTURE -.-> ACQ_IF
+    subgraph APP_SERVICE_LAYER["Application Services Layer"]
+        RUN_SVC["RunLifecycleService<br>(ARM, START, STOP, FINALIZE)"]
+        ACQ_SVC["AcquisitionService<br>(Device Session Ownership)"]
+        TRIG_SVC["TriggerService<br>(Pre/Post Ring Buffer)"]
+        EXP_SVC["InterchangeService<br>(CSV, MDF4, Parquet)"]
+        REP_SVC["ReportService<br>(ReportLab PDF Builder)"]
     end
 
-    subgraph PIPELINELAYER["Layer 3 & 4: Ingestion & Validation Pipeline (Worker Thread)"]
-        RING_BUF["Thread-Safe Ingestion Queue"]
-        ACQ_IF --> RING_BUF
-        VAL["Data Validation Engine<br>• Schema & Type Checks<br>• Monotonic Sequence Checks<br>• Timestamp Skew Checks<br>• Bitmask Quality Flagging"]
-        RING_BUF --> VAL
+    subgraph DOMAIN_LAYER["Core Domain Layer (Pure Python)"]
+        ENTITIES["Entities & Value Objects<br>(Run, Channel, Sensor, Calibration, Manifest)"]
+        CONTRACTS["Data Contracts & DTOs<br>(SampleChunkContract, TimebaseDescriptor)"]
+        STATE_MCH["Acquisition & Run State Machines"]
     end
 
-    subgraph DISPATCHLAYER["Layer 5: Internal Dispatch & Event Bus"]
-        VAL --> RAW_STREAM["Validated Raw Stream"]
-        RAW_STREAM --> ROUTER{"Internal Dispatcher"}
+    subgraph PIPELINE_LAYER["Acquisition & Pipeline Layer (Dedicated Worker Threads)"]
+        INGEST_Q["Bounded Ingestion Queue<br>(Capacity: 50,000 Chunks)"]
+        VAL_ENG["Validation Engine<br>(Monotonic Clocks, Rail Checks, Flags)"]
+        RING_BUF["Pre/Post Trigger Circular Ring Buffer"]
+        INGEST_Q --> VAL_ENG --> RING_BUF
     end
 
-    subgraph STORAGELAYER["Layer 6: Persistence Engine (Dedicated Thread)"]
-        ROUTER --> DB_QUEUE["Batch Write Queue"]
-        DB_QUEUE --> DB_WRITER["SQLite WAL Repository<br>• Append-Only Raw Records<br>• Derived Records<br>• Events & Audit Trail"]
+    subgraph ADAPTER_LAYER["Device Adapters Layer (Read-Only)"]
+        ADAPT_IF["AcquisitionAdapter Protocol<br>(Strict Allowlist, No Actuation)"]
+        SIM_ADAPT["Deterministic Synthetic Simulator"]
+        CSV_ADAPT["CSV Replay Adapter (Wide/Tall Auto-Unpivot)"]
+        NI_ADAPT["NIDaqmxAdapter<br>(cDAQ-9177/9187/9189 + C Series Modules)"]
+        SIM_ADAPT --> ADAPT_IF
+        CSV_ADAPT --> ADAPT_IF
+        NI_ADAPT --> ADAPT_IF
     end
 
-    subgraph PROCLAYER["Layer 7: Processing & Advisory Engine (Worker Thread)"]
-        ROUTER --> CALIB["Engineering Unit Calibration"]
-        CALIB --> DERIVED_STREAM["Derived Stream"]
-        DERIVED_STREAM --> ALARM_ENG["Deterministic Rule Engine<br>• Threshold / RoC / Flatline<br>• Persistence & Hysteresis"]
-        ALARM_ENG --> EVENT_QUEUE["Event Dispatch"]
-        EVENT_QUEUE --> DB_QUEUE
+    subgraph STORAGE_LAYER["Persistence & Storage Layer"]
+        SQLITE_DB["SQLite 3 Database (WAL Mode)<br>14 Tables, Metadata, Run Manifests, Triggers"]
+        RAW_STORE["Append-Only Raw Chunk Store<br>(Fast Binary Chunks + Cryptographic SHA-256)"]
+        RECOVER_JNL["Recovery Journal<br>(Unfinished Run & Crash Detection)"]
     end
 
-    subgraph UILAYER["Layer 8: PySide6 Desktop GUI (Main GUI Thread)"]
-        ROUTER --> UI_THROTTLE["UI Rate Limiter (30-60 Hz)"]
-        UI_THROTTLE --> LIVE_PLOTS["pyqtgraph Real-Time Trends"]
-        UI_THROTTLE --> OP_VIEW["Operations Overview & Channel Badges"]
-        EVENT_QUEUE --> ALARM_VIEW["Advisory Alarm Centre"]
+    subgraph DSP_ML_LAYER["Processing & Advisory Analytics Layer"]
+        DSP_ENG["SciPy DSP Engine<br>(Butterworth/Bessel, Welch PSD, FFT, Integration)"]
+        ENG_CALC["Engineering Formulas<br>(Hoop/Axial Stress, Thermal Expansion, G1-G5 Gates)"]
+        ADV_ML["Advisory ML Engine<br>(Isolation Forest, Rolling Z-Score / MAD)"]
     end
 
-    subgraph OFFLINELAYER["Layer 9: Post-Run Analysis & Reporting"]
-        DB_WRITER -.-> POST_ANALYSIS["SciPy Signal Analytics<br>• Welch PSD / FFT<br>• RMS / Variance / MAD"]
-        DB_WRITER -.-> REPORT_GEN["ReportLab PDF & CSV Generator"]
-    end
+    %% Dependency Connections
+    UI_LAYER --> APP_SERVICE_LAYER
+    APP_SERVICE_LAYER --> DOMAIN_LAYER
+    APP_SERVICE_LAYER --> PIPELINE_LAYER
+    ADAPT_IF --> INGEST_Q
+    PIPELINE_LAYER --> STORAGE_LAYER
+    APP_SERVICE_LAYER --> STORAGE_LAYER
+    APP_SERVICE_LAYER --> DSP_ML_LAYER
 ```
 
 ---
 
-## 3. Package & Module Directory Structure
+## 3. Dependency Direction Rules
 
-Following the approved Python-First repository layout:
+Layer coupling strictly follows the Dependency Inversion Principle:
+* **UI Shell** depends on **Application Services** and **Domain Contracts**. UI never directly executes database transactions or accesses hardware drivers.
+* **Application Services** orchestrate workflows by invoking interfaces/ports implemented by **Device Adapters**, **Storage Repositories**, and **DSP Processors**.
+* **Domain Model** consists of pure Python classes, entities, and Pydantic DTOs. Domain code must **never** import `PySide6`, `SQLAlchemy`, vendor SDKs (`nidaqmx`), or UI widgets.
+* **Device Adapters** implement the read-only `AcquisitionAdapter` protocol and communicate with hardware/files. Adapters must never import UI code.
+* **Storage** implements repository interfaces for SQLite and binary chunk stores. Storage must never depend on plotting or ML libraries.
 
+---
+
+## 4. Acquisition State Machine
+
+The acquisition lifecycle is governed by an explicit finite state machine with strict transition guards:
+
+```mermaid
+stateDiagram-v2
+    [*] --> DISCONNECTED
+    DISCONNECTED --> CONNECTING : connect(device_id)
+    CONNECTING --> READY : device_initialized
+    CONNECTING --> ERROR : connection_failed
+    
+    READY --> ARMED : arm_run(run_config)
+    READY --> DISCONNECTING : disconnect()
+    
+    ARMED --> ACQUIRING : start_acquisition()
+    ARMED --> READY : disarm()
+    
+    ACQUIRING --> STOPPING : stop_acquisition()
+    ACQUIRING --> ERROR : hardware_fault / buffer_overflow
+    ACQUIRING --> RECOVERING : transient_disconnect
+    
+    RECOVERING --> READY : reconnected
+    RECOVERING --> ERROR : recovery_timeout
+    
+    STOPPING --> FINALIZING : producers_drained
+    
+    FINALIZING --> COMPLETE : manifest_verified_committed
+    FINALIZING --> INCOMPLETE : data_loss_or_unresolved_error
+    
+    ERROR --> RECOVERING : attempt_reconnect
+    ERROR --> DISCONNECTED : abort_session
+    
+    COMPLETE --> [*]
+    INCOMPLETE --> [*]
+    DISCONNECTING --> DISCONNECTED
 ```
-D:\AAPratik\AstroBase\
-├── pyproject.toml                     # Project metadata, dependencies, and tool settings
-├── README.md                          # Quickstart, architecture overview, safety disclaimers
-├── .gitignore                         # Standard Python / IDE exclusions
-├── docs/                              # Comprehensive engineering documentation
-│   ├── requirements/                  # SRS, Data Contracts, Requirements Traceability
-│   ├── architecture/                  # System Architecture, Database Schema
-│   ├── test-plans/                    # Test Strategy, Acceptance Test Matrix
-│   └── decisions/                     # Decision Register, Risk Register
-├── src/
-│   └── astra_test/                    # Primary application package
-│       ├── __init__.py                # Package version and export definitions
-│       ├── app.py                     # Main application entry point & QApplication lifecycle
-│       ├── config/                    # Global constants, version flags, configuration loader
-│       ├── contracts/                 # Pydantic data contracts (Measurement, Event, Run, Channel)
-│       ├── simulator/                 # Deterministic 4-channel generator & fault injection engines
-│       ├── acquisition/               # Source adapter base classes, CSV replay, stream coordinator
-│       ├── validation/                # Timestamp, sequence, range, quality flag evaluation
-│       ├── processing/                # Calibration transforms, digital filters, unit conversions
-│       ├── alarms/                    # Advisory rule engine, persistence, hysteresis, event lifecycle
-│       ├── storage/                   # SQLite schema, migrations, connection pool, append-only repository
-│       ├── analytics/                 # SciPy signal statistics, FFT, Welch PSD, cross-correlation
-│       ├── reporting/                 # ReportLab PDF generator, CSV exporter, run comparisons
-│       └── ui/                        # PySide6 desktop interface
-│           ├── main_window.py         # Main application window & navigation sidebar
-│           ├── views/                 # Individual view widgets (Operations, Live Trends, Alarms, etc.)
-│           ├── components/            # Reusable UI widgets (channel badges, metric cards, status lights)
-│           ├── plots/                 # pyqtgraph real-time trend widgets & cursor inspectors
-│           └── view_models/           # Qt models, signal/slot adapters, event bridges
-├── tests/
-│   ├── conftest.py                    # Shared pytest fixtures (temporary DBs, synthetic generators)
-│   ├── unit/                          # Unit tests for contracts, validation, math, alarm logic
-│   ├── integration/                   # Pipeline integration tests (simulator -> validation -> storage)
-│   ├── replay/                        # Replay fidelity and deterministic seed verification
-│   ├── acceptance/                    # End-to-end acceptance tests matching SRS criteria
-│   └── fixtures/                      # Known reference data, golden CSV files, calibration certs
-└── data/
-    └── synthetic/                     # Generated reference datasets (strictly labelled SYNTHETIC)
+
+### State Definitions & Guards:
+1. **DISCONNECTED:** No hardware session or file handle is open.
+2. **CONNECTING:** Hardware capability discovery, module detection, and firmware handshake.
+3. **READY:** Device configured; channels mapped; idle waiting for run configuration.
+4. **ARMED:** Run metadata, sensor calibration references, and trigger rules validated.
+5. **ACQUIRING:** Streaming samples into the bounded ingestion queue.
+6. **STOPPING:** Stop command issued; acquisition loops cease; in-flight queues drain.
+7. **FINALIZING:** Raw chunks flushed, SHA-256 checksums calculated, run manifest signed.
+8. **COMPLETE:** All chunks persisted without loss; run manifest committed to SQLite.
+9. **INCOMPLETE:** Run ended abnormally, buffer overflow occurred, or uncommitted chunks detected.
+10. **ERROR:** Hardware fault, driver exception, or unhandled pipeline error.
+11. **RECOVERING:** Attempting hardware reconnection; data continuity is NOT claimed.
+
+---
+
+## 5. Hardware Integration Architecture (NI cDAQ Baseline)
+
+Physical hardware integration is standardized on National Instruments CompactDAQ:
+
+```mermaid
+flowchart TD
+    subgraph HARDWARE["National Instruments CompactDAQ Chassis"]
+        USB["cDAQ-9177 (USB 2.0/USB-C)"]
+        ETH["cDAQ-9187 (Gigabit Ethernet)"]
+        TSN["cDAQ-9189 (TSN Ethernet IEEE 802.1AS)"]
+    end
+
+    subgraph MODULES["C Series I/O Modules"]
+        M1["NI 9205: 32-ch Voltage (±10V, 250 kS/s)"]
+        M2["NI 9213: 16-ch Thermocouple (75 S/s, CJC)"]
+        M3["NI 9237: 4-ch Bridge/Strain (50 kS/s/ch)"]
+        M4["NI 9216/9217: 8/4-ch RTD Temp (PT100/PT1000)"]
+        M5["NI 9234: 4-ch IEPE Vibration (51.2 kS/s/ch)"]
+    end
+
+    subgraph RUNTIME["NI-DAQmx Windows Runtime"]
+        DLL["nicaiu.dll (C Driver Library)"]
+        WRAPPER["nidaqmx Python Package (ctypes)"]
+        DLL --> WRAPPER
+    end
+
+    subgraph READ_ONLY_ADAPTER["NIDaqmxAdapter (Strict Read-Only Boundary)"]
+        AI_ONLY["Read-Only Task Wrapper<br>• Task.ai_channels.add_ai_*()<br>• Task.timing.cfg_samp_clk_timing()<br>• Task.read()"]
+        PROHIBIT["Prohibited & Blocked:<br>• ao_channels (Analog Output)<br>• do_channels (Digital Output)<br>• co_channels (Counter Output)<br>• Relays / Actuators"]
+    end
+
+    HARDWARE --- MODULES
+    MODULES --> DLL
+    WRAPPER --> AI_ONLY
+    AI_ONLY --> INGEST_PIPE["ASTRA-TEST Ingestion Pipeline"]
+```
+
+### Read-Only Protocol Definition:
+```python
+from typing import Protocol, Optional
+from astra_test.domain.entities import (
+    DeviceDescriptor, ConnectionInfo, DeviceCapabilities,
+    InputConfiguration, AppliedConfiguration, SampleChunkContract,
+    DeviceDiagnostics
+)
+
+class AcquisitionAdapter(Protocol):
+    """
+    Strictly read-only hardware/source adapter interface.
+    No actuation, relay, valve, or output channel methods exist.
+    """
+    def enumerate_devices(self) -> list[DeviceDescriptor]: ...
+    def connect(self, device_id: str) -> ConnectionInfo: ...
+    def read_capabilities(self) -> DeviceCapabilities: ...
+    def configure_input_channels(self, config: InputConfiguration) -> AppliedConfiguration: ...
+    def start_acquisition(self) -> None: ...
+    def read_chunk(self, timeout_s: float) -> Optional[SampleChunkContract]: ...
+    def stop_acquisition(self) -> None: ...
+    def disconnect(self) -> None: ...
+    def diagnostics(self) -> DeviceDiagnostics: ...
 ```
 
 ---
 
-## 4. Concurrency & Threading Model
+## 6. Pre/Post Trigger Ring Buffer Architecture (REQ-TRIG-001)
 
-To ensure deterministic acquisition and rock-solid UI responsiveness:
+To capture transient events (e.g. pressure spikes, ignition transients, valve seating acoustics) without losing precursor data:
 
+```mermaid
+flowchart LR
+    STREAM["Live Ingested Samples"] --> RING["Circular Ring Buffer<br>(Holds T_pre * Fs samples)"]
+    STREAM --> EVAL["Trigger Rule Evaluator<br>(Edge, Window, Slope, Pulse)"]
+    
+    EVAL --"Trigger Condition Met"--> LATCH["Trigger Latch Event<br>(Timestamp, Sequence No)"]
+    LATCH --> FREEZE["Snapshot Pre-Trigger Slice<br>from Ring Buffer"]
+    STREAM --> POST["Stream Post-Trigger Samples<br>for T_post duration"]
+    
+    FREEZE --> COMBINE["Contiguous Triggered Event Record"]
+    POST --> COMBINE
+    COMBINE --> STORE["Trigger Event Manifest & Storage"]
 ```
-[ Thread 1: Acquisition Worker (QThread / threading.Thread) ]
-    │   Generates or polls incoming raw samples at target frequency (e.g. 100-500 Hz).
-    │   Performs validation checks and quality bitmask calculation.
-    ▼
-[ Queue A: Thread-Safe Ingestion Buffer (collections.deque / queue.Queue) ]
-    │
-    ├──▶ [ Thread 2: Database Persistence Worker ]
-    │         Batches up to 100 samples or writes every 50 ms in a single SQLite transaction.
-    │         Guarantees zero blocking of incoming telemetry.
-    │
-    ├──▶ [ Thread 3: Advisory Alarm Evaluator ]
-    │         Applies persistence timers, hysteresis checks, and raises EventRecords.
-    │
-    └──▶ [ Main GUI Thread: PySide6 Event Loop ]
-              Updates pyqtgraph curves via a throttled QTimer (30 Hz refresh rate).
-              Plots downsampled or rolling-window buffers without GUI lag.
-```
+
+### Supported Trigger Types:
+1. **Rising Edge:** Signal crosses threshold $\theta$ with positive slope: $x[n-1] < \theta \le x[n]$.
+2. **Falling Edge:** Signal crosses threshold $\theta$ with negative slope: $x[n-1] > \theta \ge x[n]$.
+3. **Window Enter / Exit:** Signal transitions into or out of bounded interval $[\theta_{\min}, \theta_{\max}]$.
+4. **Pulse Width:** Signal remains beyond threshold for duration $T_{\min} \le \Delta t \le T_{\max}$.
+5. **Slope ($dV/dt$):** First derivative exceeds rate threshold: $\frac{\Delta x}{\Delta t} \ge \dot{x}_{\text{threshold}}$.
+6. **Delta:** Magnitude change within rolling window $W$ exceeds threshold: $|x[n] - x[n-W]| \ge \Delta_{\text{threshold}}$.
 
 ---
 
-## 5. Technology Stack Selection & Cost Verification ($0 Spend)
+## 7. Dual-Tier Storage Architecture (REQ-DATA-001, REQ-DATA-002)
 
-Every selected tool, runtime library, and database engine is verified to be 100% Free and Open-Source Software (FOSS) with **zero licensing, subscription, or infrastructure cost ($0 total spend)**:
-
-| Component | Selected Technology | License | Cost | Architecture Boundary & Rationale |
-| :--- | :--- | :---: | :---: | :--- |
-| **Desktop GUI** | `PySide6` (Qt 6 for Python) | LGPLv3 | **$0** | Official open-source Qt for Python. Free for local and open-source applications; no commercial Qt license required. |
-| **Plotting Engine** | `pyqtgraph` | MIT | **$0** | Free, open-source high-performance live time-series plotting. |
-| **Contracts** | `Pydantic v2` / `dataclasses` | MIT / Python PSF | **$0** | Open-source data validation and serialization. |
-| **Signal Processing** | `SciPy` & `NumPy` | BSD 3-Clause | **$0** | Industry standard open-source scientific computing libraries. |
-| **Data Handling** | `Pandas` | BSD 3-Clause | **$0** | Open-source tabular data and CSV analysis. |
-| **Persistence** | `SQLite3` (Python standard lib) | Public Domain | **$0** | Built into Python. Zero configuration, zero server maintenance, zero cloud hosting bills. |
-| **Reporting** | `ReportLab` (Open Source) | BSD License | **$0** | Community open-source edition on PyPI (`pip install reportlab`). Free PDF generation without ReportLab Plus commercial add-ons. |
-| **Testing** | `pytest` & `pytest-qt` | MIT | **$0** | Standard free open-source automated test framework. |
-| **ML Baseline** | `scikit-learn` | BSD 3-Clause | **$0** | Free CPU-based machine learning library; no paid external AI/LLM API calls. |
-| **Package Manager** | `uv` | Apache 2.0 / MIT | **$0** | Free, ultra-fast Python package and venv manager. |
-| **Packaging** | `PyInstaller` | GPLv2 with exception | **$0** | Free executable bundler for Windows. |
-
-### Strict Exclusions to Guarantee $0 Spend:
-* **No Cloud Hosting / Compute**: Runs 100% locally on your existing Windows PC (no AWS, GCP, Azure, or DigitalOcean charges).
-* **No External Database Servers**: No PostgreSQL/Timescale cloud instances or self-hosted server instances requiring licenses.
-* **No Paid APIs**: No OpenAI, Anthropic, or proprietary cloud telemetry API subscriptions.
-* **No Commercial DAQ Licenses**: Synthetic simulation and standard CSV replay eliminate the need for expensive physical DAQ cards (NI PXI, LabVIEW licenses).
+To satisfy both relational metadata integrity and ultra-high-rate DAQ throughput:
+* **Tier 1: Relational Metadata Database (SQLite 3 WAL Mode)**  
+  Stores project definitions, runs, channels, sensors, calibration records, alarm rules, events, run annotations, analysis recipes, reports, and append-only audit logs. Enforces foreign keys (`PRAGMA foreign_keys=ON;`) and raw data immutability triggers (`prevent_raw_update`, `prevent_raw_delete`).
+* **Tier 2: High-Speed Chunk Store (Binary / Parquet / MDF4)**  
+  Stores contiguous numeric measurement arrays (`SampleChunkContract`) with SHA-256 cryptographic digests. Prevents SQLite row-overhead bottlenecks when acquiring $> 100,000\text{ samples/sec}$.
+* **Run Manifests & Recovery Journal:**  
+  On test completion, writes an immutable `run_manifest.json` linking all database rows and raw binary chunk hashes. On startup, the recovery journal verifies whether any unfinalized runs exist due to sudden power loss or process crash.
 
 ---
 
-## 6. Safety & Security Architecture
+## 8. User Interface & 12-Widget Catalogue (REQ-UI-001)
 
-1. **Advisory Isolation**:
-   * The `alarms` and `analytics` modules have **no outgoing hardware control channels**.
-   * No network sockets listen for remote commands.
-   * No actuator control interfaces exist in the software.
-2. **Defensive Storage**:
-   * The database user interface cannot delete or truncate historical test runs through the UI.
-   * Raw measurements are written append-only.
-3. **Clear Provenance**:
-   * All reports and export files automatically embed the Git commit hash, software version, operator name, and the prominent label: `SYNTHETIC — NOT ASTROBASE DATA`.
+The desktop shell utilizes PySide6 (Qt 6.12.0) with dockable, versioned JSON workspaces (`QDockWidget` hierarchy). 
+
+### 12-Widget Catalogue:
+1. **Time Recorder:** Multi-trace scientific strip chart powered by `pyqtgraph`, supporting zoom, pan, common time cursors, and engineering units.
+2. **XY Plot:** Parametric phase/cross-channel plot (e.g., Pressure vs. Temperature, Stress vs. Strain).
+3. **Digital Meter:** High-contrast numerical indicator showing instantaneous value, min, max, RMS, and quality flag status.
+4. **Bar / Thermometer:** Vertical/horizontal visual level meter with informational warning and alarm threshold markers.
+5. **FFT / PSD Spectrum Analyzer:** Live spectral density plot using Welch's periodogram with peak frequency cursor readouts.
+6. **Data Grid / Table:** Scrollable real-time tabular sample display with column sorting and freeze functionality.
+7. **Event Timeline:** Chronological waterfall display showing alarms, trigger activations, clock resets, and operator annotations.
+8. **Channel Health Matrix:** Grid displaying sensor health, SNR, drift, dropout status, and calibration validity.
+9. **Run Summary Card:** Live status card displaying run ID, elapsed time, total samples acquired, and packet drop counters.
+10. **Calibration Inspector:** Sensor calibration viewer displaying calibration certificates, expiration dates, and polynomial curves.
+11. **Scope / Trigger View:** Oscilloscope-style triggered waveform display with pre-trigger and post-trigger windows.
+12. **Diagnostics & System Log:** Real-time health view showing queue depths, memory usage (RSS), disk write latency, and CPU load.
+
+---
+
+## 9. Security, Privacy & Threat Model (REQ-SEC-001)
+
+### STRIDE Threat Evaluation:
+* **Spoofing:** Device identifiers and serial numbers are validated upon connection. Synthetic and replay sources are explicitly flagged (`quality_status |= 0x1000` / `0x2000`).
+* **Tampering:** SQLite triggers `prevent_raw_update` and `prevent_raw_delete` raise database exceptions on any modification attempt. Raw chunk stores use cryptographic SHA-256 checksums verified during export.
+* **Repudiation:** Append-only `audit_log` records all operator actions, run state transitions, calibration selections, and configuration changes with timestamps and user references.
+* **Information Disclosure:** Offline-first architecture. Zero telemetry uploads or network outbound connections. Log bundles and export files sanitize sensitive local system paths.
+* **Denial of Service:** Ingestion and persistence queues are strictly bounded. Slow disk writes trigger visible backpressure and mark runs incomplete rather than exhausting system RAM.
+* **Elevation of Privilege:** No plugin, script, or configuration file can execute arbitrary OS shell commands, access private system APIs, or invoke hardware actuation endpoints.

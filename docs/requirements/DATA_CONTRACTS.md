@@ -1,254 +1,233 @@
-# ASTRA-TEST — Data Contracts Specification
+# ASTRA-TEST — Data Contracts & Schemas Specification
 
-**Document ID:** DC-ASTRA-001  
-**Version:** 1.0.0-APPROVED  
-**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
-**Date:** 18 November 2026  
-**Author:** Lead Software & Systems Engineer (Coding Agent)  
-**Governance Authority:** ASTRA-TEST Data Architecture Baseline
-
----
-
-## 1. Overview
-This document specifies the exact schemas, field types, validation rules, and immutability invariants for all data entities within **ASTRA-TEST**. All models will be implemented in Python using **Pydantic (v2)** or standard **dataclasses** with explicit type annotations and runtime validation.
+**Document ID:** DC-ASTRA-002  
+**Version:** 2.0.0-FREEZE  
+**Status:** STAGE 1 DESIGN FREEZE  
+**Date:** 21 November 2026  
+**Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
+**Lead Architect:** Lead Software Architect & Systems Engineer  
+**Project Owner:** Pratik Jawale  
 
 ---
 
-## 2. Telemetry Measurement Contracts
+## 1. Overview and Invariants
 
-### 2.1 MeasurementRecord (Raw Ingested Sample)
-Every incoming sensor sample must produce an immutable `MeasurementRecord`. Once written, raw records are **never modified or overwritten**.
+This document establishes the typed data contracts, binary chunk formats, time semantics, quality flag bitmasks, and metadata schemas for **ASTRA-TEST**. All contracts enforce strict separation between:
+1. **Raw measurements:** Append-only, immutable at application and database layers.
+2. **Derived engineering values:** Versioned transformations with complete calculation provenance.
+3. **Hardware & Calibration metadata:** Auditable, immutable historical records.
 
+---
+
+## 2. Timing and Clock Domain Contracts (REQ-TIME-001)
+
+### 2.1 Distinct Timestamp Architecture
+Timing concepts must never be conflated. Every sample and chunk must preserve distinct timing representations:
+
+| Timestamp Field | Type | Clock Source | Semantics & Usage |
+| :--- | :--- | :--- | :--- |
+| `device_timestamp_ns` | `uint64` | DAQ hardware timer / sample clock | Nanoseconds relative to hardware sample counter or chassis timebase. Unaffected by host clock drift. |
+| `host_receive_timestamp_ns` | `uint64` | `time.perf_counter_ns()` | Host kernel receive instant at adapter boundary. Used for queue latency analysis. |
+| `monotonic_timestamp_ns` | `uint64` | `time.monotonic_ns()` | Monotonic elapsed time. Used for timeouts, ring buffer sizing, and latency calculations. |
+| `utc_wall_clock_iso` | `str` | Host system UTC clock | ISO-8601 string (`YYYY-MM-DDTHH:MM:SS.ffffffZ`). Used exclusively for human logs, reports, and UI timestamps. |
+
+### 2.2 Timebase Descriptor Contract
 ```python
-from datetime import datetime
-from typing import Optional
 from pydantic import BaseModel, Field
+from typing import Optional
 
-class MeasurementRecord(BaseModel):
-    """
-    Immutable raw telemetry sample record.
-    """
-    run_id: str = Field(..., description="Unique test run identifier (UUID or formatted string)")
-    channel_id: str = Field(..., description="Unique channel identifier, e.g., 'CH-001'")
-    sensor_id: str = Field(..., description="Physical or synthetic sensor identifier, e.g., 'PT-01-SN482'")
-    sequence_number: int = Field(..., ge=0, description="Strictly monotonic sample sequence counter")
-    source_timestamp: datetime = Field(..., description="Timestamp at sample generation / DAQ ADC clock (UTC)")
-    receive_timestamp: datetime = Field(..., description="Timestamp when ingested by the application boundary (UTC)")
-    raw_value: float = Field(..., description="Raw digitized value directly from ADC or generator (e.g. Volts, Counts, raw synthetic)")
-    raw_unit: str = Field(..., description="Unit of the raw signal, e.g. 'V', 'counts', 'mA'")
-    engineering_value: float = Field(..., description="Calibrated / converted value in physical engineering units")
-    engineering_unit: str = Field(..., description="Standard engineering unit, e.g. 'kPa', 'bar', '°C', 'm/s²'")
-    quality_status: int = Field(default=0, description="Bitmask of quality inspection flags (0 = GOOD)")
-    calibration_version: str = Field(..., description="Version tag of calibration curve used for conversion")
-    acquisition_source: str = Field(..., description="Source driver/adapter name, e.g., 'SIMULATOR_DETERMINISTIC', 'CSV_REPLAY'")
-    schema_version: str = Field(default="1.0.0", description="Data contract schema version")
+class TimebaseDescriptor(BaseModel):
+    timebase_id: str = Field(..., description="Unique timebase identifier, e.g., 'TB-CDAQ9189-CHAS1'")
+    source_device_id: str = Field(..., description="Device providing the sample clock")
+    clock_source: str = Field(..., description="INTERNAL, BACKPLANE, TSN_IEEE802_1AS, PFI0")
+    nominal_rate_hz: float = Field(..., gt=0.0, description="Nominal sampling rate in Hertz")
+    is_uniform: bool = Field(default=True, description="True if fixed interval; False for event/asynchronous")
+    epoch_utc: Optional[str] = Field(None, description="ISO-8601 UTC anchor timestamp where known")
+    drift_ppm: Optional[float] = Field(None, description="Estimated clock drift in parts-per-million")
+    sync_status: str = Field(default="FREE_RUNNING", description="FREE_RUNNING, TSN_LOCKED, GPS_LOCKED, UNKNOWN")
 
     class Config:
-        frozen = True  # Enforce runtime immutability
-```
-
-### 2.2 DerivedMeasurementRecord (Processed / Filtered Data)
-Any software transformation (filtering, moving average, detrending) creates a separate derived record:
-
-```python
-class DerivedMeasurementRecord(BaseModel):
-    """
-    Derived or digitally filtered measurement record.
-    Raw records are never overwritten.
-    """
-    derived_id: Optional[int] = Field(default=None, description="Database auto-increment primary key")
-    run_id: str = Field(..., description="Associated run ID")
-    channel_id: str = Field(..., description="Channel ID")
-    sequence_number: int = Field(..., description="Corresponds to source raw sequence number")
-    timestamp: datetime = Field(..., description="Timestamp of the sample (UTC)")
-    derived_value: float = Field(..., description="Filtered or computed value")
-    derived_unit: str = Field(..., description="Unit of derived value")
-    transform_id: str = Field(..., description="Transform identifier, e.g. 'BUTTERWORTH_LOWPASS_10HZ'")
-    processing_version: str = Field(..., description="Software/algorithm version producing this value")
+        frozen = True
 ```
 
 ---
 
-## 3. Data Quality Status Bitmask (QualityStatus)
+## 3. Quality Flags Specification (REQ-VAL-001, Master Spec 5.4)
 
-Telemetry samples carry an integer bitmask (`quality_status`) documenting data integrity:
+Quality status is represented as a 32-bit unsigned integer bitmask (`uint32`). Flags must never be silently discarded during filtering, processing, or export:
 
-| Bit | Hex Value | Name | Description | Policy / Impact |
-| :---: | :---: | :--- | :--- | :--- |
-| **0** | `0x0000` | `GOOD` | Sample is nominal, finite, valid timestamps, sequential. | Plotted and analyzed normally. |
-| **1** | `0x0001` | `OUT_OF_RANGE` | Value exceeds documented sensor physical range limits. | Flagged; excluded from clean statistical baselines. |
-| **2** | `0x0002` | `NON_FINITE` | Value is NaN, +Inf, or -Inf. | Flagged; rejected by numerical transforms. |
-| **3** | `0x0004` | `DUPLICATE_SEQ` | Sequence number already received for this channel. | Flagged; stored for audit; excluded from FFT/PSD. |
-| **4** | `0x0008` | `OUT_OF_ORDER` | Sequence number or timestamp arrived earlier than prior sample. | Flagged; preserved raw; recorded in quality metrics. |
-| **5** | `0x0010` | `MISSING_SEQ` | Gap detected between consecutive sequence numbers. | Flagged on subsequent sample; counts missing data. |
-| **6** | `0x0020` | `TIME_SKEW_FUTURE` | Source timestamp is in the future relative to receive clock ($>\Delta t_{\text{tol}}$). | Flagged as clock skew anomaly. |
-| **7** | `0x0040` | `STALE_DROPOUT` | No sample arrived within timeout window ($T_{\text{timeout}}$). | Marked STALE; UI indicates channel offline. |
-| **8** | `0x0080` | `FLATLINE` | Value is completely unchanging over sliding window $N$. | Flagged as possible stuck sensor or ADC lockup. |
-| **9** | `0x0100` | `MALFORMED` | Payload corrupted or failed schema conversion. | Stored in error log; rejected from time-series stream. |
-
----
-
-## 4. Channel Configuration Contract (ChannelConfig)
-
-Each sensor channel is governed by an explicit configuration snapshot:
-
-```python
-class ChannelConfig(BaseModel):
-    """
-    Static and operational metadata for a single data channel.
-    """
-    channel_id: str = Field(..., pattern=r"^CH-\d{3}$", description="e.g. 'CH-001'")
-    label: str = Field(..., description="Human-readable channel name, e.g. 'Chamber Pressure'")
-    quantity: str = Field(..., description="Physical quantity: Pressure, Temperature, Vibration, Flow")
-    raw_unit: str = Field(..., description="e.g. 'V'")
-    engineering_unit: str = Field(..., description="e.g. 'kPa'")
-    expected_sample_rate_hz: float = Field(..., gt=0.0, description="Configured sampling frequency")
-    min_range: float = Field(..., description="Minimum valid engineering limit")
-    max_range: float = Field(..., description="Maximum valid engineering limit")
-    sensor_id: str = Field(..., description="Linked sensor ID")
-    source_adapter: str = Field(..., description="e.g. 'SIMULATOR_DETERMINISTIC'")
-    calibration_version: str = Field(default="CAL-V1.0", description="Active calibration record version")
-    enabled: bool = Field(default=True, description="Whether channel is acquired during run")
-    is_synthetic: bool = Field(default=True, description="Must remain True for this prototype")
-```
-
-### Initial Illustrative Synthetic Channels
-1. **CH-001**: `Chamber Pressure (Synthetic)` | Quantity: `Pressure` | Raw: `V` | Eng: `kPa` | Range: `0.0` to `10000.0 kPa` | Rate: `100.0 Hz`
-2. **CH-002**: `Feedline Temperature (Synthetic)` | Quantity: `Temperature` | Raw: `V` | Eng: `°C` | Range: `-200.0` to `+300.0 °C` | Rate: `10.0 Hz`
-3. **CH-003**: `Turbopump Vibration (Synthetic)` | Quantity: `Vibration` | Raw: `V` | Eng: `m/s²` | Range: `-500.0` to `+500.0 m/s²` | Rate: `500.0 Hz`
-4. **CH-004**: `Propellant Flow (Synthetic)` | Quantity: `Flow` | Raw: `V` | Eng: `L/min` | Range: `0.0` to `500.0 L/min` | Rate: `50.0 Hz`
-
-*Note: All channels are illustrative synthetic placeholders and do not represent internal Astrobase specifications.*
+| Bit Position | Hex Mask | Flag Name | Description |
+| :---: | :---: | :--- | :--- |
+| Bit 0 | `0x00000001` | `VALID` | Sample is physically and numerically valid. |
+| Bit 1 | `0x00000002` | `MISSING` | Sample missing or dropped at ingestion boundary. |
+| Bit 2 | `0x00000004` | `INVALID` | NaN, infinite, or corrupted digital representation. |
+| Bit 3 | `0x00000008` | `SATURATED` | ADC clipping or amplifier upper/lower rail limit reached. |
+| Bit 4 | `0x00000010` | `OUT_OF_RANGE` | Value exceeds configured operational engineering range. |
+| Bit 5 | `0x00000020` | `DEVICE_ERROR` | Hardware error reported by driver (e.g. open thermocouple, CJC fault). |
+| Bit 6 | `0x00000040` | `TIMESTAMP_UNCERTAIN` | Clock discontinuity, jitter spike, or estimated timing. |
+| Bit 7 | `0x00000080` | `CLOCK_RESET` | Hardware sample clock counter wrapped or restarted. |
+| Bit 8 | `0x00000100` | `GAP_BEFORE` | Monotonic sequence gap detected before this sample. |
+| Bit 9 | `0x00000200` | `DUPLICATE` | Repeated sequence number or duplicate sample. |
+| Bit 10 | `0x00000400` | `INTERPOLATED` | Numerically estimated or resampled value (derived signal only). |
+| Bit 11 | `0x00000800` | `FILTERED` | Value modified by digital filter (FIR, IIR, moving average). |
+| Bit 12 | `0x00001000` | `SIMULATED` | Sample generated by software simulator, not physical hardware. |
+| Bit 13 | `0x00002000` | `IMPORTED` | Sample ingested from external file (CSV, Parquet, MDF4). |
+| Bit 14 | `0x00004000` | `CALIBRATION_EXPIRED`| Associated sensor calibration certificate expired or unverified. |
 
 ---
 
-## 5. Test Run Lifecycle Contract (TestRunRecord)
+## 4. High-Throughput Chunk Contract (REQ-DATA-001, Master Spec 5.2 & 5.5)
 
-### 5.1 State Machine
-```mermaid
-stateDiagram-v2
-    [*] --> CONFIGURED: Create Run
-    CONFIGURED --> RUNNING: Start Recording
-    RUNNING --> PAUSED: Pause Acquisition
-    PAUSED --> RUNNING: Resume Acquisition
-    RUNNING --> STOPPING: Stop Request
-    PAUSED --> STOPPING: Stop Request
-    STOPPING --> COMPLETED: Normal Run Termination
-    STOPPING --> ABORTED: Abnormal Abort
-    COMPLETED --> [*]
-    ABORTED --> [*]
-```
+For high-rate acquisition without Python object-per-sample overhead, data is transferred and stored in contiguous memory chunks:
 
-### 5.2 TestRunRecord Schema
 ```python
-from enum import Enum
+from pydantic import BaseModel, Field
+from typing import Optional, Any
+import numpy as np
 
-class RunState(str, Enum):
-    CONFIGURED = "CONFIGURED"
-    RUNNING = "RUNNING"
-    PAUSED = "PAUSED"
-    STOPPING = "STOPPING"
-    COMPLETED = "COMPLETED"
-    ABORTED = "ABORTED"
+class SampleChunkContract(BaseModel):
+    """
+    Homogeneous chunk contract for high-speed acquisition and streaming.
+    """
+    schema_version: int = Field(default=2, description="Chunk contract version")
+    chunk_id: str = Field(..., description="Unique chunk UUID")
+    run_id: str = Field(..., description="Test run UUID")
+    source_id: str = Field(..., description="Acquisition device/adapter identifier")
+    channel_id: str = Field(..., description="Stable channel identifier")
+    timebase_id: str = Field(..., description="Timebase identifier governing this chunk")
+    first_sequence: int = Field(..., ge=0, description="Sequence counter of first sample in chunk")
+    sample_count: int = Field(..., gt=0, description="Number of samples contained in this chunk")
+    dtype: str = Field(..., description="NumPy dtype string, e.g. '<f8', '<f4', '<i4'")
+    values: Any = Field(..., description="Contiguous numeric array or memoryview")
+    timestamps_ns: Optional[Any] = Field(None, description="Contiguous uint64 array of sample timestamps (or None if uniform)")
+    quality_flags: Optional[Any] = Field(None, description="Contiguous uint32 array of bitmask flags")
+    canonical_unit: str = Field(..., description="UCUM-compliant canonical SI unit (e.g. 'Pa', 'K', 'V')")
+    payload_sha256: str = Field(..., description="Hex SHA-256 digest of raw binary array")
+    acquisition_metadata_ref: Optional[str] = Field(None, description="Reference to run/device snapshot")
 
-class TestRunRecord(BaseModel):
-    """
-    Master metadata record for an individual test run execution.
-    """
-    run_id: str = Field(..., description="Unique run identifier (e.g. 'RUN-20261118-001')")
-    name: str = Field(..., description="Descriptive run name")
-    operator: str = Field(..., description="Name or ID of test operator")
-    test_plan_version: str = Field(..., description="Test plan identifier/version")
-    software_version: str = Field(..., description="Git commit hash / release version of ASTRA-TEST")
-    start_time: Optional[datetime] = Field(default=None, description="UTC start of acquisition")
-    end_time: Optional[datetime] = Field(default=None, description="UTC closure of run")
-    status: RunState = Field(default=RunState.CONFIGURED, description="Current run lifecycle state")
-    config_snapshot_json: str = Field(..., description="Serialized JSON snapshot of all active channel configs and rules")
-    total_samples_acquired: int = Field(default=0, ge=0)
-    total_missing_samples: int = Field(default=0, ge=0)
-    total_duplicate_samples: int = Field(default=0, ge=0)
-    total_events_triggered: int = Field(default=0, ge=0)
-    notes: Optional[str] = Field(default=None, description="General post-test operator remarks")
-    is_synthetic: bool = Field(default=True, description="Strictly True for prototype")
+    class Config:
+        arbitrary_types_allowed = True
+        frozen = True
 ```
 
 ---
 
-## 6. Advisory Alarm & Event Contract (EventRecord)
+## 5. Channel and Sensor Metadata Contracts (REQ-CHAN-001, SEN-01 to SEN-06)
 
-### 6.1 Event Lifecycle State Machine
-```mermaid
-stateDiagram-v2
-    [*] --> ACTIVE: Condition persists > T_persist
-    ACTIVE --> ACKNOWLEDGED: Operator acknowledges (adds operator_id + timestamp)
-    ACTIVE --> CLEARED: Value returns past threshold - hysteresis
-    ACKNOWLEDGED --> CLEARED: Value returns past threshold - hysteresis
-    CLEARED --> REVIEWED: Post-run engineering review & annotation
-    REVIEWED --> [*]
+### 5.1 Dynamic Channel Definition
+Channel IDs are immutable and completely decoupled from display names:
+
+```python
+class ChannelDefinitionContract(BaseModel):
+    channel_id: str = Field(..., description="Immutable channel ID (e.g. 'chan_9205_ch0')")
+    display_name: str = Field(..., description="Operator-editable display name (e.g. 'Chamber Pressure PT-101')")
+    source_id: str = Field(..., description="Adapter ID (e.g. 'cDAQ9189-Mod1')")
+    source_channel: str = Field(..., description="Hardware channel designator (e.g. 'ai0')")
+    physical_quantity: str = Field(..., description="Pressure, Temperature, Strain, Vibration, Voltage")
+    canonical_unit: str = Field(..., description="Standard SI unit ('Pa', 'K', 'm/s2', 'V')")
+    display_unit: str = Field(..., description="User preference unit ('bar', 'degC', 'psi')")
+    sample_rate_hz: float = Field(..., gt=0.0, description="Nominal sampling rate in Hz")
+    min_range: float = Field(..., description="Minimum operating range in display units")
+    max_range: float = Field(..., description="Maximum operating range in display units")
+    sensor_id: Optional[str] = Field(None, description="Mapped sensor ID in sensor registry")
+    is_active: bool = Field(default=True, description="Channel enabled state")
+
+    class Config:
+        frozen = True
 ```
 
-### 6.2 EventRecord Schema
+### 5.2 Sensor Registry & Calibration Contracts (SEN-01 to SEN-06)
 ```python
-class EventSeverity(str, Enum):
-    INFO = "INFO"
-    WARNING = "WARNING"
-    CRITICAL = "CRITICAL"
+class CalibrationRecordContract(BaseModel):
+    calibration_id: str = Field(..., description="Unique calibration record UUID")
+    sensor_id: str = Field(..., description="Target sensor UUID")
+    certificate_id: str = Field(..., description="Official laboratory calibration certificate number")
+    issue_date_utc: str = Field(..., description="Calibration date (ISO-8601)")
+    expiry_date_utc: str = Field(..., description="Calibration expiration date (ISO-8601)")
+    polynomial_coefficients: list[float] = Field(..., description="Calibration polynomial [a0, a1, a2, ...] (y = sum a_i * x^i)")
+    expanded_uncertainty: float = Field(..., ge=0.0, description="Expanded uncertainty U_95 in physical units")
+    coverage_factor_k: float = Field(default=2.0, description="Coverage factor (default k=2 for 95% confidence)")
+    laboratory_name: str = Field(..., description="Calibrating entity / laboratory")
+    certificate_sha256: str = Field(..., description="SHA-256 hash of scanned certificate file or raw payload")
 
-class EventLifecycleState(str, Enum):
-    ACTIVE = "ACTIVE"
-    ACKNOWLEDGED = "ACKNOWLEDGED"
-    CLEARED = "CLEARED"
-    REVIEWED = "REVIEWED"
+    class Config:
+        frozen = True
 
-class EventRecord(BaseModel):
-    """
-    Advisory monitoring event record.
-    SAFETY NOTE: Alarms are advisory only and possess no hardware actuation or abort authority.
-    """
-    event_id: str = Field(..., description="Unique event identifier (e.g. 'EVT-000492')")
-    run_id: str = Field(..., description="Associated run ID")
-    channel_id: Optional[str] = Field(default=None, description="Associated channel ID (None for system events)")
-    rule_id: str = Field(..., description="ID of triggering alarm rule")
-    rule_version: str = Field(..., description="Version of the evaluated alarm rule")
-    event_type: str = Field(..., description="THRESHOLD_HIGH, THRESHOLD_LOW, ROC_HIGH, DROPOUT, FLATLINE")
-    severity: EventSeverity = Field(..., description="INFO, WARNING, or CRITICAL")
-    detected_timestamp: datetime = Field(..., description="Timestamp when persistence criterion met (UTC)")
-    cleared_timestamp: Optional[datetime] = Field(default=None, description="Timestamp when condition normalized (UTC)")
-    observed_value: float = Field(..., description="Sensor value at time of trigger")
-    configured_limit: float = Field(..., description="Threshold that was violated")
-    lifecycle_status: EventLifecycleState = Field(default=EventLifecycleState.ACTIVE)
-    acknowledgement_actor: Optional[str] = Field(default=None, description="Operator who acknowledged event")
-    acknowledgement_timestamp: Optional[datetime] = Field(default=None, description="Timestamp of acknowledgement (UTC)")
-    review_note: Optional[str] = Field(default=None, description="Post-test engineering evaluation notes")
-    schema_version: str = Field(default="1.0.0")
+class SensorContract(BaseModel):
+    sensor_id: str = Field(..., description="Unique sensor UUID")
+    model: str = Field(..., description="Manufacturer model designation (e.g. 'Kulite XT-190')")
+    serial_number: str = Field(..., description="Physical serial number stamped on unit")
+    sensor_type: str = Field(..., description="PIEZORESISTIVE, THERMOCOUPLE_K, STRAIN_FULL_BRIDGE, IEPE, RTD_PT100")
+    min_range: float = Field(..., description="Minimum rated physical range")
+    max_range: float = Field(..., description="Maximum rated physical range")
+    range_unit: str = Field(..., description="Engineering unit of range")
+    sensitivity: float = Field(..., description="Nominal sensitivity (e.g. mV/V/bar or mV/g)")
+    excitation_voltage_v: Optional[float] = Field(None, description="Required excitation voltage (V)")
+    wiring_configuration: str = Field(default="2-WIRE", description="2-WIRE, 3-WIRE, 4-WIRE, QUARTER_BRIDGE, HALF_BRIDGE, FULL_BRIDGE")
+    active_calibration_id: Optional[str] = Field(None, description="Current valid calibration reference")
+
+    class Config:
+        frozen = True
 ```
 
 ---
 
-## 7. Audit & Annotation Contracts
+## 6. Run Manifest & Recovery Journal Contracts (REQ-DATA-002)
 
-### 7.1 RunAnnotation
+### 6.1 Run Manifest Schema
+At the conclusion of each test run, a cryptographic manifest is generated and committed:
+
 ```python
-class RunAnnotation(BaseModel):
-    annotation_id: Optional[int] = Field(default=None)
-    run_id: str = Field(...)
-    timestamp: datetime = Field(..., description="Timestamp of annotation (UTC)")
-    relative_time_s: float = Field(..., description="Seconds since run start")
-    author: str = Field(..., description="Operator or engineer ID")
-    annotation_type: str = Field(..., description="PHASE_MARKER, OPERATOR_NOTE, QUALITY_FLAG")
-    note: str = Field(...)
+class RunManifestContract(BaseModel):
+    manifest_version: str = Field(default="2.0.0", description="Manifest schema version")
+    run_id: str = Field(..., description="Run UUID")
+    project_id: str = Field(default="DEFAULT_PROJECT", description="Project UUID")
+    run_status: str = Field(..., description="COMPLETE, INCOMPLETE, ABORTED_OPERATOR, CRASH_RECOVERED")
+    start_time_utc: str = Field(..., description="ISO-8601 acquisition start instant")
+    stop_time_utc: str = Field(..., description="ISO-8601 acquisition stop instant")
+    software_version: str = Field(..., description="ASTRA-TEST software release version")
+    git_commit_hash: str = Field(..., description="Exact git commit hash of software build")
+    devices: list[dict[str, Any]] = Field(..., description="List of connected acquisition devices and serials")
+    channels: list[dict[str, Any]] = Field(..., description="Snapshot of active channel definitions")
+    sensors: list[dict[str, Any]] = Field(..., description="Snapshot of mapped sensors and calibrations")
+    total_samples_acquired: int = Field(..., ge=0, description="Total samples ingested across all channels")
+    total_samples_persisted: int = Field(..., ge=0, description="Total samples written to durable storage")
+    dropped_sample_count: int = Field(default=0, ge=0, description="Total samples dropped due to buffer overflow")
+    chunk_inventory: list[dict[str, str]] = Field(..., description="List of chunk IDs, record ranges, and SHA-256 hashes")
+    manifest_sha256: str = Field(..., description="Cryptographic SHA-256 hash of this manifest document")
+
+    class Config:
+        frozen = True
 ```
 
-### 7.2 AuditEvent
+### 6.2 Recovery Journal Contract
+When an unexpected process termination occurs, the recovery subsystem inspects the recovery journal:
+* **`journal_id`**: Unique recovery journal UUID.
+* **`run_id`**: The unfinalized run detected.
+* **`last_persisted_sequence`**: Highest contiguous sequence number safely committed to SQLite WAL or raw chunk files.
+* **`orphan_chunk_count`**: Number of uncommitted chunks recovered from disk.
+* **`recovery_action_taken`**: `AUTO_MARKED_INCOMPLETE_WITH_EVIDENCE`.
+* **`operator_acknowledgment`**: Name and timestamp of operator acknowledging the crash recovery.
+
+---
+
+## 7. Interchange Loss Report Contract (REQ-IO-001, Master Spec 13.2)
+
+Every import or export operation (CSV, JSON, MDF4, Parquet) must generate an explicit Loss Report:
+
 ```python
-class AuditEvent(BaseModel):
-    audit_id: Optional[int] = Field(default=None)
-    actor: str = Field(..., description="User ID, process, or system component")
-    action: str = Field(..., description="CONFIG_EDIT, ALARM_ACK, RUN_START, RUN_STOP, REPORT_GEN")
-    object_type: str = Field(..., description="CHANNEL, RUN, RULE, REPORT, SYSTEM")
-    object_id: str = Field(..., description="ID of affected entity")
-    timestamp: datetime = Field(..., description="UTC timestamp of the action")
-    before_state: Optional[str] = Field(default=None, description="JSON state prior to change")
-    after_state: Optional[str] = Field(default=None, description="JSON state after change")
-    reason: Optional[str] = Field(default=None, description="Justification supplied by actor")
+class InterchangeLossReport(BaseModel):
+    operation: str = Field(..., description="IMPORT or EXPORT")
+    file_format: str = Field(..., description="CSV, ASAM_MDF4, APACHE_PARQUET, JSON")
+    source_file_path: str = Field(..., description="Path of source file")
+    source_file_sha256: str = Field(..., description="SHA-256 hash of original file")
+    fields_preserved: list[str] = Field(..., description="List of metadata and data fields fully preserved")
+    fields_transformed: list[str] = Field(..., description="Fields transformed (e.g. unit conversion, timestamp scaling)")
+    fields_omitted: list[str] = Field(..., description="Fields present in source but omitted in destination")
+    fields_unsupported: list[str] = Field(..., description="Features requested but unsupported by format specification")
+    is_lossless: bool = Field(..., description="True ONLY if zero fields were omitted or degraded")
+    timestamp_utc: str = Field(..., description="Operation execution timestamp (ISO-8601)")
+
+    class Config:
+        frozen = True
 ```
