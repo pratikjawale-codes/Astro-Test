@@ -505,14 +505,27 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.lbl_tz.setText(f"Timezone: Confirmed {tz_choice}")
 
         preview = info.get("preview_rows", [])
-        self.csv_preview_table.setRowCount(len(preview))
-        for r_idx, r in enumerate(preview):
-            self.csv_preview_table.setItem(r_idx, 0, QTableWidgetItem(r.get("channel_id", "")))
-            self.csv_preview_table.setItem(r_idx, 1, QTableWidgetItem(r.get("sequence_number", "")))
-            self.csv_preview_table.setItem(r_idx, 2, QTableWidgetItem(r.get("source_timestamp", "")))
-            self.csv_preview_table.setItem(r_idx, 3, QTableWidgetItem(r.get("raw_value", "")))
-            self.csv_preview_table.setItem(r_idx, 4, QTableWidgetItem(r.get("engineering_value", "")))
-            self.csv_preview_table.setItem(r_idx, 5, QTableWidgetItem(r.get("engineering_unit", "")))
+        if info.get("is_wide"):
+            headers = info.get("headers", [])
+            self.csv_preview_table.setColumnCount(len(headers))
+            self.csv_preview_table.setHorizontalHeaderLabels(headers)
+            self.csv_preview_table.setRowCount(len(preview))
+            for r_idx, r in enumerate(preview):
+                for c_idx, h in enumerate(headers):
+                    self.csv_preview_table.setItem(r_idx, c_idx, QTableWidgetItem(str(r.get(h, ""))))
+        else:
+            self.csv_preview_table.setColumnCount(6)
+            self.csv_preview_table.setHorizontalHeaderLabels([
+                "Channel", "Seq", "Timestamp (UTC)", "Raw Value", "Eng Value", "Unit"
+            ])
+            self.csv_preview_table.setRowCount(len(preview))
+            for r_idx, r in enumerate(preview):
+                self.csv_preview_table.setItem(r_idx, 0, QTableWidgetItem(str(r.get("channel_id", ""))))
+                self.csv_preview_table.setItem(r_idx, 1, QTableWidgetItem(str(r.get("sequence_number", ""))))
+                self.csv_preview_table.setItem(r_idx, 2, QTableWidgetItem(str(r.get("source_timestamp", ""))))
+                self.csv_preview_table.setItem(r_idx, 3, QTableWidgetItem(str(r.get("raw_value", ""))))
+                self.csv_preview_table.setItem(r_idx, 4, QTableWidgetItem(str(r.get("engineering_value", ""))))
+                self.csv_preview_table.setItem(r_idx, 5, QTableWidgetItem(str(r.get("engineering_unit", ""))))
 
     def _on_activate_csv_source(self) -> None:
         """Instantiates CsvReplaySource, preserves archival copy, and configures coordinator to stream from CSV."""

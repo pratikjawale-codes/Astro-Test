@@ -206,6 +206,71 @@ class TelemetryRepository:
                     ),
                 )
 
+    def ensure_channel_registered(
+        self,
+        run_id: str,
+        channel_id: str,
+        label: str | None = None,
+        quantity: str = "Unknown",
+        raw_unit: str = "V",
+        engineering_unit: str = "V",
+        expected_rate_hz: float = 100.0,
+        min_range: float = -1000.0,
+        max_range: float = 1000.0,
+        sensor_id: str | None = None,
+        source_adapter: str = "DYNAMIC_REGISTRATION",
+        calibration_version: str = "1.0.0",
+    ) -> None:
+        """
+        Dynamically registers an individual channel and its associated sensor
+        to guarantee foreign key integrity for imported or ad-hoc test runs (GAP-02).
+        """
+        sid = sensor_id or f"SENSOR_{channel_id}"
+        lbl = label or channel_id.replace("_", " ").title()
+        with self.db.transaction() as cur:
+            # Ensure run exists
+            cur.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,))
+            if not cur.fetchone():
+                now_iso = datetime.now(timezone.utc).isoformat()
+                cur.execute(
+                    """
+                    INSERT INTO runs (
+                        run_id, name, operator, test_plan_version, software_version,
+                        status, start_time, config_snapshot_json, is_synthetic
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (run_id, f"Run {run_id}", "Operator", "1.0.0", "2.0.0", "RUNNING", now_iso, "{}", 0),
+                )
+
+            # Ensure sensor exists
+            cur.execute("SELECT 1 FROM sensors WHERE sensor_id = ?", (sid,))
+            if not cur.fetchone():
+                cur.execute(
+                    """
+                    INSERT OR IGNORE INTO sensors (
+                        sensor_id, physical_quantity, manufacturer, model, serial_number, is_synthetic
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (sid, quantity, "AUTO_REGISTERED", "DYNAMIC_SENSOR", sid, 0),
+                )
+
+            # Insert channel if not exists
+            cur.execute(
+                """
+                INSERT INTO channels (
+                    channel_id, run_id, label, quantity, raw_unit, engineering_unit,
+                    expected_rate_hz, min_range, max_range, sensor_id,
+                    source_adapter, calibration_version, enabled, is_synthetic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, channel_id) DO NOTHING
+                """,
+                (
+                    channel_id, run_id, lbl, quantity, raw_unit, engineering_unit,
+                    expected_rate_hz, min_range, max_range, sid,
+                    source_adapter, calibration_version, 1, 0,
+                ),
+            )
+
     def get_channels(self, run_id: str) -> list[ChannelConfig]:
         """Retrieves all channel configurations for a test run."""
         with self.db.cursor() as cursor:
@@ -449,6 +514,65 @@ class TelemetryRepository:
         ]
 
         with self.db.transaction() as cur:
+            # GAP-02: Ensure all runs, sensors, and channels referenced in this batch
+            # exist to prevent foreign key violation on imported or external streams
+            distinct_runs = {r.run_id for r in records}
+            distinct_channels = {(r.run_id, r.channel_id, r.sensor_id or f"PT-{r.channel_id}", r.engineering_unit, r.raw_unit) for r in records}
+
+            for rid in distinct_runs:
+                cur.execute("SELECT 1 FROM runs WHERE run_id = ?", (rid,))
+                if not cur.fetchone():
+                    now_iso = datetime.now(timezone.utc).isoformat()
+                    cur.execute(
+                        """
+                        INSERT INTO runs (
+                            run_id, name, operator, test_plan_version, software_version,
+                            status, start_time, config_snapshot_json, is_synthetic
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (rid, f"Run {rid}", "Operator", "1.0.0", "2.0.0", "RUNNING", now_iso, "{}", 0),
+                    )
+
+            for rid, ch_id, s_id, eng_unit, raw_unit in distinct_channels:
+                cur.execute("SELECT 1 FROM sensors WHERE sensor_id = ?", (s_id,))
+                if not cur.fetchone():
+                    cur.execute(
+                        """
+                        INSERT OR IGNORE INTO sensors (
+                            sensor_id, physical_quantity, manufacturer, model, serial_number, is_synthetic
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (s_id, "Unknown", "AUTO_REGISTERED", "DYNAMIC_SENSOR", s_id, 0),
+                    )
+
+                cur.execute("SELECT 1 FROM channels WHERE run_id = ? AND channel_id = ?", (rid, ch_id))
+                if not cur.fetchone():
+                    cur.execute(
+                        """
+                        INSERT INTO channels (
+                            channel_id, run_id, label, quantity, raw_unit, engineering_unit,
+                            expected_rate_hz, min_range, max_range, sensor_id,
+                            source_adapter, calibration_version, enabled, is_synthetic
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            ch_id,
+                            rid,
+                            ch_id.replace("_", " ").title(),
+                            "Unknown",
+                            raw_unit or "V",
+                            eng_unit or "V",
+                            100.0,
+                            -1000.0,
+                            1000.0,
+                            s_id,
+                            "DYNAMIC_AUTO_REGISTRATION",
+                            "1.0.0",
+                            1,
+                            0,
+                        ),
+                    )
+
             cur.executemany(
                 """
                 INSERT INTO measurements_raw (

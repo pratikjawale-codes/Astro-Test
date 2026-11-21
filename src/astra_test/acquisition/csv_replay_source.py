@@ -11,8 +11,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from astra_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
+from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.hardware import AcquisitionState, AdapterDiagnostics
 from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astra_test.interchange.csv_importer import CsvFormatProfile, CsvImporter, InterchangeLossReport
 
 logger = logging.getLogger("astra_test.acquisition.csv_replay")
 
@@ -113,6 +115,9 @@ class CsvReplaySource(BaseAcquisitionSource):
         self.column_mapping = column_mapping or {}
         self.is_synthetic = is_synthetic
         self.archived_copy_path = archived_copy_path
+        self.channel_configs: list[ChannelConfig] = []
+        self.loss_report: InterchangeLossReport | None = None
+        self.format_profile: CsvFormatProfile | None = None
         self.file_hash: str | None = None
         self.file_size_bytes: int = 0
         self.row_count: int = 0
@@ -217,6 +222,23 @@ class CsvReplaySource(BaseAcquisitionSource):
         )
 
     def _load_and_validate_csv(self) -> list[MeasurementRecord]:
+        # 1. Detect format profile (wide matrix vs tall normalized)
+        profile = CsvImporter.detect_format(self.csv_path)
+        self.format_profile = profile
+
+        # 2. If wide format, execute wide unpivoting (GAP-01)
+        if profile.is_wide:
+            effective_run_id = self.override_run_id or f"RUN-{self.csv_path.stem.upper()}"
+            records, channel_configs, loss_report = CsvImporter.unpivot_wide_csv(
+                self.csv_path,
+                profile=profile,
+                run_id=effective_run_id,
+            )
+            self.channel_configs = channel_configs
+            self.loss_report = loss_report
+            return records
+
+        # 3. Tall normalized format ingestion
         records: list[MeasurementRecord] = []
         with open(self.csv_path, mode="r", encoding=self.encoding, newline="") as f:
             reader = csv.DictReader(f, delimiter=self.delimiter)
@@ -315,6 +337,25 @@ class CsvReplaySource(BaseAcquisitionSource):
         col_map = column_mapping or {}
 
         try:
+            # Check for wide-format CSV matrix first (GAP-01)
+            profile = CsvImporter.detect_format(path)
+            if profile.is_wide:
+                preview_obj = CsvImporter.preview(path, profile=profile, max_rows=max_preview)
+                return {
+                    "valid": preview_obj.is_valid,
+                    "file_hash": file_hash,
+                    "file_size_bytes": size,
+                    "headers": profile.cleaned_headers,
+                    "preview_rows": preview_obj.preview_rows,
+                    "total_rows": preview_obj.total_rows_estimated,
+                    "malformed_rows": [],
+                    "is_wide": True,
+                    "channels": profile.channel_columns,
+                    "channel_units": profile.channel_units,
+                    "estimated_sample_rate_hz": profile.estimated_sample_rate_hz,
+                    "validation_warnings": preview_obj.validation_warnings,
+                }
+
             with open(path, mode="r", encoding=encoding, newline="") as f:
                 reader = csv.DictReader(f, delimiter=delimiter)
                 headers = reader.fieldnames or []
