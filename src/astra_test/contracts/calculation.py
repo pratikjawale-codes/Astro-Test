@@ -15,7 +15,7 @@ from astra_test.contracts.material import MaterialPropertyType
 
 
 class CalculationType(str, Enum):
-    """The 10 preliminary engineering calculation modules."""
+    """The 11 preliminary engineering calculation modules."""
     MASS_FROM_DENSITY_VOLUME = "mass_from_density_volume"
     LINEAR_THERMAL_EXPANSION = "linear_thermal_expansion"
     VOLUMETRIC_THERMAL_EXPANSION = "volumetric_thermal_expansion"
@@ -26,6 +26,7 @@ class CalculationType(str, Enum):
     THERMAL_RESISTANCE = "thermal_resistance"
     SAFETY_FACTOR = "safety_factor"
     FATIGUE_ASSESSMENT = "fatigue_assessment"
+    THIN_WALL_PRESSURE_VESSEL_STRESS = "thin_wall_pressure_vessel_stress"
 
 
 class CalculationStatus(str, Enum):

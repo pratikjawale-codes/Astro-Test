@@ -94,6 +94,18 @@ from .interchange import (
     InterchangeOperation,
     InterchangeLossReport,
 )
+from .dsp import (
+    BaselineRemovalMethod,
+    DifferentiationMethod,
+    DifferentiationRecipeConfig,
+    DSPRecipeNodeContract,
+    FilterPassType,
+    FilterRecipeConfig,
+    FilterType,
+    IntegrationMethod,
+    IntegrationRecipeConfig,
+    PhaseMode,
+)
 from .event import EventLifecycleState, EventRecord, EventSeverity
 from .alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
 from .annotation import RunAnnotation
@@ -188,6 +200,17 @@ __all__ = [
     "InterchangeFormat",
     "InterchangeOperation",
     "InterchangeLossReport",
+    # DSP & Engineering Recipes (Stage 7)
+    "FilterType",
+    "FilterPassType",
+    "PhaseMode",
+    "FilterRecipeConfig",
+    "IntegrationMethod",
+    "BaselineRemovalMethod",
+    "IntegrationRecipeConfig",
+    "DifferentiationMethod",
+    "DifferentiationRecipeConfig",
+    "DSPRecipeNodeContract",
     # Legacy Core
     "FaultConfig",
     "FaultType",

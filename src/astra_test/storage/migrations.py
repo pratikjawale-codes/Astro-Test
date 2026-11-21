@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("astra_test.storage.migrations")
 
-SCHEMA_VERSION = "1.8.0"
+SCHEMA_VERSION = "1.9.0"
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
@@ -139,7 +139,58 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.8.0")
         logger.info("Applied migration v1.8.0 (tables_created=%s)", migrated)
 
+    # 10. Migration v1.9.0: Add dsp_recipes table for Stage 7 DSP Validation
+    if "1.9.0" not in applied_versions:
+        migrated = _migrate_v1_8_0_to_v1_9_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.9.0", now_utc, "Add dsp_recipes table for immutable DSP transform lineage (Stage 7)"),
+        )
+        conn.commit()
+        applied.append("1.9.0")
+        logger.info("Applied migration v1.9.0 (tables_created=%s)", migrated)
+
     return applied
+
+
+def _migrate_v1_8_0_to_v1_9_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates schema to v1.9.0 by creating dsp_recipes table and index.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS dsp_recipes (
+            recipe_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            algorithm_name TEXT NOT NULL,
+            algorithm_version TEXT NOT NULL,
+            input_channel_id TEXT NOT NULL,
+            output_channel_id TEXT NOT NULL,
+            parameters_json TEXT NOT NULL,
+            input_unit TEXT NOT NULL,
+            output_unit TEXT NOT NULL,
+            filter_delay_samples REAL NOT NULL DEFAULT 0.0,
+            filter_delay_seconds REAL NOT NULL DEFAULT 0.0,
+            phase_mode TEXT NOT NULL,
+            software_version TEXT NOT NULL,
+            execution_timestamp_utc TEXT NOT NULL,
+            input_sha256 TEXT NOT NULL,
+            output_sha256 TEXT NOT NULL,
+            sample_count INTEGER NOT NULL,
+            recipe_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_dsp_recipes_run
+        ON dsp_recipes(run_id, input_channel_id, output_channel_id);
+        """
+    )
+    return True
 
 
 def _migrate_v1_7_0_to_v1_8_0(conn: sqlite3.Connection) -> bool:

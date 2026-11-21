@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRA-TEST."""
 
-SCHEMA_VERSION = "1.8.0"
+SCHEMA_VERSION = "1.9.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -349,4 +349,31 @@ CREATE TABLE IF NOT EXISTS trigger_captures (
 
 CREATE INDEX IF NOT EXISTS idx_trigger_capture_run
 ON trigger_captures(run_id);
+
+-- 18. DSP Transform Recipes Table (REQ-DSP-001, Stage 7 DSP Validation)
+CREATE TABLE IF NOT EXISTS dsp_recipes (
+    recipe_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    algorithm_name TEXT NOT NULL,
+    algorithm_version TEXT NOT NULL,
+    input_channel_id TEXT NOT NULL,
+    output_channel_id TEXT NOT NULL,
+    parameters_json TEXT NOT NULL,
+    input_unit TEXT NOT NULL,
+    output_unit TEXT NOT NULL,
+    filter_delay_samples REAL NOT NULL DEFAULT 0.0,
+    filter_delay_seconds REAL NOT NULL DEFAULT 0.0,
+    phase_mode TEXT NOT NULL,
+    software_version TEXT NOT NULL,
+    execution_timestamp_utc TEXT NOT NULL,
+    input_sha256 TEXT NOT NULL,
+    output_sha256 TEXT NOT NULL,
+    sample_count INTEGER NOT NULL,
+    recipe_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_dsp_recipes_run
+ON dsp_recipes(run_id, input_channel_id, output_channel_id);
 """

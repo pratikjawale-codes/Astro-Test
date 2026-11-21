@@ -245,6 +245,8 @@ class EngineeringCalculationEngine:
             return cls._eval_thermal_resistance(material, inputs, gates, assumptions, warnings)
         elif calc_type == CalculationType.SAFETY_FACTOR:
             return cls._eval_safety_factor(material, inputs, gates, assumptions, warnings)
+        elif calc_type == CalculationType.THIN_WALL_PRESSURE_VESSEL_STRESS:
+            return cls._eval_thin_wall_vessel_stress(material, inputs, gates, assumptions, warnings)
         else:
             raise NotImplementedError(f"Calculation type '{calc_type}' is not implemented.")
 
@@ -1142,6 +1144,180 @@ class EngineeringCalculationEngine:
         status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
         return CalculationResult(
             calculation_id=CalculationType.SAFETY_FACTOR,
+            status=status,
+            material_id_used=material.material_id,
+            property_ids_used=[MaterialPropertyType.YIELD_STRENGTH.value],
+            gate_checks=gates,
+            inputs=in_params,
+            outputs=out_params,
+            assumptions=assumptions,
+            warnings=warnings,
+            disclaimer=cls.MANDATORY_DISCLAIMER,
+        )
+
+    # --------------------------------------------------------------------------
+    # 11. Thin-Wall Cylindrical Pressure Vessel Stress (REQ-ENG-001)
+    # --------------------------------------------------------------------------
+    @classmethod
+    def _eval_thin_wall_vessel_stress(
+        cls,
+        material: MaterialRecord,
+        inputs: dict[str, float],
+        gates: list[CalculationGateCheck],
+        assumptions: list[str],
+        warnings: list[str],
+    ) -> CalculationResult:
+        """
+        Evaluates thin-wall cylinder hoop and axial stresses with G1-G6 verification gates (REQ-ENG-001).
+        Enforces thin-wall validity gate (t / R <= 0.1), computes hoop stress sigma_h = P*R/t,
+        axial stress sigma_a = P*R/(2t), von Mises equivalent stress sigma_vm = (sqrt(3)/2)*sigma_h,
+        and evaluates safety margin against certified material yield strength.
+        """
+        yield_prop = cls._get_property(material, MaterialPropertyType.YIELD_STRENGTH)
+        g1_property_pass = yield_prop is not None and yield_prop.value_si > 0
+        gates.append(
+            CalculationGateCheck(
+                gate_id="G1_PROP",
+                gate_name="Property Gate (Yield Strength)",
+                passed=g1_property_pass,
+                rejection_reason=None if g1_property_pass else "Material yield strength is required to evaluate pressure vessel safety margin.",
+            )
+        )
+        if not g1_property_pass or yield_prop is None:
+            return CalculationResult(
+                calculation_id=CalculationType.THIN_WALL_PRESSURE_VESSEL_STRESS,
+                status=CalculationStatus.BLOCKED,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings,
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
+
+        pressure = inputs.get("internal_pressure", 0.0)
+        radius = inputs.get("radius", 0.0)
+        thickness = inputs.get("wall_thickness", 0.0)
+
+        g3_pass = (
+            pressure >= 0.0
+            and radius > 0.0
+            and thickness > 0.0
+            and not math.isnan(pressure)
+            and not math.isnan(radius)
+            and not math.isnan(thickness)
+            and not math.isinf(pressure)
+            and not math.isinf(radius)
+            and not math.isinf(thickness)
+        )
+        gates.append(
+            CalculationGateCheck(
+                gate_id="G3",
+                gate_name="Input Gate (Pressure, Radius, Thickness)",
+                passed=g3_pass,
+                rejection_reason=None if g3_pass else "Inputs must be finite: internal_pressure >= 0 Pa, radius > 0 m, wall_thickness > 0 m.",
+            )
+        )
+        if not g3_pass:
+            return CalculationResult(
+                calculation_id=CalculationType.THIN_WALL_PRESSURE_VESSEL_STRESS,
+                status=CalculationStatus.BLOCKED,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings,
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
+
+        # Gate G1: Model Validity Gate: t / R <= 0.1
+        t_over_r = thickness / radius
+        thin_wall_valid = t_over_r <= 0.10001
+        gates.append(
+            CalculationGateCheck(
+                gate_id="G1",
+                gate_name="Model Validity Gate (Thin-Wall t/R <= 0.1)",
+                passed=thin_wall_valid,
+                rejection_reason=None if thin_wall_valid else (
+                    f"Wall thickness to radius ratio (t/R = {t_over_r:.4f}) exceeds 0.1. "
+                    "Thin-wall assumption is invalid; thick-wall Lamé equations are required."
+                ),
+            )
+        )
+        if not thin_wall_valid:
+            warnings.append(f"Model validity violated: t/R = {t_over_r:.4f} > 0.1 (thick wall regime).")
+            return CalculationResult(
+                calculation_id=CalculationType.THIN_WALL_PRESSURE_VESSEL_STRESS,
+                status=CalculationStatus.BLOCKED,
+                material_id_used=material.material_id,
+                gate_checks=gates,
+                warnings=warnings,
+                disclaimer=cls.MANDATORY_DISCLAIMER,
+            )
+
+        assumptions.append("Thin-wall cylindrical pressure vessel assumption: uniform radial stress distribution (t/R <= 0.1).")
+        assumptions.append("Hoop stress sigma_h = P*R/t; Longitudinal axial stress sigma_a = P*R/(2t).")
+        assumptions.append("Von Mises equivalent stress sigma_vm = sqrt(sigma_h^2 - sigma_h*sigma_a + sigma_a^2) = (sqrt(3)/2)*sigma_h.")
+        gates.append(CalculationGateCheck(gate_id="G4", gate_name="Assumptions Gate", passed=True))
+
+        g5_check, rel_unc = cls._evaluate_uncertainty(yield_prop, warnings)
+        gates.append(g5_check)
+
+        hoop_stress = (pressure * radius) / thickness
+        axial_stress = (pressure * radius) / (2.0 * thickness)
+        von_mises_stress = (math.sqrt(3.0) / 2.0) * hoop_stress
+        safety_factor = yield_prop.value_si / max(von_mises_stress, 1e-9)
+
+        if von_mises_stress > yield_prop.value_si:
+            warnings.append(
+                f"SAFETY VIOLATION: Equivalent von Mises stress ({von_mises_stress/1e6:.1f} MPa) "
+                f"exceeds yield strength ({yield_prop.value_si/1e6:.1f} MPa). Plastic deformation will occur!"
+            )
+        elif safety_factor < 1.5:
+            warnings.append(f"ADVISORY WARNING: Pressure vessel safety factor ({safety_factor:.2f}) < 1.5 aerospace margin.")
+
+        g6_pass = not math.isnan(hoop_stress) and not math.isinf(hoop_stress)
+        gates.append(CalculationGateCheck(gate_id="G6", gate_name="Validation Gate", passed=g6_pass))
+
+        in_params = [
+            CalculationInputParam(name="internal_pressure", value=pressure, unit="Pa", canonical_value=pressure, canonical_unit="Pa"),
+            CalculationInputParam(name="radius", value=radius, unit="m", canonical_value=radius, canonical_unit="m"),
+            CalculationInputParam(name="wall_thickness", value=thickness, unit="m", canonical_value=thickness, canonical_unit="m"),
+        ]
+        out_params = [
+            CalculationOutputParam(
+                name="hoop_stress",
+                value=hoop_stress,
+                unit="Pa",
+                display_value=hoop_stress / 1e6,
+                display_unit="MPa",
+                uncertainty_estimate=abs(hoop_stress * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
+            ),
+            CalculationOutputParam(
+                name="axial_stress",
+                value=axial_stress,
+                unit="Pa",
+                display_value=axial_stress / 1e6,
+                display_unit="MPa",
+                uncertainty_estimate=abs(axial_stress * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
+            ),
+            CalculationOutputParam(
+                name="von_mises_stress",
+                value=von_mises_stress,
+                unit="Pa",
+                display_value=von_mises_stress / 1e6,
+                display_unit="MPa",
+                uncertainty_estimate=abs(von_mises_stress * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
+            ),
+            CalculationOutputParam(
+                name="safety_factor",
+                value=safety_factor,
+                unit="dimensionless",
+                display_value=safety_factor,
+                display_unit="",
+                uncertainty_estimate=abs(safety_factor * rel_unc) if (g5_check.passed and rel_unc is not None) else None,
+            ),
+        ]
+
+        status = CalculationStatus.CALCULATED if (g5_check.passed and g6_pass) else CalculationStatus.CALCULATED_WITH_ASSUMPTIONS
+        return CalculationResult(
+            calculation_id=CalculationType.THIN_WALL_PRESSURE_VESSEL_STRESS,
             status=status,
             material_id_used=material.material_id,
             property_ids_used=[MaterialPropertyType.YIELD_STRENGTH.value],

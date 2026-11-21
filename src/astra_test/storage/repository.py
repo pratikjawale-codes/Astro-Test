@@ -18,6 +18,7 @@ from astra_test.contracts.ml import MLEvaluationMetrics
 from astra_test.contracts.report import ReportManifest
 from astra_test.contracts.run import RecoveryJournalContract, RunManifestContract, RunState, TestRunRecord
 from astra_test.contracts.trigger import TriggerCaptureRecord
+from astra_test.contracts.dsp import DSPRecipeNodeContract
 from astra_test.storage.connection import DatabaseManager
 
 logger = logging.getLogger("astra_test.storage.repository")
@@ -687,6 +688,67 @@ class TelemetryRepository:
             rows = cursor.fetchall()
 
         return [TriggerCaptureRecord.model_validate_json(row["capture_json"]) for row in rows]
+
+    def save_dsp_recipe(self, recipe: DSPRecipeNodeContract, run_id: str) -> str:
+        """
+        Persists an immutable DSP transform recipe node and its cryptographic lineage (REQ-DSP-001).
+        """
+        recipe_json = recipe.model_dump_json()
+        now_utc = datetime.now(timezone.utc).isoformat()
+        params_json = json.dumps(recipe.parameters)
+
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO dsp_recipes (
+                    recipe_id, run_id, algorithm_name, algorithm_version,
+                    input_channel_id, output_channel_id, parameters_json,
+                    input_unit, output_unit, filter_delay_samples,
+                    filter_delay_seconds, phase_mode, software_version,
+                    execution_timestamp_utc, input_sha256, output_sha256,
+                    sample_count, recipe_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    recipe.recipe_id,
+                    run_id,
+                    recipe.algorithm_name,
+                    recipe.algorithm_version,
+                    recipe.input_channel_id,
+                    recipe.output_channel_id,
+                    params_json,
+                    recipe.input_unit,
+                    recipe.output_unit,
+                    recipe.filter_delay_samples,
+                    recipe.filter_delay_seconds,
+                    recipe.phase_mode.value if hasattr(recipe.phase_mode, "value") else str(recipe.phase_mode),
+                    recipe.software_version,
+                    recipe.execution_timestamp_utc,
+                    recipe.input_sha256,
+                    recipe.output_sha256,
+                    recipe.sample_count,
+                    recipe_json,
+                    now_utc,
+                ),
+            )
+        logger.info("Saved DSP recipe %s for run %s (%s -> %s, %d samples, SHA-256: %s)",
+                    recipe.recipe_id, run_id, recipe.input_channel_id, recipe.output_channel_id,
+                    recipe.sample_count, recipe.output_sha256[:12])
+        return recipe.recipe_id
+
+    def get_dsp_recipes(self, run_id: str | None = None) -> list[DSPRecipeNodeContract]:
+        """Retrieves DSP recipes, optionally filtered by run_id."""
+        with self.db.cursor() as cursor:
+            if run_id:
+                cursor.execute(
+                    "SELECT recipe_json FROM dsp_recipes WHERE run_id = ? ORDER BY rowid ASC",
+                    (run_id,),
+                )
+            else:
+                cursor.execute("SELECT recipe_json FROM dsp_recipes ORDER BY rowid ASC")
+            rows = cursor.fetchall()
+
+        return [DSPRecipeNodeContract.model_validate_json(row["recipe_json"]) for row in rows]
 
 
     # -------------------------------------------------------------------------
