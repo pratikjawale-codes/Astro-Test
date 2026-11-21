@@ -7,7 +7,7 @@
 [![UI: PySide6 6.12](https://img.shields.io/badge/GUI-PySide6%206.12%20%2F%20Qt%206.12-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.6-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 262 Passed](https://img.shields.io/badge/Tests-262%20passed%2C%200%20warnings-brightgreen.svg)]()
+[![Tests: 264 Passed](https://img.shields.io/badge/Tests-264%20passed%2C%200%20warnings-brightgreen.svg)]()
 [![Hardware: NI cDAQ](https://img.shields.io/badge/Hardware-NI%20cDAQ%20%26%20C%20Series-red.svg)]()
 [![Cost: $0 Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
 
@@ -83,6 +83,7 @@ Governed by `ASTRA_TEST_Development_Ready_Master_Specification_v2.0` (`ASTRA-MAS
 | **1** | **Requirements & Design Freeze** | Comprehensive SRS v2.0, Data Contracts, Architecture, RTM, Decisions Register, and Test Strategy. | **STAGE 1 COMPLETE (FROZEN)** |
 | **2** | **Safe Refactor & Cleanup** | Establish modular monolith layer boundaries, read-only `AcquisitionAdapter` protocol, eliminate unreferenced imports, add 9 architecture boundary tests. | **STAGE 2 COMPLETE (VERIFIED)** |
 | **3** | **CSV & Channel Integrity** | Wide CSV unpivoting (GAP-01), dynamic SQLite channel auto-registration (GAP-02), schema preview, loss reporting. | **STAGE 3 COMPLETE (VERIFIED)** |
+| **—** | **Deep Gap Analysis #1** | Full project gap audit (Stages 1–3 checkpoint): safety boundary check, contract parity, zero FK errors. | **AUDIT #1 PASSED (ZERO GAPS)** |
 | **4** | **Acquisition & Persistence Hardening** | Sample chunk contracts, distinct timebases, queue backpressure, run manifests, crash recovery journal. | *Next Stage* |
 | **5** | **Deterministic Trigger Engine** | Circular pre/post ring buffer, trigger rules (edge, window, slope, pulse), deterministic fixtures. | *Planned* |
 | **6** | **File Interoperability** | ASAM MDF4 (`.mf4`) and Apache Parquet (`.parquet`) export/import with Interchange Loss Reports. | *Planned (Deep Gap Audit #2)* |
@@ -129,4 +130,5 @@ uv run python main.py --test-launch
 * **Requirements Traceability Matrix:** [`docs/requirements/TRACEABILITY_MATRIX.md`](docs/requirements/TRACEABILITY_MATRIX.md)
 * **Engineering Decisions & Hardware Baseline:** [`docs/decisions/DECISION_REGISTER.md`](docs/decisions/DECISION_REGISTER.md)
 * **Verification & Test Strategy:** [`docs/test-plans/TEST_STRATEGY.md`](docs/test-plans/TEST_STRATEGY.md)
+* **Deep Gap Analysis #1 Report (Stages 1–3):** [`docs/audits/GAP_ANALYSIS_01.md`](docs/audits/GAP_ANALYSIS_01.md)
 * **DewesoftX Benchmark & Audit Report:** [`docs/ASTRA_TEST_vs_DewesoftX_Deep_Benchmark_Report.pdf`](docs/ASTRA_TEST_vs_DewesoftX_Deep_Benchmark_Report.pdf)
