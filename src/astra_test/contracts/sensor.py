@@ -239,5 +239,9 @@ class SensorContract(BaseModel):
     sensitivity: float = Field(..., description="Nominal sensitivity (e.g. mV/V/bar or mV/g)")
     excitation_voltage_v: float | None = Field(default=None, description="Required excitation voltage (V)")
     wiring_configuration: str = Field(default="2-WIRE", description="2-WIRE, 3-WIRE, 4-WIRE, QUARTER_BRIDGE, HALF_BRIDGE, FULL_BRIDGE")
+    bridge_configuration: BridgeTopology | None = Field(default=None, description="Wheatstone bridge topology for strain gauges (SEN-02)")
+    cjc_compensation_type: str | None = Field(default=None, description="INTERNAL, CONSTANT, or EXTERNAL CJC for thermocouples (SEN-02)")
+    cjc_channel_id: str | None = Field(default=None, description="Channel ID of CJC reference sensor if external (SEN-02)")
+    evidence_notes: str | None = Field(default=None, description="Traceable metrology evidence, wiring notes, or lab cert reference (SEN-02)")
     active_calibration_id: str | None = Field(default=None, description="Current valid calibration reference")
 

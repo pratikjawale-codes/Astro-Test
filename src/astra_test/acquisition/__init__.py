@@ -5,6 +5,7 @@ from .simulator_source import SimulatorSource
 from .csv_replay_source import CsvReplaySource
 from .chunk_buffer import SampleChunkAccumulator
 from .ingestion_pipeline import IngestionPipeline
+from .adapters import NIDaqmxAdapter, NIDaqmxSource
 
 __all__ = [
     "BaseAcquisitionSource",
@@ -13,4 +14,6 @@ __all__ = [
     "CsvReplaySource",
     "SampleChunkAccumulator",
     "IngestionPipeline",
+    "NIDaqmxAdapter",
+    "NIDaqmxSource",
 ]

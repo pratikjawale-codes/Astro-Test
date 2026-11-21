@@ -95,3 +95,58 @@ class AdapterDiagnostics(BaseModel):
         default=False,
         description="Gate flag: strictly False until all owner hardware evidence criteria are satisfied"
     )
+
+
+class ConnectionInfo(BaseModel):
+    """Connection information returned upon device connection."""
+    model_config = ConfigDict(frozen=True)
+
+    device_id: str = Field(..., description="Connected device identifier")
+    is_connected: bool = Field(default=True, description="Connection state")
+    connection_timestamp_utc: str = Field(..., description="Connection timestamp in ISO-8601")
+    transport: HardwareTransport = Field(..., description="Physical transport used")
+    protocol: InstrumentProtocol = Field(..., description="Driver protocol")
+    session_details: dict[str, Any] = Field(default_factory=dict, description="Session configuration metadata")
+
+
+class DeviceCapabilities(BaseModel):
+    """Hardware device capabilities and terminal profile."""
+    model_config = ConfigDict(frozen=True)
+
+    device_id: str = Field(..., description="Device identifier")
+    model: str = Field(..., description="Hardware model name")
+    max_sample_rate_hz: float = Field(..., description="Maximum supported aggregate sample rate")
+    min_sample_rate_hz: float = Field(default=1.0, description="Minimum supported sample rate")
+    analog_input_channels: list[str] = Field(default_factory=list, description="Available analog input channels")
+    supported_voltage_ranges: list[tuple[float, float]] = Field(
+        default_factory=lambda: [(-10.0, 10.0), (-5.0, 5.0), (-1.0, 1.0), (-0.2, 0.2)],
+        description="Supported input voltage spans (min_v, max_v)"
+    )
+    supported_terminal_configs: list[str] = Field(
+        default_factory=lambda: ["DIFFERENTIAL", "RSE", "NRSE"],
+        description="Supported terminal grounding topologies"
+    )
+    is_simulated: bool = Field(default=False, description="True if simulated mock device")
+    chassis_slots: int = Field(default=1, description="Number of module slots for modular chassis")
+
+
+class InputConfiguration(BaseModel):
+    """Read-only hardware input acquisition configuration."""
+    model_config = ConfigDict(frozen=True)
+
+    sample_rate_hz: float = Field(default=1000.0, gt=0.0, description="Sampling rate per channel in Hz")
+    samples_per_channel: int = Field(default=100, gt=0, description="Chunk block read size")
+    channels: list[dict[str, Any]] = Field(default_factory=list, description="List of channel configuration dictionaries")
+    clock_source: str = Field(default="OnboardClock", description="Sampling clock source")
+    continuous: bool = Field(default=True, description="True for continuous streaming, False for finite")
+
+
+class AppliedConfiguration(BaseModel):
+    """Configuration confirmed and applied to the DAQ task."""
+    model_config = ConfigDict(frozen=True)
+
+    is_applied: bool = Field(default=True, description="True if hardware successfully configured")
+    applied_sample_rate_hz: float = Field(..., description="Actual rate configured by hardware timing engine")
+    active_channels: list[str] = Field(default_factory=list, description="List of physical channel names activated")
+    buffer_size_samples: int = Field(default=10000, description="Hardware driver buffer allocation")
+    clock_source: str = Field(default="OnboardClock", description="Active clock source")

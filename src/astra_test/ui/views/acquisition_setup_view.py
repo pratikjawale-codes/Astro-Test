@@ -130,6 +130,7 @@ class AcquisitionSetupView(BasePlaceholderView):
             "Deterministic Synthetic Simulator (Standard DAQ Simulation)",
             "CSV Telemetry Replay Source (File Import & Playback)",
             "Manual Ground-Truth Labelled Annotator (Verification & QA)",
+            "National Instruments cDAQ & C Series Adapter (Read-Only DAQmx)",
         ])
         self.source_selector.setStyleSheet("""
             QComboBox {
@@ -457,6 +458,19 @@ class AcquisitionSetupView(BasePlaceholderView):
         elif index == 2:  # Manual Annotator
             self.lbl_active_source_status.setText("● Manual Ground-Truth Annotator (Verification)")
             self.lbl_active_source_status.setStyleSheet("color: #a855f7; font-size: 11px; font-weight: 700; padding-left: 8px;")
+
+        elif index == 3:  # National Instruments cDAQ DAQmx
+            try:
+                from astra_test.acquisition.adapters import NIDaqmxSource
+                daqmx_source = NIDaqmxSource()
+                if self.coordinator:
+                    self.coordinator.set_acquisition_source(daqmx_source)
+                self.lbl_active_source_status.setText("● Active: NIDaqmxSource (cDAQ-9189 TSN Ethernet)")
+                self.lbl_active_source_status.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 700; padding-left: 8px;")
+            except Exception as exc:
+                logger.error("Failed to switch to NIDaqmxSource: %s", exc)
+                self.lbl_active_source_status.setText(f"○ NI-DAQmx Error: {exc}")
+                self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700; padding-left: 8px;")
 
     def _on_browse_csv(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(

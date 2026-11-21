@@ -22,6 +22,7 @@ dependencies = [
     "scikit-learn>=1.4.0",
     "pyarrow>=18.0.0,<20.0.0",
     "asammdf>=8.8.0",
+    "nidaqmx>=1.7.0",
 ]
 
 [project.optional-dependencies]
