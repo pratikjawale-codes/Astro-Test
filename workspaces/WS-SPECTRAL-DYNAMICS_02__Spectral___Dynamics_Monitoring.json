@@ -1,0 +1,76 @@
+{
+  "workspace_id": "WS-SPECTRAL-DYNAMICS",
+  "name": "02. Spectral & Dynamics Monitoring",
+  "description": "High-speed dynamic pressure, FFT spectral estimation, and channel health diagnostics.",
+  "schema_version": "1.0.0",
+  "author": "Test Engineer",
+  "created_at_utc": "2026-11-21T15:00:51.169672+00:00",
+  "updated_at_utc": "2026-11-21T15:00:51.169672+00:00",
+  "widgets": [
+    {
+      "widget_id": "W-FFT-01",
+      "widget_type": "FFT_SPECTRUM",
+      "title": "Dynamic Vibration Power Spectral Density",
+      "channel_ids": [
+        "CH-004"
+      ],
+      "parameters": {
+        "window": "hann",
+        "log_scale": true,
+        "nperseg": 256
+      },
+      "position": {
+        "dock_area": "MAIN",
+        "row": 0,
+        "col": 0,
+        "row_span": 1,
+        "col_span": 2,
+        "width": null,
+        "height": null
+      }
+    },
+    {
+      "widget_id": "W-XY-01",
+      "widget_type": "XY_PLOT",
+      "title": "Cross-Channel Phase Trajectory (CH-001 vs CH-003)",
+      "channel_ids": [
+        "CH-001",
+        "CH-003"
+      ],
+      "parameters": {
+        "max_points": 500
+      },
+      "position": {
+        "dock_area": "MAIN",
+        "row": 1,
+        "col": 0,
+        "row_span": 1,
+        "col_span": 1,
+        "width": null,
+        "height": null
+      }
+    },
+    {
+      "widget_id": "W-HEALTH-01",
+      "widget_type": "CHANNEL_HEALTH_MATRIX",
+      "title": "Channel Ingestion Health Matrix",
+      "channel_ids": [
+        "CH-001",
+        "CH-002",
+        "CH-003",
+        "CH-004"
+      ],
+      "parameters": {},
+      "position": {
+        "dock_area": "RIGHT",
+        "row": 0,
+        "col": 2,
+        "row_span": 2,
+        "col_span": 1,
+        "width": null,
+        "height": null
+      }
+    }
+  ],
+  "layout_state": null
+}

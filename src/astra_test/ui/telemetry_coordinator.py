@@ -37,6 +37,7 @@ class TelemetryCoordinator(QObject):
     # Signals for UI views
     run_state_changed = Signal(str)  # RunState value
     sample_received = Signal((str, float, float), (str, float, float, float))  # (cid, t_s, eng_val) or (cid, t_s, eng_val, raw_val)
+    record_received = Signal(object)  # Full MeasurementRecord for modular workspace widgets
     telemetry_summary_updated = Signal(dict)  # channel_id -> {eng, raw, quality, rate}
     counters_updated = Signal(int, int)  # (total_samples, total_defects)
     channels_stale = Signal(list)  # list of stale channel IDs
@@ -520,6 +521,7 @@ class TelemetryCoordinator(QObject):
             self.sample_received[str, float, float, float].emit(
                 rec.channel_id, t_offset, rec.engineering_value, rec.raw_value
             )
+            self.record_received.emit(rec)
 
             # 2. Update telemetry card tracking
             self._channel_sample_counts[rec.channel_id] = self._channel_sample_counts.get(rec.channel_id, 0) + 1

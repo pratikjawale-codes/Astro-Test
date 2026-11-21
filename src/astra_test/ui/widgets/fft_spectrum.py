@@ -1,0 +1,120 @@
+"""Widget 5: FFT & PSD Spectrum Plot Widget (Stage 8).
+
+Features:
+- Computes FFT amplitude spectrum or Welch PSD dynamically from sliding buffer.
+- Window selection: Hann, Hamming, Blackman, Boxcar.
+- Dynamic peak frequency marker and frequency resolution display.
+"""
+
+from collections import deque
+import numpy as np
+import pyqtgraph as pg
+from scipy import signal as sp_signal
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QVBoxLayout,
+)
+
+from astra_test.contracts.measurement import MeasurementRecord
+from astra_test.ui.widgets.base_widget import BaseWorkspaceWidget
+
+
+class FFTSpectrumWidget(BaseWorkspaceWidget):
+    """Real-time / sliding buffer spectral power & amplitude spectrum widget."""
+
+    def setup_ui(self, layout: QVBoxLayout) -> None:
+        self.target_channel = self.channel_ids[0] if self.channel_ids else "CH-001"
+        self._buf = deque(maxlen=1024)
+        self._times = deque(maxlen=1024)
+
+        # Mini Controls
+        mini_bar = QHBoxLayout()
+        mini_bar.setContentsMargins(0, 0, 0, 4)
+        mini_bar.setSpacing(6)
+
+        mini_bar.addWidget(QLabel("Type:"))
+        self.cb_mode = QComboBox()
+        self.cb_mode.addItems(["FFT Amplitude", "Welch PSD"])
+        self.cb_mode.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; font-size: 10px;")
+        mini_bar.addWidget(self.cb_mode)
+
+        mini_bar.addWidget(QLabel("Window:"))
+        self.cb_win = QComboBox()
+        self.cb_win.addItems(["hann", "hamming", "blackman", "boxcar"])
+        self.cb_win.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; font-size: 10px;")
+        mini_bar.addWidget(self.cb_win)
+
+        mini_bar.addStretch(1)
+
+        self.lbl_peak = QLabel("Peak: --- Hz")
+        self.lbl_peak.setStyleSheet("color: #34d399; font-weight: 700; font-size: 10px;")
+        mini_bar.addWidget(self.lbl_peak)
+        layout.addLayout(mini_bar)
+
+        self.plot_widget = pg.PlotWidget()
+        self.plot_widget.setBackground("#0f172a")
+        self.plot_widget.showGrid(x=True, y=True, alpha=0.25)
+        self.plot_widget.getAxis("bottom").setPen("#64748b")
+        self.plot_widget.getAxis("left").setPen("#64748b")
+        self.plot_widget.setLabel("bottom", "Frequency", units="Hz")
+        self.plot_widget.setLabel("left", "Magnitude")
+
+        self.curve = self.plot_widget.plot(
+            pen=pg.mkPen("#38bdf8", width=1.5),
+            fillLevel=0.0,
+            brush=pg.mkBrush(56, 189, 248, 50),
+        )
+        layout.addWidget(self.plot_widget, 1)
+
+        # 10 Hz calculation timer (decoupled from fast acquisition)
+        self._calc_timer = QTimer(self)
+        self._calc_timer.timeout.connect(self._recalculate_spectrum)
+        self._calc_timer.start(100)
+
+    def handle_measurement(self, record: MeasurementRecord) -> None:
+        if record.channel_id == self.target_channel:
+            self._buf.append(record.engineering_value)
+            self._times.append(record.source_timestamp.timestamp())
+
+    def _recalculate_spectrum(self) -> None:
+        if len(self._buf) < 64:
+            return
+
+        y = np.array(self._buf, dtype=np.float64)
+        t = np.array(self._times, dtype=np.float64)
+        dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.01
+        fs = 1.0 / max(dt, 1e-6)
+
+        window = self.cb_win.currentText()
+        is_psd = self.cb_mode.currentIndex() == 1
+
+        try:
+            if is_psd:
+                nperseg = min(256, len(y))
+                freqs, psd = sp_signal.welch(y, fs=fs, window=window, nperseg=nperseg)
+                self.curve.setData(freqs, psd)
+                peak_idx = int(np.argmax(psd))
+                peak_freq = freqs[peak_idx]
+                self.lbl_peak.setText(f"Peak: {peak_freq:.1f} Hz (PSD)")
+            else:
+                n = len(y)
+                win = sp_signal.get_window(window, n)
+                y_win = (y - np.mean(y)) * win
+                fft_vals = np.fft.rfft(y_win)
+                freqs = np.fft.rfftfreq(n, d=1.0 / fs)
+                amps = (2.0 / n) * np.abs(fft_vals)
+                self.curve.setData(freqs, amps)
+                peak_idx = int(np.argmax(amps[1:])) + 1 if len(amps) > 1 else 0
+                peak_freq = freqs[peak_idx]
+                self.lbl_peak.setText(f"Peak: {peak_freq:.1f} Hz ({amps[peak_idx]:.2f})")
+        except Exception:
+            pass
+
+    def on_refresh(self) -> None:
+        self._buf.clear()
+        self._times.clear()
+        self.curve.clear()
+        self.lbl_peak.setText("Peak: --- Hz")

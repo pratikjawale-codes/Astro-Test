@@ -320,6 +320,8 @@ class MainWindow(QMainWindow):
         """Connects the telemetry coordinator signals to views and status bar."""
         # 1. Telemetry samples to pyqtgraph curves (with raw volts support)
         self.coordinator.sample_received[str, float, float, float].connect(self.view_live_monitoring.add_sample)
+        self.view_home.set_coordinator(self.coordinator)
+        self.coordinator.record_received.connect(self.view_home.view_workspace.handle_measurement)
 
         # 2. Telemetry card updates to Operations Overview
         self.coordinator.telemetry_summary_updated.connect(self.view_operations.update_channel_data)

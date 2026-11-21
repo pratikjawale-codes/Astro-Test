@@ -1,0 +1,53 @@
+"""Factory pattern for instantiating the 12 widgets from WidgetConfig (Stage 8).
+
+Governing Specification: ASTRA-MASTER-PY-DAQ-002, Section 12.
+"""
+
+from typing import Type
+from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+from astra_test.ui.widgets.base_widget import BaseWorkspaceWidget
+from astra_test.ui.widgets.time_recorder import TimeRecorderWidget
+from astra_test.ui.widgets.xy_plot import XYPlotWidget
+from astra_test.ui.widgets.digital_meter import DigitalMeterWidget
+from astra_test.ui.widgets.bar_thermometer import BarThermometerWidget
+from astra_test.ui.widgets.fft_spectrum import FFTSpectrumWidget
+from astra_test.ui.widgets.tabular_grid import TabularGridWidget
+from astra_test.ui.widgets.event_timeline import EventTimelineWidget
+from astra_test.ui.widgets.channel_health_matrix import ChannelHealthMatrixWidget
+from astra_test.ui.widgets.run_summary import RunSummaryWidget
+from astra_test.ui.widgets.calibration_inspector import CalibrationInspectorWidget
+from astra_test.ui.widgets.scope_trigger_view import ScopeTriggerViewWidget
+from astra_test.ui.widgets.diagnostics_log import DiagnosticsLogWidget
+
+
+WIDGET_REGISTRY: dict[WidgetCatalogType, Type[BaseWorkspaceWidget]] = {
+    WidgetCatalogType.TIME_RECORDER: TimeRecorderWidget,
+    WidgetCatalogType.XY_PLOT: XYPlotWidget,
+    WidgetCatalogType.DIGITAL_METER: DigitalMeterWidget,
+    WidgetCatalogType.BAR_THERMOMETER: BarThermometerWidget,
+    WidgetCatalogType.FFT_SPECTRUM: FFTSpectrumWidget,
+    WidgetCatalogType.TABULAR_GRID: TabularGridWidget,
+    WidgetCatalogType.EVENT_TIMELINE: EventTimelineWidget,
+    WidgetCatalogType.CHANNEL_HEALTH_MATRIX: ChannelHealthMatrixWidget,
+    WidgetCatalogType.RUN_SUMMARY: RunSummaryWidget,
+    WidgetCatalogType.CALIBRATION_INSPECTOR: CalibrationInspectorWidget,
+    WidgetCatalogType.SCOPE_TRIGGER_VIEW: ScopeTriggerViewWidget,
+    WidgetCatalogType.DIAGNOSTICS_LOG: DiagnosticsLogWidget,
+}
+
+
+class WidgetFactory:
+    """Instantiates workspace widgets from declarative WidgetConfig models."""
+
+    @classmethod
+    def create_widget(
+        cls,
+        config: WidgetConfig,
+        coordinator=None,
+        parent=None,
+    ) -> BaseWorkspaceWidget:
+        """Instantiates and returns the specialized widget class corresponding to config.widget_type."""
+        widget_class = WIDGET_REGISTRY.get(config.widget_type)
+        if not widget_class:
+            raise ValueError(f"Unknown widget catalog type: '{config.widget_type}'")
+        return widget_class(config=config, coordinator=coordinator, parent=parent)

@@ -1,0 +1,89 @@
+{
+  "workspace_id": "WS-METROLOGY-AUDIT",
+  "name": "03. Metrology, Triggers & Calibration",
+  "description": "Tabular telemetry stream, deterministic trigger capture inspection, and calibration certificate records.",
+  "schema_version": "1.0.0",
+  "author": "Test Engineer",
+  "created_at_utc": "2026-11-21T15:00:51.169672+00:00",
+  "updated_at_utc": "2026-11-21T15:00:51.169672+00:00",
+  "widgets": [
+    {
+      "widget_id": "W-TRIGGER-01",
+      "widget_type": "SCOPE_TRIGGER_VIEW",
+      "title": "Deterministic Scope Trigger Buffer",
+      "channel_ids": [
+        "CH-001"
+      ],
+      "parameters": {},
+      "position": {
+        "dock_area": "MAIN",
+        "row": 0,
+        "col": 0,
+        "row_span": 1,
+        "col_span": 2,
+        "width": null,
+        "height": null
+      }
+    },
+    {
+      "widget_id": "W-TABLE-01",
+      "widget_type": "TABULAR_GRID",
+      "title": "Live Multi-Channel Telemetry Grid",
+      "channel_ids": [
+        "CH-001",
+        "CH-002",
+        "CH-003",
+        "CH-004"
+      ],
+      "parameters": {
+        "max_rows": 20
+      },
+      "position": {
+        "dock_area": "BOTTOM",
+        "row": 1,
+        "col": 0,
+        "row_span": 1,
+        "col_span": 2,
+        "width": null,
+        "height": null
+      }
+    },
+    {
+      "widget_id": "W-CALIB-01",
+      "widget_type": "CALIBRATION_INSPECTOR",
+      "title": "Transducer Calibration Inspector",
+      "channel_ids": [
+        "CH-001"
+      ],
+      "parameters": {},
+      "position": {
+        "dock_area": "RIGHT",
+        "row": 0,
+        "col": 2,
+        "row_span": 1,
+        "col_span": 1,
+        "width": null,
+        "height": null
+      }
+    },
+    {
+      "widget_id": "W-DIAG-01",
+      "widget_type": "DIAGNOSTICS_LOG",
+      "title": "Durable Operational Audit Log",
+      "channel_ids": [],
+      "parameters": {
+        "max_entries": 100
+      },
+      "position": {
+        "dock_area": "RIGHT",
+        "row": 1,
+        "col": 2,
+        "row_span": 1,
+        "col_span": 1,
+        "width": null,
+        "height": null
+      }
+    }
+  ],
+  "layout_state": null
+}

@@ -182,6 +182,9 @@ def test_ui_responsiveness_under_high_ingestion_volume(qapp: QApplication, tmp_p
     # Ensure enqueuing 1000 records on GUI thread takes well under 20 ms (typically < 1 ms)
     assert t_enqueue_ms < 50.0, f"Enqueue took {t_enqueue_ms:.2f} ms (expected < 50 ms)"
 
+    # Ensure setup and previous test queue events are flushed before measuring active event loop latency
+    QCoreApplication.processEvents()
+
     # Verify Qt event loop can process events immediately while worker writes in background
     loop_start = time.perf_counter()
     QCoreApplication.processEvents()

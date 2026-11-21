@@ -106,6 +106,13 @@ from .dsp import (
     IntegrationRecipeConfig,
     PhaseMode,
 )
+from .workspace import (
+    WidgetCatalogType,
+    WidgetConfig,
+    WidgetPosition,
+    WorkspaceConfig,
+    get_default_workspaces,
+)
 from .event import EventLifecycleState, EventRecord, EventSeverity
 from .alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
 from .annotation import RunAnnotation
@@ -211,6 +218,12 @@ __all__ = [
     "DifferentiationMethod",
     "DifferentiationRecipeConfig",
     "DSPRecipeNodeContract",
+    # Workspaces & Widget Catalog (Stage 8)
+    "WidgetCatalogType",
+    "WidgetPosition",
+    "WidgetConfig",
+    "WorkspaceConfig",
+    "get_default_workspaces",
     # Legacy Core
     "FaultConfig",
     "FaultType",

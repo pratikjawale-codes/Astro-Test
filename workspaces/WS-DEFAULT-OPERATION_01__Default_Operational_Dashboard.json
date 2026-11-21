@@ -1,0 +1,116 @@
+{
+  "workspace_id": "WS-DEFAULT-OPERATION",
+  "name": "01. Default Operational Dashboard",
+  "description": "Standard 4-channel live strip chart, digital meters, event timeline, and run summary.",
+  "schema_version": "1.0.0",
+  "author": "Test Engineer",
+  "created_at_utc": "2026-11-21T15:00:51.169672+00:00",
+  "updated_at_utc": "2026-11-21T15:00:51.169672+00:00",
+  "widgets": [
+    {
+      "widget_id": "W-TIME-01",
+      "widget_type": "TIME_RECORDER",
+      "title": "Live Strip Chart Recorder",
+      "channel_ids": [
+        "CH-001",
+        "CH-002",
+        "CH-003",
+        "CH-004"
+      ],
+      "parameters": {
+        "time_window_sec": 10.0,
+        "show_legend": true,
+        "downsample": true
+      },
+      "position": {
+        "dock_area": "MAIN",
+        "row": 0,
+        "col": 0,
+        "row_span": 2,
+        "col_span": 2,
+        "width": null,
+        "height": null
+      }
+    },
+    {
+      "widget_id": "W-METER-01",
+      "widget_type": "DIGITAL_METER",
+      "title": "Primary Chamber Pressure",
+      "channel_ids": [
+        "CH-001"
+      ],
+      "parameters": {
+        "min_limit": 0.0,
+        "max_limit": 6000.0,
+        "alarm_high": 5500.0
+      },
+      "position": {
+        "dock_area": "RIGHT",
+        "row": 0,
+        "col": 2,
+        "row_span": 1,
+        "col_span": 1,
+        "width": null,
+        "height": null
+      }
+    },
+    {
+      "widget_id": "W-BAR-01",
+      "widget_type": "BAR_THERMOMETER",
+      "title": "Turbopump Temp Gauge",
+      "channel_ids": [
+        "CH-002"
+      ],
+      "parameters": {
+        "min_val": 200.0,
+        "max_val": 450.0,
+        "warn_val": 350.0,
+        "crit_val": 400.0
+      },
+      "position": {
+        "dock_area": "RIGHT",
+        "row": 1,
+        "col": 2,
+        "row_span": 1,
+        "col_span": 1,
+        "width": null,
+        "height": null
+      }
+    },
+    {
+      "widget_id": "W-EVENTS-01",
+      "widget_type": "EVENT_TIMELINE",
+      "title": "Advisory Event & Alarm Log",
+      "channel_ids": [],
+      "parameters": {
+        "max_rows": 50
+      },
+      "position": {
+        "dock_area": "BOTTOM",
+        "row": 2,
+        "col": 0,
+        "row_span": 1,
+        "col_span": 2,
+        "width": null,
+        "height": null
+      }
+    },
+    {
+      "widget_id": "W-SUMMARY-01",
+      "widget_type": "RUN_SUMMARY",
+      "title": "Run KPI Summary",
+      "channel_ids": [],
+      "parameters": {},
+      "position": {
+        "dock_area": "BOTTOM",
+        "row": 2,
+        "col": 2,
+        "row_span": 1,
+        "col_span": 1,
+        "width": null,
+        "height": null
+      }
+    }
+  ],
+  "layout_state": null
+}
