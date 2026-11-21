@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("astra_test.storage.migrations")
 
-SCHEMA_VERSION = "1.6.0"
+SCHEMA_VERSION = "1.7.0"
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
@@ -115,7 +115,82 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.6.0")
         logger.info("Applied migration v1.6.0 (columns_migrated=%s)", migrated)
 
+    # 8. Migration v1.7.0: Add run_manifests, recovery_journals, and run degradation fields (Stage 4)
+    if "1.7.0" not in applied_versions:
+        migrated = _migrate_v1_6_0_to_v1_7_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.7.0", now_utc, "Add run manifests, crash recovery journals, and run degradation metrics (Stage 4)"),
+        )
+        conn.commit()
+        applied.append("1.7.0")
+        logger.info("Applied migration v1.7.0 (tables_created=%s)", migrated)
+
     return applied
+
+
+def _migrate_v1_6_0_to_v1_7_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates schema to v1.7.0 by creating run_manifests and recovery_journals tables
+    and adding is_degraded, queue_drops columns to runs table.
+    """
+    cur = conn.cursor()
+    cur.execute("PRAGMA table_info(runs);")
+    existing_cols = {row[1] for row in cur.fetchall()}
+
+    if "is_degraded" not in existing_cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN is_degraded INTEGER NOT NULL DEFAULT 0;")
+    if "queue_drops" not in existing_cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN queue_drops INTEGER NOT NULL DEFAULT 0;")
+
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS run_manifests (
+            manifest_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            manifest_version TEXT NOT NULL DEFAULT '2.0.0',
+            run_status TEXT NOT NULL,
+            start_time_utc TEXT NOT NULL,
+            stop_time_utc TEXT NOT NULL,
+            software_version TEXT NOT NULL,
+            git_commit_hash TEXT NOT NULL,
+            total_samples_acquired INTEGER NOT NULL DEFAULT 0,
+            total_samples_persisted INTEGER NOT NULL DEFAULT 0,
+            dropped_sample_count INTEGER NOT NULL DEFAULT 0,
+            manifest_json TEXT NOT NULL,
+            manifest_sha256 TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE RESTRICT
+        );
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_manifest_run ON run_manifests(run_id);")
+
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS recovery_journals (
+            journal_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            detected_state TEXT NOT NULL,
+            last_persisted_sequence INTEGER NOT NULL DEFAULT 0,
+            last_persisted_timestamp_utc TEXT,
+            total_persisted_samples INTEGER NOT NULL DEFAULT 0,
+            recovery_action_taken TEXT NOT NULL,
+            recovered_at_utc TEXT NOT NULL,
+            database_integrity_clean INTEGER NOT NULL DEFAULT 1,
+            operator_acknowledgment TEXT,
+            journal_json TEXT NOT NULL,
+            journal_sha256 TEXT NOT NULL,
+            FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE RESTRICT
+        );
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_recovery_run ON recovery_journals(run_id);")
+
+    conn.commit()
+    cur.close()
+    return True
 
 
 def _migrate_v1_5_0_to_v1_6_0(conn: sqlite3.Connection) -> bool:

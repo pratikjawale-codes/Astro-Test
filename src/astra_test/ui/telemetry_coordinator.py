@@ -19,6 +19,8 @@ from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.simulator.deterministic_simulator import DeterministicSimulator
 from astra_test.storage.connection import DatabaseManager
+from astra_test.storage.manifest_service import ManifestService
+from astra_test.storage.recovery_service import CrashRecoveryService
 from astra_test.storage.repository import TelemetryRepository
 from astra_test.storage.storage_worker import StorageWorker
 
@@ -69,10 +71,21 @@ class TelemetryCoordinator(QObject):
         self._channel_sample_counts: dict[str, int] = {}
         self._last_rate_time = time.time()
 
+        # Persistence Hardening: Manifest and Crash Recovery Services (REQ-DATA-002)
+        self.manifest_service = ManifestService(self.repository)
+        self.recovery_service = CrashRecoveryService(self.repository, self.manifest_service)
+        try:
+            recovered = self.recovery_service.recover_all_interrupted_runs()
+            if recovered:
+                logger.warning("Startup crash recovery restored %d unfinalized run(s).", len(recovered))
+        except Exception as exc:
+            logger.error("Error during startup crash recovery check: %s", exc)
+
         # Build Ingestion Pipeline with Simulator
         self.simulator = DeterministicSimulator(seed=42, channels=self.channels)
         self.source = SimulatorSource(simulator=self.simulator, sample_rate_hz=50.0)
         self.pipeline = IngestionPipeline(source=self.source, channels=self.channels)
+        self.pipeline.set_overflow_callback(self._on_ingestion_overflow)
 
         # 1. Throttled UI Plot / Ingestion Drain Timer (30 Hz = ~33ms)
         self._drain_timer = QTimer(self)
@@ -253,6 +266,7 @@ class TelemetryCoordinator(QObject):
             self.channels.update(source.channel_configs)
         validator = self.pipeline.validator if hasattr(self, "pipeline") else None
         self.pipeline = IngestionPipeline(source=self.source, channels=self.channels, validation_engine=validator)
+        self.pipeline.set_overflow_callback(self._on_ingestion_overflow)
         logger.info("Acquisition source updated to: %s (%s)", source.source_id, source.source_name)
 
     def pause_run(self) -> None:
@@ -387,9 +401,44 @@ class TelemetryCoordinator(QObject):
             self.persistence_error_occurred.emit(str(exc))
 
         self._active_run = self._active_run.model_copy(update={"status": final_status, "end_time": end_time})
+
+        # 4. Generate and commit durable RunManifestContract (REQ-DATA-002)
+        try:
+            manifest = self.manifest_service.create_manifest(
+                run_id=self._active_run.run_id,
+                run_status=final_status.value,
+                dropped_count=self.pipeline.dropped_samples_count,
+            )
+            logger.info("Generated run manifest: %s (status=%s, SHA-256=%s)",
+                        manifest.manifest_id, manifest.run_status, manifest.manifest_sha256[:12])
+        except Exception as exc:
+            logger.error("Failed to generate run manifest for %s: %s", self._active_run.run_id, exc)
+
         self.run_state_changed.emit(final_status.value)
         logger.info("Test run finished: %s (status=%s, persistence_ok=%s)", self._active_run.run_id, final_status.value, persistence_ok)
         return persistence_ok
+
+    def _on_ingestion_overflow(self, record: MeasurementRecord, dropped_count: int) -> None:
+        """Callback invoked when ingestion queue drops a sample due to overflow (REQ-ACQ-001)."""
+        if self._active_run:
+            try:
+                self.repository.update_run_degraded(
+                    run_id=self._active_run.run_id,
+                    is_degraded=True,
+                    queue_drops=dropped_count,
+                )
+                self.repository.log_audit(
+                    AuditEvent(
+                        actor="IngestionPipeline",
+                        action="QUEUE_OVERFLOW_LOSS",
+                        object_type="RUN",
+                        object_id=self._active_run.run_id,
+                        timestamp=datetime.now(timezone.utc),
+                        reason=f"Ingestion queue saturated: dropped sample for channel {record.channel_id}, seq {record.sequence_number} (total dropped={dropped_count})",
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Failed to record overflow audit event: %s", exc)
 
     def close(self, timeout: float = 2.0) -> bool:
         """

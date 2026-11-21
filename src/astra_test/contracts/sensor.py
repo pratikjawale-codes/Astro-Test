@@ -203,3 +203,41 @@ class SensorConfig(BaseModel):
     profile_details: Any = Field(default=None, description="Specific profile model (e.g. PressureSensorProfile)")
     calibration: CalibrationRecord | None = Field(default=None, description="Active calibration certificate")
     is_synthetic: bool = Field(default=True, description="True if synthetic fixture")
+
+
+class CalibrationRecordContract(BaseModel):
+    """
+    Formal Calibration Record Contract per SEN-02, SEN-03, and DATA_CONTRACTS.md Section 5.2.
+    """
+    model_config = ConfigDict(frozen=True)
+
+    calibration_id: str = Field(..., description="Unique calibration record UUID")
+    sensor_id: str = Field(..., description="Target sensor UUID")
+    certificate_id: str = Field(..., description="Official laboratory calibration certificate number")
+    issue_date_utc: str = Field(..., description="Calibration date (ISO-8601)")
+    expiry_date_utc: str = Field(..., description="Calibration expiration date (ISO-8601)")
+    polynomial_coefficients: list[float] = Field(..., description="Calibration polynomial [a0, a1, a2, ...] (y = sum a_i * x^i)")
+    expanded_uncertainty: float = Field(..., ge=0.0, description="Expanded uncertainty U_95 in physical units")
+    coverage_factor_k: float = Field(default=2.0, description="Coverage factor (default k=2 for 95% confidence)")
+    laboratory_name: str = Field(..., description="Calibrating entity / laboratory")
+    certificate_sha256: str = Field(..., description="SHA-256 hash of scanned certificate file or raw payload")
+
+
+class SensorContract(BaseModel):
+    """
+    Physical / Synthetic Sensor Contract per SEN-01, SEN-02, and DATA_CONTRACTS.md Section 5.2.
+    """
+    model_config = ConfigDict(frozen=True)
+
+    sensor_id: str = Field(..., description="Unique sensor UUID")
+    model: str = Field(..., description="Manufacturer model designation (e.g. 'Kulite XT-190')")
+    serial_number: str = Field(..., description="Physical serial number stamped on unit")
+    sensor_type: str = Field(..., description="PIEZORESISTIVE, THERMOCOUPLE_K, STRAIN_FULL_BRIDGE, IEPE, RTD_PT100")
+    min_range: float = Field(..., description="Minimum rated physical range")
+    max_range: float = Field(..., description="Maximum rated physical range")
+    range_unit: str = Field(..., description="Engineering unit of range")
+    sensitivity: float = Field(..., description="Nominal sensitivity (e.g. mV/V/bar or mV/g)")
+    excitation_voltage_v: float | None = Field(default=None, description="Required excitation voltage (V)")
+    wiring_configuration: str = Field(default="2-WIRE", description="2-WIRE, 3-WIRE, 4-WIRE, QUARTER_BRIDGE, HALF_BRIDGE, FULL_BRIDGE")
+    active_calibration_id: str | None = Field(default=None, description="Current valid calibration reference")
+

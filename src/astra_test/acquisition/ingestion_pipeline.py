@@ -3,10 +3,13 @@
 import logging
 import math
 import queue
+import time
+from datetime import datetime, timezone
 from typing import Callable
 
 from astra_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
 from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astra_test.contracts.hardware import QueueOverflowPolicy
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.unit import CanonicalQuantity, PressureReference
 from astra_test.services.unit_service import UnitService
@@ -17,10 +20,11 @@ logger = logging.getLogger("astra_test.acquisition.pipeline")
 
 class IngestionPipeline:
     """
-    Decoupled ingestion pipeline coordinator.
+    Decoupled ingestion pipeline coordinator with backpressure and timing hardening.
     Receives raw measurements from an acquisition source, validates data integrity,
-    enforces canonical SI conversion via UnitService, and enqueues validated records
-    into a thread-safe ring buffer.
+    enforces canonical SI conversion via UnitService, stamps precision timing fields
+    (REQ-TIME-001), and enqueues validated records into a thread-safe bounded buffer
+    with configurable overflow policies (REQ-ACQ-001).
     """
 
     def __init__(
@@ -29,24 +33,50 @@ class IngestionPipeline:
         channels: dict[str, ChannelConfig] | None = None,
         validation_engine: ValidationEngine | None = None,
         max_queue_size: int = 10000,
+        overflow_policy: QueueOverflowPolicy = QueueOverflowPolicy.DROP_OLDEST,
+        put_timeout: float = 0.05,
     ) -> None:
         self.source = source
         self.channels = channels or get_default_synthetic_channels()
         self.validator = validation_engine or ValidationEngine()
         self.unit_service = UnitService()
+        self._max_queue_size = max_queue_size
         self.queue: queue.Queue[MeasurementRecord] = queue.Queue(maxsize=max_queue_size)
+        self.overflow_policy = overflow_policy
+        self.put_timeout = put_timeout
+
+        # Observability Metrics (REQ-ACQ-001)
         self.dropped_samples_count = 0
         self.rejected_records_count = 0
+        self.total_enqueued = 0
+        self.total_dequeued = 0
+        self.high_water_mark = 0
+
         self._external_listener: Callable[[MeasurementRecord], None] | None = None
+        self.on_overflow_callback: Callable[[MeasurementRecord, int], None] | None = None
 
     @property
     def status(self) -> SourceStatus:
         """Current operational status of the underlying source."""
         return self.source.status
 
+    @property
+    def queue_depth(self) -> int:
+        """Current number of items waiting in the ingestion queue."""
+        return self.queue.qsize()
+
+    @property
+    def max_queue_size(self) -> int:
+        """Maximum configured capacity of the queue."""
+        return self._max_queue_size
+
     def set_listener(self, listener: Callable[[MeasurementRecord], None]) -> None:
         """Sets an optional real-time callback listener (e.g. for GUI plot updates)."""
         self._external_listener = listener
+
+    def set_overflow_callback(self, callback: Callable[[MeasurementRecord, int], None]) -> None:
+        """Sets callback invoked when queue capacity is exceeded and samples are dropped."""
+        self.on_overflow_callback = callback
 
     def start(self) -> bool:
         """Connects the source and begins validated ingestion."""
@@ -104,6 +134,15 @@ class IngestionPipeline:
                 else:
                     raise TypeError(f"Expected MeasurementRecord instance, got {type(raw_record).__name__}")
 
+            # Precise timing stamp enforcement (REQ-TIME-001)
+            timing_updates = {}
+            if raw_record.receive_monotonic_ns is None:
+                timing_updates["receive_monotonic_ns"] = time.monotonic_ns()
+            if raw_record.source_timestamp_raw is None:
+                timing_updates["source_timestamp_raw"] = str(time.perf_counter_ns())
+            if timing_updates:
+                raw_record = raw_record.model_copy(update=timing_updates)
+
             chan_cfg = self.channels.get(raw_record.channel_id)
             if chan_cfg and (raw_record.canonical_value is None or raw_record.canonical_unit is None):
                 can_val, can_unit = self._ensure_canonical_si(raw_record, chan_cfg)
@@ -118,12 +157,56 @@ class IngestionPipeline:
             logger.error("Ingestion rejected malformed sample: %s", exc)
             return
 
+        # Enqueue with overflow policy enforcement (REQ-ACQ-001)
+        enqueued = False
         try:
             self.queue.put_nowait(validated_record)
+            enqueued = True
         except queue.Full:
-            self.dropped_samples_count += 1
-            logger.warning("Ingestion queue full! Dropped sample for channel %s, seq %d",
-                           raw_record.channel_id, raw_record.sequence_number)
+            if self.overflow_policy == QueueOverflowPolicy.DROP_OLDEST:
+                try:
+                    self.queue.get_nowait()
+                except queue.Empty:
+                    pass
+                try:
+                    self.queue.put_nowait(validated_record)
+                    enqueued = True
+                except queue.Full:
+                    pass
+                self.dropped_samples_count += 1
+            elif self.overflow_policy == QueueOverflowPolicy.DROP_NEWEST:
+                self.dropped_samples_count += 1
+            elif self.overflow_policy in (QueueOverflowPolicy.BLOCK, QueueOverflowPolicy.BLOCK_IF_SOURCE_SAFE):
+                try:
+                    self.queue.put(validated_record, block=True, timeout=self.put_timeout)
+                    enqueued = True
+                except queue.Full:
+                    self.dropped_samples_count += 1
+            elif self.overflow_policy == QueueOverflowPolicy.RAISE:
+                self.dropped_samples_count += 1
+                raise queue.Full("Ingestion queue capacity exceeded with RAISE policy")
+            elif self.overflow_policy == QueueOverflowPolicy.STOP_CAPTURE:
+                self.dropped_samples_count += 1
+                self.stop()
+
+            logger.warning(
+                "Ingestion queue overflow! Policy=%s, dropped_total=%d, channel=%s, seq=%d",
+                self.overflow_policy.value,
+                self.dropped_samples_count,
+                raw_record.channel_id,
+                raw_record.sequence_number,
+            )
+            if self.on_overflow_callback:
+                try:
+                    self.on_overflow_callback(validated_record, self.dropped_samples_count)
+                except Exception as cb_exc:
+                    logger.error("Error in on_overflow_callback: %s", cb_exc)
+
+        if enqueued:
+            self.total_enqueued += 1
+            q_depth = self.queue.qsize()
+            if q_depth > self.high_water_mark:
+                self.high_water_mark = q_depth
 
         if self._external_listener:
             try:
@@ -134,7 +217,9 @@ class IngestionPipeline:
     def get_record(self, timeout: float = 0.1) -> MeasurementRecord | None:
         """Retrieves the next validated record from the queue."""
         try:
-            return self.queue.get(timeout=timeout)
+            record = self.queue.get(timeout=timeout)
+            self.total_dequeued += 1
+            return record
         except queue.Empty:
             return None
 
@@ -146,4 +231,5 @@ class IngestionPipeline:
                 records.append(self.queue.get_nowait())
             except queue.Empty:
                 break
+        self.total_dequeued += len(records)
         return records

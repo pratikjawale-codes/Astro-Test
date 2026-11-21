@@ -45,6 +45,7 @@ logs/*.log
 *.db-shm
 data/*.db
 data/imported_sources/
+data/manifests/
 data/backups/
 reports/*.pdf
 data/output/

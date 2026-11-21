@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRA-TEST."""
 
-SCHEMA_VERSION = "1.6.0"
+SCHEMA_VERSION = "1.7.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS runs (
     total_duplicates INTEGER NOT NULL DEFAULT 0,
     total_events INTEGER NOT NULL DEFAULT 0,
     notes TEXT,
-    is_synthetic INTEGER NOT NULL DEFAULT 1
+    is_synthetic INTEGER NOT NULL DEFAULT 1,
+    is_degraded INTEGER NOT NULL DEFAULT 0,
+    queue_drops INTEGER NOT NULL DEFAULT 0
 );
 
 -- 5. Run Channels Table
@@ -283,4 +285,46 @@ CREATE TABLE IF NOT EXISTS ml_evaluations (
 
 CREATE INDEX IF NOT EXISTS idx_ml_eval_run 
 ON ml_evaluations(run_id, evaluated_timestamp);
+
+-- 15. Run Manifests Table (REQ-DATA-002, Stage 4 Hardening)
+CREATE TABLE IF NOT EXISTS run_manifests (
+    manifest_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    manifest_version TEXT NOT NULL DEFAULT '2.0.0',
+    run_status TEXT NOT NULL,
+    start_time_utc TEXT NOT NULL,
+    stop_time_utc TEXT NOT NULL,
+    software_version TEXT NOT NULL,
+    git_commit_hash TEXT NOT NULL,
+    total_samples_acquired INTEGER NOT NULL DEFAULT 0,
+    total_samples_persisted INTEGER NOT NULL DEFAULT 0,
+    dropped_sample_count INTEGER NOT NULL DEFAULT 0,
+    manifest_json TEXT NOT NULL,
+    manifest_sha256 TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_manifest_run
+ON run_manifests(run_id);
+
+-- 16. Recovery Journals Table (REQ-DATA-002, Stage 4 Hardening)
+CREATE TABLE IF NOT EXISTS recovery_journals (
+    journal_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    detected_state TEXT NOT NULL,
+    last_persisted_sequence INTEGER NOT NULL DEFAULT 0,
+    last_persisted_timestamp_utc TEXT,
+    total_persisted_samples INTEGER NOT NULL DEFAULT 0,
+    recovery_action_taken TEXT NOT NULL,
+    recovered_at_utc TEXT NOT NULL,
+    database_integrity_clean INTEGER NOT NULL DEFAULT 1,
+    operator_acknowledgment TEXT,
+    journal_json TEXT NOT NULL,
+    journal_sha256 TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_recovery_run
+ON recovery_journals(run_id);
 """

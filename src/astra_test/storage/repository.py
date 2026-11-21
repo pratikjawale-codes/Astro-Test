@@ -14,7 +14,7 @@ from astra_test.contracts.measurement import DerivedMeasurementRecord, Measureme
 from astra_test.contracts.quality_status import QualityFlag
 from astra_test.contracts.ml import MLEvaluationMetrics
 from astra_test.contracts.report import ReportManifest
-from astra_test.contracts.run import RunState, TestRunRecord
+from astra_test.contracts.run import RecoveryJournalContract, RunManifestContract, RunState, TestRunRecord
 from astra_test.storage.connection import DatabaseManager
 
 logger = logging.getLogger("astra_test.storage.repository")
@@ -401,6 +401,9 @@ class TelemetryRepository:
             except Exception:
                 pass
 
+        is_degraded = bool(row["is_degraded"]) if "is_degraded" in row.keys() else False
+        queue_drops = int(row["queue_drops"]) if "queue_drops" in row.keys() else 0
+
         return TestRunRecord(
             run_id=row["run_id"],
             name=row["name"],
@@ -417,6 +420,8 @@ class TelemetryRepository:
             total_events=row["total_events"],
             notes=row["notes"],
             is_synthetic=bool(row["is_synthetic"]),
+            is_degraded=is_degraded,
+            queue_drops=queue_drops,
             source_file_hashes=src_hashes,
             source_file_path=src_path,
             archived_source_path=archived_path,
@@ -442,6 +447,8 @@ class TelemetryRepository:
                         archived_path = snap.get("archived_source_path")
                 except Exception:
                     pass
+            is_degraded = bool(row["is_degraded"]) if "is_degraded" in row.keys() else False
+            queue_drops = int(row["queue_drops"]) if "queue_drops" in row.keys() else 0
             results.append(
                 TestRunRecord(
                     run_id=row["run_id"],
@@ -459,12 +466,166 @@ class TelemetryRepository:
                     total_events=row["total_events"],
                     notes=row["notes"],
                     is_synthetic=bool(row["is_synthetic"]),
+                    is_degraded=is_degraded,
+                    queue_drops=queue_drops,
                     source_file_hashes=src_hashes,
                     source_file_path=src_path,
                     archived_source_path=archived_path,
                 )
             )
         return results
+
+    def get_unfinalized_runs(self) -> list[TestRunRecord]:
+        """
+        Retrieves all runs that were not cleanly terminated (in CONFIGURED, RUNNING, PAUSED, STOPPING).
+        Used by CrashRecoveryService to identify interrupted runs on startup.
+        """
+        with self.db.cursor() as cursor:
+            cursor.execute(
+                "SELECT * FROM runs WHERE status IN ('CONFIGURED', 'RUNNING', 'PAUSED', 'STOPPING') ORDER BY rowid ASC"
+            )
+            rows = cursor.fetchall()
+
+        unfinalized = []
+        for row in rows:
+            run_rec = self.get_run(row["run_id"])
+            if run_rec:
+                unfinalized.append(run_rec)
+        return unfinalized
+
+    def update_run_degraded(self, run_id: str, is_degraded: bool, queue_drops: int = 0) -> None:
+        """Updates run degradation state and queue dropped sample count."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                "UPDATE runs SET is_degraded = ?, queue_drops = ? WHERE run_id = ?",
+                (1 if is_degraded else 0, queue_drops, run_id),
+            )
+
+    def save_run_manifest(self, manifest: RunManifestContract) -> str:
+        """
+        Persists a durable cryptographic run manifest (REQ-DATA-002).
+        """
+        if not manifest.manifest_sha256:
+            manifest = manifest.with_computed_hash()
+
+        manifest_json = manifest.model_dump_json()
+        now_utc = datetime.now(timezone.utc).isoformat()
+
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO run_manifests (
+                    manifest_id, run_id, manifest_version, run_status,
+                    start_time_utc, stop_time_utc, software_version, git_commit_hash,
+                    total_samples_acquired, total_samples_persisted, dropped_sample_count,
+                    manifest_json, manifest_sha256, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    manifest.manifest_id,
+                    manifest.run_id,
+                    manifest.manifest_version,
+                    manifest.run_status,
+                    manifest.start_time_utc,
+                    manifest.stop_time_utc,
+                    manifest.software_version,
+                    manifest.git_commit_hash,
+                    manifest.total_samples_acquired,
+                    manifest.total_samples_persisted,
+                    manifest.dropped_sample_count,
+                    manifest_json,
+                    manifest.manifest_sha256,
+                    now_utc,
+                ),
+            )
+        logger.info("Saved run manifest %s for run %s (SHA-256: %s)",
+                    manifest.manifest_id, manifest.run_id, manifest.manifest_sha256[:12])
+        return manifest.manifest_id
+
+    def get_run_manifest(self, run_id: str) -> RunManifestContract | None:
+        """Retrieves the latest cryptographic manifest for a test run."""
+        with self.db.cursor() as cursor:
+            cursor.execute(
+                "SELECT manifest_json FROM run_manifests WHERE run_id = ? ORDER BY rowid DESC LIMIT 1",
+                (run_id,),
+            )
+            row = cursor.fetchone()
+
+        if not row:
+            return None
+        return RunManifestContract.model_validate_json(row["manifest_json"])
+
+    def save_recovery_journal(self, journal: RecoveryJournalContract) -> str:
+        """
+        Persists a crash recovery journal entry (REQ-DATA-002).
+        """
+        if not journal.journal_sha256:
+            journal = journal.with_computed_hash()
+
+        journal_json = journal.model_dump_json()
+
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO recovery_journals (
+                    journal_id, run_id, detected_state, last_persisted_sequence,
+                    last_persisted_timestamp_utc, total_persisted_samples,
+                    recovery_action_taken, recovered_at_utc, database_integrity_clean,
+                    operator_acknowledgment, journal_json, journal_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    journal.journal_id,
+                    journal.run_id,
+                    journal.detected_state,
+                    journal.last_persisted_sequence,
+                    journal.last_persisted_timestamp_utc,
+                    journal.total_persisted_samples,
+                    journal.recovery_action_taken,
+                    journal.recovered_at_utc,
+                    1 if journal.database_integrity_clean else 0,
+                    journal.operator_acknowledgment,
+                    journal_json,
+                    journal.journal_sha256,
+                ),
+            )
+        logger.info("Saved crash recovery journal %s for run %s", journal.journal_id, journal.run_id)
+        return journal.journal_id
+
+    def get_recovery_journals(self, run_id: str | None = None) -> list[RecoveryJournalContract]:
+        """Retrieves recovery journals, optionally filtered by run_id."""
+        with self.db.cursor() as cursor:
+            if run_id:
+                cursor.execute(
+                    "SELECT journal_json FROM recovery_journals WHERE run_id = ? ORDER BY rowid DESC",
+                    (run_id,),
+                )
+            else:
+                cursor.execute("SELECT journal_json FROM recovery_journals ORDER BY rowid DESC")
+            rows = cursor.fetchall()
+
+        return [RecoveryJournalContract.model_validate_json(row["journal_json"]) for row in rows]
+
+    def get_run_measurement_stats(self, run_id: str) -> dict[str, Any]:
+        """Calculates exact sample counts, max sequence, and time spans for a run."""
+        with self.db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT COUNT(*) as total_samples,
+                       COALESCE(MAX(sequence_number), 0) as max_sequence,
+                       MIN(source_timestamp) as first_timestamp,
+                       MAX(source_timestamp) as last_timestamp,
+                       COUNT(DISTINCT channel_id) as channel_count
+                FROM measurements_raw
+                WHERE run_id = ?
+                """,
+                (run_id,),
+            )
+            row = cursor.fetchone()
+
+        if not row:
+            return {"total_samples": 0, "max_sequence": 0, "first_timestamp": None, "last_timestamp": None, "channel_count": 0}
+        return dict(row)
 
     # -------------------------------------------------------------------------
     # 3. Raw Telemetry Measurements (Append-Only)

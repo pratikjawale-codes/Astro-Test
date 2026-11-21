@@ -1,9 +1,19 @@
 """Persistence and SQLite storage module for ASTRA-TEST."""
 
 from .connection import DatabaseManager
+from .manifest_service import ManifestService
 from .migrations import apply_migrations
+from .recovery_service import CrashRecoveryService
 from .repository import TelemetryRepository
 from .schema import SCHEMA_VERSION
 from .storage_worker import StorageWorker
 
-__all__ = ["DatabaseManager", "TelemetryRepository", "StorageWorker", "apply_migrations", "SCHEMA_VERSION"]
+__all__ = [
+    "DatabaseManager",
+    "TelemetryRepository",
+    "StorageWorker",
+    "ManifestService",
+    "CrashRecoveryService",
+    "apply_migrations",
+    "SCHEMA_VERSION",
+]

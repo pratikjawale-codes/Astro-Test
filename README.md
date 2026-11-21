@@ -6,8 +6,8 @@
 [![Python 3.15.2](https://img.shields.io/badge/Python-3.15.2-blue.svg)](https://www.python.org/)
 [![UI: PySide6 6.12](https://img.shields.io/badge/GUI-PySide6%206.12%20%2F%20Qt%206.12-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
-[![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.6-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 264 Passed](https://img.shields.io/badge/Tests-264%20passed%2C%200%20warnings-brightgreen.svg)]()
+[![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.7-lightgrey.svg)](https://www.sqlite.org/)
+[![Tests: 274 Passed](https://img.shields.io/badge/Tests-274%20passed%2C%200%20warnings-brightgreen.svg)]()
 [![Hardware: NI cDAQ](https://img.shields.io/badge/Hardware-NI%20cDAQ%20%26%20C%20Series-red.svg)]()
 [![Cost: $0 Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
 
@@ -84,8 +84,8 @@ Governed by `ASTRA_TEST_Development_Ready_Master_Specification_v2.0` (`ASTRA-MAS
 | **2** | **Safe Refactor & Cleanup** | Establish modular monolith layer boundaries, read-only `AcquisitionAdapter` protocol, eliminate unreferenced imports, add 9 architecture boundary tests. | **STAGE 2 COMPLETE (VERIFIED)** |
 | **3** | **CSV & Channel Integrity** | Wide CSV unpivoting (GAP-01), dynamic SQLite channel auto-registration (GAP-02), schema preview, loss reporting. | **STAGE 3 COMPLETE (VERIFIED)** |
 | **—** | **Deep Gap Analysis #1** | Full project gap audit (Stages 1–3 checkpoint): safety boundary check, contract parity, zero FK errors. | **AUDIT #1 PASSED (ZERO GAPS)** |
-| **4** | **Acquisition & Persistence Hardening** | Sample chunk contracts, distinct timebases, queue backpressure, run manifests, crash recovery journal. | *Next Stage* |
-| **5** | **Deterministic Trigger Engine** | Circular pre/post ring buffer, trigger rules (edge, window, slope, pulse), deterministic fixtures. | *Planned* |
+| **4** | **Acquisition & Persistence Hardening** | Sample chunk contracts, distinct timebases, queue backpressure, run manifests, crash recovery journal. | **STAGE 4 COMPLETE (VERIFIED)** |
+| **5** | **Deterministic Trigger Engine** | Circular pre/post ring buffer, trigger rules (edge, window, slope, pulse), deterministic fixtures. | *Next Stage* |
 | **6** | **File Interoperability** | ASAM MDF4 (`.mf4`) and Apache Parquet (`.parquet`) export/import with Interchange Loss Reports. | *Planned (Deep Gap Audit #2)* |
 | **7** | **DSP & Engineering Validation** | SciPy digital filters, numerical integration/differentiation, golden reference vectors, G1–G5 validity gates. | *Planned* |
 | **8** | **Workspace & 12-Widget System** | Versioned JSON workspace schema, 12-widget catalogue, channel binding, dockable layout manager. | *Planned* |

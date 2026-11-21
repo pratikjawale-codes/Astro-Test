@@ -27,11 +27,13 @@ from .measurement import (
 from .sensor import (
     BridgeTopology,
     CalibrationRecord,
+    CalibrationRecordContract,
     DigitalCounterSensorProfile,
     FlowSensorProfile,
     PressureSensorProfile,
     RTDSensorProfile,
     SensorConfig,
+    SensorContract,
     SensorProfileType,
     StrainSensorProfile,
     TemperatureSensorProfile,
@@ -74,7 +76,12 @@ from .hardware import (
     QueueOverflowPolicy,
 )
 from .fault import FaultConfig, FaultType
-from .run import RunState, TestRunRecord
+from .run import (
+    RecoveryJournalContract,
+    RunManifestContract,
+    RunState,
+    TestRunRecord,
+)
 from .event import EventLifecycleState, EventRecord, EventSeverity
 from .alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
 from .annotation import RunAnnotation
@@ -115,7 +122,9 @@ __all__ = [
     "TimebaseDescriptor",
     # Sensor Profiles
     "SensorConfig",
+    "SensorContract",
     "CalibrationRecord",
+    "CalibrationRecordContract",
     "SensorProfileType",
     "BridgeTopology",
     "VibrationMode",
@@ -162,6 +171,8 @@ __all__ = [
     "FaultType",
     "RunState",
     "TestRunRecord",
+    "RunManifestContract",
+    "RecoveryJournalContract",
     "EventSeverity",
     "EventLifecycleState",
     "EventRecord",

@@ -27,10 +27,12 @@ class AcquisitionState(str, Enum):
 
 class QueueOverflowPolicy(str, Enum):
     """Queue overflow and backpressure policies."""
+    BLOCK = "BLOCK"
     BLOCK_IF_SOURCE_SAFE = "BLOCK_IF_SOURCE_SAFE"
-    SPILL_TO_DISK = "SPILL_TO_DISK"
+    RAISE = "RAISE"
     DROP_NEWEST = "DROP_NEWEST"
     DROP_OLDEST = "DROP_OLDEST"
+    SPILL_TO_DISK = "SPILL_TO_DISK"
     STOP_CAPTURE = "STOP_CAPTURE"
 
 
