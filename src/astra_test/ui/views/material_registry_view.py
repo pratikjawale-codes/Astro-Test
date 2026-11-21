@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QLineEdit,
     QPushButton,
     QSplitter,
     QTabWidget,
@@ -32,9 +31,7 @@ from astra_test.contracts.calculation import (
 )
 from astra_test.contracts.material import (
     EvidenceDomain,
-    MaterialFamily,
     MaterialRecord,
-    ProvenanceQuality,
 )
 from astra_test.materials.calculation_engine import EngineeringCalculationEngine
 from astra_test.materials.seed_catalogue import get_seed_materials

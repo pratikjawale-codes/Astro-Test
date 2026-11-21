@@ -1,10 +1,9 @@
 """Channel configuration data contract and default synthetic fixtures."""
 
-from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
-from astra_test.contracts.sensor import SensorConfig, SensorProfileType
-from astra_test.contracts.unit import CANONICAL_SI_UNITS, CanonicalQuantity
+from astra_test.contracts.sensor import SensorConfig
+from astra_test.contracts.unit import CanonicalQuantity
 
 
 class ChannelConfig(BaseModel):

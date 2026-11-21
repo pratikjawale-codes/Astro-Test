@@ -36,7 +36,6 @@ from astra_test.contracts.analysis import (
 )
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.ml import (
-    MANDATORY_ML_DISCLAIMER,
     AnomalyScoreRecord,
     MLEvaluationMetrics,
     MLModelConfig,

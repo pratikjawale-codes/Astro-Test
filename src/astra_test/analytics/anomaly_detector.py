@@ -10,7 +10,7 @@ Implements REQ-ML-001, REQ-ML-002:
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 import numpy as np
 from sklearn.ensemble import IsolationForest

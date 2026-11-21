@@ -7,9 +7,7 @@ Enforces NFR-003 (UI Responsiveness) via asynchronous ReportWorker.
 
 import logging
 import os
-import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl

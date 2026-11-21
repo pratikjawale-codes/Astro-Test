@@ -1,6 +1,6 @@
 """Live Telemetry Monitoring View featuring 4-channel pyqtgraph plots."""
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,

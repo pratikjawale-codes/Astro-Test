@@ -3,7 +3,7 @@
 import math
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime
 import numpy as np
 
 from astra_test.contracts.channel import ChannelConfig

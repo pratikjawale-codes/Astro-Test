@@ -24,12 +24,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from astra_test.acquisition.csv_replay_source import CsvReplaySource, archive_source_file
+from astra_test.acquisition.csv_replay_source import CsvReplaySource
 from astra_test.acquisition.simulator_source import SimulatorSource
 from astra_test.contracts.annotation import RunAnnotation
 from astra_test.contracts.channel import get_default_synthetic_channels
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityFlag, QualityStatus
 from .base_placeholder import BasePlaceholderView
 
 logger = logging.getLogger("astra_test.ui.acq_setup")

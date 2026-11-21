@@ -12,7 +12,6 @@ Implements preliminary engineering calculations:
 """
 
 import math
-from typing import Any
 from astra_test.contracts.calculation import (
     CalculationGateCheck,
     CalculationInputParam,

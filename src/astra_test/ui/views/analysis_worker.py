@@ -1,11 +1,9 @@
 """Background Analysis Worker for Stage 7 Signal Analytics."""
 
 import logging
-from typing import Sequence
 from PySide6.QtCore import QThread, Signal
 
 from astra_test.analytics.signal_analyzer import SignalAnalyzer
-from astra_test.contracts.analysis import RunAnalysisSummary
 from astra_test.contracts.measurement import MeasurementRecord
 
 logger = logging.getLogger("astra_test.ui.analysis_worker")

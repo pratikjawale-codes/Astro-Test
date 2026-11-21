@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
 
 from astra_test.contracts.annotation import RunAnnotation
 from astra_test.contracts.audit import AuditEvent
-from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.storage.repository import TelemetryRepository
 
 

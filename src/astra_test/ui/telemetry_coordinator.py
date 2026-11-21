@@ -11,10 +11,10 @@ from astra_test.acquisition.base_source import BaseAcquisitionSource
 from astra_test.acquisition.ingestion_pipeline import IngestionPipeline
 from astra_test.acquisition.simulator_source import SimulatorSource
 from astra_test.alarms.alarm_engine import AlarmEngine
-from astra_test.contracts.alarm_rule import AlarmRule, get_default_alarm_rules
+from astra_test.contracts.alarm_rule import get_default_alarm_rules
 from astra_test.contracts.audit import AuditEvent
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+from astra_test.contracts.channel import get_default_synthetic_channels
+from astra_test.contracts.event import EventLifecycleState, EventRecord
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.simulator.deterministic_simulator import DeterministicSimulator

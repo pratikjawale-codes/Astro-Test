@@ -1,7 +1,6 @@
 """Main Application Window for ASTRA-TEST Desktop Application."""
 
 import logging
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -22,10 +21,8 @@ from astra_test.ui.views import (
     AdminAuditView,
     AlarmCentreView,
     HomeDashboardView,
-    LiveMonitoringView,
     MaterialRegistryView,
     MLAdvisoryView,
-    OperationsOverviewView,
     ReportsView,
     RunAnalysisView,
     RunComparisonView,

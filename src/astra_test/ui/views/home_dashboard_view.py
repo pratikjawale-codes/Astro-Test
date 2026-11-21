@@ -3,7 +3,6 @@
 Houses real-time operations, channel cards, quality badges, and streaming live plots.
 """
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QTabWidget,
     QVBoxLayout,
