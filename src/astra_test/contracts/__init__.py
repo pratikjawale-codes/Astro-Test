@@ -20,7 +20,9 @@ from .quality_status import (
 from .measurement import (
     DerivedMeasurementRecord,
     MeasurementRecord,
+    SampleChunkContract,
     SequenceOrigin,
+    TimebaseDescriptor,
 )
 from .sensor import (
     BridgeTopology,
@@ -41,6 +43,7 @@ from .sensor import (
 )
 from .channel import (
     ChannelConfig,
+    ChannelDefinitionContract,
     RunChannelSnapshot,
     get_default_synthetic_channels,
 )
@@ -107,7 +110,9 @@ __all__ = [
     # Telemetry
     "MeasurementRecord",
     "DerivedMeasurementRecord",
+    "SampleChunkContract",
     "SequenceOrigin",
+    "TimebaseDescriptor",
     # Sensor Profiles
     "SensorConfig",
     "CalibrationRecord",
@@ -126,6 +131,7 @@ __all__ = [
     "DigitalCounterSensorProfile",
     # Channels
     "ChannelConfig",
+    "ChannelDefinitionContract",
     "RunChannelSnapshot",
     "get_default_synthetic_channels",
     # Materials

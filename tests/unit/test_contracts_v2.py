@@ -27,6 +27,7 @@ from astra_test.contracts import (
     CalculationStatus,
     CalculationType,
     ChannelConfig,
+    ChannelDefinitionContract,
     DeviceDescriptor,
     DigitalCounterSensorProfile,
     DisplayUnitPreference,
@@ -52,6 +53,7 @@ from astra_test.contracts import (
     ReportTemplateType,
     RTDSensorProfile,
     RunChannelSnapshot,
+    SampleChunkContract,
     SensorConfig,
     SensorProfileType,
     SequenceOrigin,
@@ -61,6 +63,7 @@ from astra_test.contracts import (
     TemperatureSensorProfile,
     ThermocoupleSensorProfile,
     ThermocoupleType,
+    TimebaseDescriptor,
     VibrationMode,
     VibrationSensorProfile,
     VoltageCurrentSensorProfile,
@@ -379,3 +382,58 @@ def test_measurement_strict_validations():
     assert math.isnan(flagged_rec.engineering_value)
     assert QualityFlag.NON_FINITE in flagged_rec.quality_flags
     assert isinstance(flagged_rec.quality_flags[0], QualityFlag)
+
+
+def test_timebase_descriptor_and_sample_chunk_contract():
+    """T-CONTRACT-CHUNK: Verifies TimebaseDescriptor and SampleChunkContract per REQ-TIME-001 and REQ-DATA-001."""
+    timebase = TimebaseDescriptor(
+        timebase_id="TB-CDAQ9189-CHAS1",
+        source_device_id="cDAQ9189",
+        clock_source="INTERNAL",
+        nominal_rate_hz=1000.0,
+        is_uniform=True,
+        sync_status="FREE_RUNNING",
+    )
+    assert timebase.nominal_rate_hz == 1000.0
+    assert timebase.is_uniform is True
+
+    chunk = SampleChunkContract(
+        chunk_id="CHUNK-2026-0001",
+        run_id="RUN-CHUNK-01",
+        source_id="cDAQ9189_Mod1",
+        channel_id="CH-CHAMBER-P",
+        timebase_id=timebase.timebase_id,
+        first_sequence=0,
+        sample_count=5,
+        dtype="<f8",
+        values=[10.1, 10.2, 10.3, 10.4, 10.5],
+        canonical_unit="Pa",
+        payload_sha256="abc1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcd",
+    )
+    assert chunk.sample_count == 5
+    assert chunk.first_sequence == 0
+    assert chunk.canonical_unit == "Pa"
+    assert chunk.schema_version == 2
+
+
+def test_channel_definition_contract():
+    """T-CONTRACT-CHAN-DEF: Verifies ChannelDefinitionContract per REQ-CHAN-001."""
+    chan_def = ChannelDefinitionContract(
+        channel_id="chan_9205_ch0",
+        display_name="Chamber Pressure PT-101",
+        source_id="cDAQ9189-Mod1",
+        source_channel="ai0",
+        physical_quantity="Pressure",
+        canonical_unit="Pa",
+        display_unit="bar",
+        sample_rate_hz=100.0,
+        min_range=0.0,
+        max_range=100.0,
+        sensor_id="PT-101",
+        is_active=True,
+    )
+    assert chan_def.channel_id == "chan_9205_ch0"
+    assert chan_def.display_name == "Chamber Pressure PT-101"
+    assert chan_def.canonical_unit == "Pa"
+    assert chan_def.display_unit == "bar"
+

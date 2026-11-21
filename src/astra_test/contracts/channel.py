@@ -60,6 +60,27 @@ class RunChannelSnapshot(BaseModel):
     timestamp_basis: str = Field(default="UTC", description="Clock synchronization basis")
 
 
+class ChannelDefinitionContract(BaseModel):
+    """
+    Channel definition contract per REQ-CHAN-001 and DATA_CONTRACTS.md Section 5.1.
+    Decouples immutable channel IDs from operator-editable display names.
+    """
+    model_config = ConfigDict(frozen=True)
+
+    channel_id: str = Field(..., description="Immutable channel ID (e.g. 'chan_9205_ch0')")
+    display_name: str = Field(..., description="Operator-editable display name (e.g. 'Chamber Pressure PT-101')")
+    source_id: str = Field(..., description="Adapter ID (e.g. 'cDAQ9189-Mod1')")
+    source_channel: str = Field(..., description="Hardware channel designator (e.g. 'ai0')")
+    physical_quantity: str = Field(..., description="Pressure, Temperature, Strain, Vibration, Voltage")
+    canonical_unit: str = Field(..., description="Standard SI unit ('Pa', 'K', 'm/s2', 'V')")
+    display_unit: str = Field(..., description="User preference unit ('bar', 'degC', 'psi')")
+    sample_rate_hz: float = Field(..., gt=0.0, description="Nominal sampling rate in Hz")
+    min_range: float = Field(..., description="Minimum operating range in display units")
+    max_range: float = Field(..., description="Maximum operating range in display units")
+    sensor_id: str | None = Field(default=None, description="Mapped sensor ID in sensor registry")
+    is_active: bool = Field(default=True, description="Channel enabled state")
+
+
 def get_default_synthetic_channels() -> dict[str, ChannelConfig]:
     """
     Returns the four illustrative synthetic channels.

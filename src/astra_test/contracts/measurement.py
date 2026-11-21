@@ -229,3 +229,45 @@ class DerivedMeasurementRecord(BaseModel):
     processing_version: str = Field(default="1.0.0", description="Version of processing code")
     parent_measurement_id: str | None = Field(default=None, description="UUID of source raw measurement")
     uncertainty_estimate: float | None = Field(default=None, description="Propagated numerical uncertainty if known")
+
+
+class TimebaseDescriptor(BaseModel):
+    """
+    Timebase contract per REQ-TIME-001 and DATA_CONTRACTS.md Section 2.2.
+    Governs clock source, nominal rate, synchronization, and epoch.
+    """
+    model_config = ConfigDict(frozen=True)
+
+    timebase_id: str = Field(..., description="Unique timebase identifier, e.g., 'TB-CDAQ9189-CHAS1'")
+    source_device_id: str = Field(..., description="Device providing the sample clock")
+    clock_source: str = Field(..., description="INTERNAL, BACKPLANE, TSN_IEEE802_1AS, PFI0")
+    nominal_rate_hz: float = Field(..., gt=0.0, description="Nominal sampling rate in Hertz")
+    is_uniform: bool = Field(default=True, description="True if fixed interval; False for event/asynchronous")
+    epoch_utc: str | None = Field(default=None, description="ISO-8601 UTC anchor timestamp where known")
+    drift_ppm: float | None = Field(default=None, description="Estimated clock drift in parts-per-million")
+    sync_status: str = Field(default="FREE_RUNNING", description="FREE_RUNNING, TSN_LOCKED, GPS_LOCKED, UNKNOWN")
+
+
+class SampleChunkContract(BaseModel):
+    """
+    Homogeneous chunk contract for high-speed acquisition and streaming (REQ-DATA-001).
+    Transfers and stores contiguous memory chunks with cryptographic verification.
+    """
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    schema_version: int = Field(default=2, description="Chunk contract version")
+    chunk_id: str = Field(..., description="Unique chunk UUID")
+    run_id: str = Field(..., description="Test run UUID")
+    source_id: str = Field(..., description="Acquisition device/adapter identifier")
+    channel_id: str = Field(..., description="Stable channel identifier")
+    timebase_id: str = Field(..., description="Timebase identifier governing this chunk")
+    first_sequence: int = Field(..., ge=0, description="Sequence counter of first sample in chunk")
+    sample_count: int = Field(..., gt=0, description="Number of samples contained in this chunk")
+    dtype: str = Field(..., description="NumPy dtype string, e.g. '<f8', '<f4', '<i4'")
+    values: Any = Field(..., description="Contiguous numeric array or memoryview")
+    timestamps_ns: Any | None = Field(default=None, description="Contiguous uint64 array of sample timestamps (or None if uniform)")
+    quality_flags: Any | None = Field(default=None, description="Contiguous uint32 array of bitmask flags")
+    canonical_unit: str = Field(..., description="UCUM-compliant canonical SI unit (e.g. 'Pa', 'K', 'V')")
+    payload_sha256: str = Field(..., description="Hex SHA-256 digest of raw binary array")
+    acquisition_metadata_ref: str | None = Field(default=None, description="Reference to run/device snapshot")
+
