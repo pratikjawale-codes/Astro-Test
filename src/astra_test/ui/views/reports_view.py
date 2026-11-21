@@ -106,7 +106,14 @@ class ReportsView(QWidget):
                 self.tbl_history.setItem(row_idx, 1, item_run)
 
                 # 3. Artifact Type
-                type_display = "PDF REPORT" if rpt.file_type == "PDF_REPORT" else "CSV BUNDLE"
+                if rpt.file_type == "PDF_REPORT":
+                    type_display = "PDF REPORT"
+                elif rpt.file_type in ("ASAM_MDF4", "MDF4"):
+                    type_display = "ASAM MDF4"
+                elif rpt.file_type in ("APACHE_PARQUET", "PARQUET"):
+                    type_display = "PARQUET"
+                else:
+                    type_display = "CSV BUNDLE"
                 item_type = QTableWidgetItem(type_display)
                 item_type.setTextAlignment(Qt.AlignCenter)
                 self.tbl_history.setItem(row_idx, 2, item_type)
@@ -285,6 +292,30 @@ class ReportsView(QWidget):
         self.btn_export_csv.clicked.connect(self._on_export_csv_clicked)
         actions_layout.addWidget(self.btn_export_csv)
 
+        self.btn_export_mdf4 = QPushButton("EXPORT ASAM MDF4 (.MF4)")
+        self.btn_export_mdf4.setStyleSheet("""
+            QPushButton {
+                background-color: #7c3aed; color: white; border: none; border-radius: 4px;
+                padding: 8px 18px; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;
+            }
+            QPushButton:hover { background-color: #6d28d9; }
+            QPushButton:disabled { background-color: #334155; color: #64748b; }
+        """)
+        self.btn_export_mdf4.clicked.connect(self._on_export_mdf4_clicked)
+        actions_layout.addWidget(self.btn_export_mdf4)
+
+        self.btn_export_parquet = QPushButton("EXPORT PARQUET (.PARQUET)")
+        self.btn_export_parquet.setStyleSheet("""
+            QPushButton {
+                background-color: #d97706; color: white; border: none; border-radius: 4px;
+                padding: 8px 18px; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;
+            }
+            QPushButton:hover { background-color: #b45309; }
+            QPushButton:disabled { background-color: #334155; color: #64748b; }
+        """)
+        self.btn_export_parquet.clicked.connect(self._on_export_parquet_clicked)
+        actions_layout.addWidget(self.btn_export_parquet)
+
         actions_layout.addStretch()
         config_layout.addLayout(actions_layout)
 
@@ -389,6 +420,14 @@ class ReportsView(QWidget):
         """Triggered when Export CSV Bundle is clicked."""
         self._start_export_task(task_type="CSV")
 
+    def _on_export_mdf4_clicked(self) -> None:
+        """Triggered when Export ASAM MDF4 is clicked."""
+        self._start_export_task(task_type="MDF4")
+
+    def _on_export_parquet_clicked(self) -> None:
+        """Triggered when Export Parquet is clicked."""
+        self._start_export_task(task_type="PARQUET")
+
     def _start_export_task(self, task_type: str) -> None:
         if not self.coordinator or not self.coordinator.repository:
             QMessageBox.warning(self, "No Database Connection", "Telemetry coordinator / repository is not connected.")
@@ -418,6 +457,8 @@ class ReportsView(QWidget):
         # Disable UI buttons during generation
         self.btn_generate_pdf.setEnabled(False)
         self.btn_export_csv.setEnabled(False)
+        self.btn_export_mdf4.setEnabled(False)
+        self.btn_export_parquet.setEnabled(False)
         self.progress_bar.setVisible(True)
         self.progress_bar.setValue(5)
         self.lbl_status.setText(f"Starting {task_type} export pipeline...")
@@ -441,6 +482,8 @@ class ReportsView(QWidget):
     def _on_report_generated(self, manifest: ReportManifest) -> None:
         self.btn_generate_pdf.setEnabled(True)
         self.btn_export_csv.setEnabled(True)
+        self.btn_export_mdf4.setEnabled(True)
+        self.btn_export_parquet.setEnabled(True)
         self.progress_bar.setValue(100)
         self.lbl_status.setText(f"Artifact created: {Path(manifest.file_path).name} (SHA-256: {manifest.sha256_checksum[:8]}...)")
         self.refresh_history_table()
@@ -460,6 +503,8 @@ class ReportsView(QWidget):
     def _on_worker_error(self, error_msg: str) -> None:
         self.btn_generate_pdf.setEnabled(True)
         self.btn_export_csv.setEnabled(True)
+        self.btn_export_mdf4.setEnabled(True)
+        self.btn_export_parquet.setEnabled(True)
         self.progress_bar.setVisible(False)
         self.lbl_status.setText(f"Export failed: {error_msg}")
         if not getattr(self, "_suppress_dialogs_for_test", False):

@@ -5,10 +5,13 @@ on a dedicated QThread so the PySide6 UI thread never blocks during rendering, d
 """
 
 import logging
+from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 
+from astra_test.contracts.interchange import InterchangeFormat
 from astra_test.contracts.report import ReportConfig, ReportManifest
 from astra_test.reporting.csv_exporter import CSVBundleExporter
+from astra_test.reporting.interchange_service import FileInterchangeService
 from astra_test.reporting.pdf_generator import PDFReportGenerator
 from astra_test.storage.repository import TelemetryRepository
 
@@ -56,6 +59,28 @@ class ReportWorker(QThread):
                 manifest = exporter.export_bundle(self.config.run_id, self.config)
 
                 self.progress_updated.emit(95, "Computing SHA-256 manifest and recording audit entry...")
+            elif self.task_type in ("MDF4", "ASAM_MDF4"):
+                self.progress_updated.emit(30, "Extracting telemetry and channels for ASAM MDF4 conversion...")
+                service = FileInterchangeService(self.repository)
+                out_dir = self.config.output_path or Path("exports") / self.config.run_id
+                _, _, manifest = service.export_run_to_format(
+                    run_id=self.config.run_id,
+                    target_format=InterchangeFormat.ASAM_MDF4,
+                    output_dir=out_dir,
+                    operator=self.config.operator,
+                )
+                self.progress_updated.emit(95, "Committing ASAM MDF4 audit manifest...")
+            elif self.task_type in ("PARQUET", "APACHE_PARQUET"):
+                self.progress_updated.emit(30, "Extracting telemetry and channels for Apache Parquet conversion...")
+                service = FileInterchangeService(self.repository)
+                out_dir = self.config.output_path or Path("exports") / self.config.run_id
+                _, _, manifest = service.export_run_to_format(
+                    run_id=self.config.run_id,
+                    target_format=InterchangeFormat.APACHE_PARQUET,
+                    output_dir=out_dir,
+                    operator=self.config.operator,
+                )
+                self.progress_updated.emit(95, "Committing Apache Parquet audit manifest...")
             else:
                 raise ValueError(f"Unsupported report task type: '{self.task_type}'")
 

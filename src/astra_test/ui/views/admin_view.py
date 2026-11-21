@@ -3,6 +3,7 @@
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,

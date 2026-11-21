@@ -89,6 +89,11 @@ from .trigger import (
     TriggerState,
     TriggerType,
 )
+from .interchange import (
+    InterchangeFormat,
+    InterchangeOperation,
+    InterchangeLossReport,
+)
 from .event import EventLifecycleState, EventRecord, EventSeverity
 from .alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
 from .annotation import RunAnnotation
@@ -179,6 +184,10 @@ __all__ = [
     "TriggerRearmMode",
     "TriggerConfig",
     "TriggerCaptureRecord",
+    # File Interoperability (Stage 6)
+    "InterchangeFormat",
+    "InterchangeOperation",
+    "InterchangeLossReport",
     # Legacy Core
     "FaultConfig",
     "FaultType",

@@ -19,6 +19,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from astra_test.contracts.channel import ChannelConfig
+from astra_test.contracts.interchange import InterchangeLossReport
 from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
 from astra_test.contracts.quality_status import QualityFlag, QualityStatus
 
@@ -45,25 +46,6 @@ class CsvFormatProfile(BaseModel):
     channel_units: dict[str, str] = Field(default_factory=dict, description="Detected or parsed engineering units per channel")
     estimated_sample_rate_hz: float | None = Field(None, description="Estimated sampling rate derived from timestamp diffs")
     header_row_index: int = Field(default=0, description="0-based row index containing column headers")
-
-
-class InterchangeLossReport(BaseModel):
-    """Detailed metadata mapping and loss audit report for import/export operations (Master Spec 13.2)."""
-    model_config = ConfigDict(frozen=True)
-
-    operation: str = Field(default="IMPORT", description="IMPORT or EXPORT")
-    file_format: str = Field(default="CSV", description="Format name (CSV, ASAM_MDF4, APACHE_PARQUET)")
-    source_file: str = Field(..., description="Name or path of the input file")
-    source_file_sha256: str = Field(..., description="Cryptographic SHA-256 digest of original input")
-    total_records_processed: int = Field(..., description="Total sample records extracted")
-    channels_detected: list[str] = Field(default_factory=list, description="List of channel keys imported")
-    fields_preserved: list[str] = Field(default_factory=list, description="Fields cleanly preserved")
-    fields_transformed: list[str] = Field(default_factory=list, description="Fields scaled, resampled, or unpivoted")
-    fields_omitted: list[str] = Field(default_factory=list, description="Unrecognized or extraneous fields dropped")
-    fields_unsupported: list[str] = Field(default_factory=list, description="Requested properties not supported by format")
-    validation_warnings: list[str] = Field(default_factory=list, description="Non-fatal warnings encountered during import")
-    is_lossless: bool = Field(..., description="True ONLY if zero measurement data or time relationships were lost")
-    timestamp_utc: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
 class CsvImportPreview(BaseModel):

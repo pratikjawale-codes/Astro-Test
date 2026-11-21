@@ -7,7 +7,7 @@
 [![UI: PySide6 6.12](https://img.shields.io/badge/GUI-PySide6%206.12%20%2F%20Qt%206.12-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.8-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 283 Passed](https://img.shields.io/badge/Tests-283%20passed%2C%200%20warnings-brightgreen.svg)]()
+[![Tests: 300 Passed](https://img.shields.io/badge/Tests-300%20passed%2C%200%20warnings-brightgreen.svg)]()
 [![Hardware: NI cDAQ](https://img.shields.io/badge/Hardware-NI%20cDAQ%20%26%20C%20Series-red.svg)]()
 [![Cost: $0 Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
 
@@ -86,7 +86,8 @@ Governed by `ASTRA_TEST_Development_Ready_Master_Specification_v2.0` (`ASTRA-MAS
 | **—** | **Deep Gap Analysis #1** | Full project gap audit (Stages 1–3 checkpoint): safety boundary check, contract parity, zero FK errors. | **AUDIT #1 PASSED (ZERO GAPS)** |
 | **4** | **Acquisition & Persistence Hardening** | Sample chunk contracts, distinct timebases, queue backpressure, run manifests, crash recovery journal. | **STAGE 4 COMPLETE (VERIFIED)** |
 | **5** | **Deterministic Trigger Engine** | Circular pre/post ring buffer, trigger rules (edge, window, slope, pulse), deterministic fixtures. | **STAGE 5 COMPLETE (VERIFIED)** |
-| **6** | **File Interoperability** | ASAM MDF4 (`.mf4`) and Apache Parquet (`.parquet`) export/import with Interchange Loss Reports. | *Next Stage (Deep Gap Audit #2)* |
+| **6** | **File Interoperability** | ASAM MDF4 (`.mf4`) and Apache Parquet (`.parquet`) export/import with Interchange Loss Reports. | **STAGE 6 COMPLETE (VERIFIED)** |
+| **—** | **Deep Gap Analysis #2** | Full project gap audit (Stages 4–6 checkpoint): safety boundary check, contract parity, zero FK errors. | *Next Task (Audit #2)* |
 | **7** | **DSP & Engineering Validation** | SciPy digital filters, numerical integration/differentiation, golden reference vectors, G1–G5 validity gates. | *Planned* |
 | **8** | **Workspace & 12-Widget System** | Versioned JSON workspace schema, 12-widget catalogue, channel binding, dockable layout manager. | *Planned* |
 | **9** | **First Physical Hardware Adapter** | Read-only `NIDaqmxAdapter` for cDAQ-9177/9187/9189 with NI 9205, 9213, 9237, 9216, 9234. | *Planned (Deep Gap Audit #3)* |
