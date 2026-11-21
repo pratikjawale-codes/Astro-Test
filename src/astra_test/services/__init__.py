@@ -8,6 +8,11 @@ from astra_test.services.unit_service import (
     UnitService,
     unit_service,
 )
+from astra_test.services.calibration_service import (
+    CalibrationAuditResult,
+    CalibrationService,
+    CalibrationStatusEnum,
+)
 
 __all__ = [
     "UnitService",
@@ -16,4 +21,7 @@ __all__ = [
     "InvalidUnitError",
     "NonFiniteValueError",
     "SemanticUnitError",
+    "CalibrationService",
+    "CalibrationStatusEnum",
+    "CalibrationAuditResult",
 ]

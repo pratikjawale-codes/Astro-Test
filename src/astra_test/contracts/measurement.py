@@ -239,13 +239,40 @@ class TimebaseDescriptor(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     timebase_id: str = Field(..., description="Unique timebase identifier, e.g., 'TB-CDAQ9189-CHAS1'")
-    source_device_id: str = Field(..., description="Device providing the sample clock")
-    clock_source: str = Field(..., description="INTERNAL, BACKPLANE, TSN_IEEE802_1AS, PFI0")
+    source_device_id: str = Field(default="CHASSIS-01", description="Device providing the sample clock")
+    clock_source: str = Field(default="INTERNAL", description="INTERNAL, BACKPLANE, TSN_IEEE802_1AS, PFI0")
     nominal_rate_hz: float = Field(..., gt=0.0, description="Nominal sampling rate in Hertz")
     is_uniform: bool = Field(default=True, description="True if fixed interval; False for event/asynchronous")
     epoch_utc: str | None = Field(default=None, description="ISO-8601 UTC anchor timestamp where known")
     drift_ppm: float | None = Field(default=None, description="Estimated clock drift in parts-per-million")
     sync_status: str = Field(default="FREE_RUNNING", description="FREE_RUNNING, TSN_LOCKED, GPS_LOCKED, UNKNOWN")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reconcile_timebase_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "epoch_anchor_utc" in data and "epoch_utc" not in data:
+                data["epoch_utc"] = data["epoch_anchor_utc"]
+            if "is_synchronized" in data and "sync_status" not in data:
+                data["sync_status"] = "TSN_LOCKED" if data["is_synchronized"] else "FREE_RUNNING"
+            if "source_device_id" not in data:
+                data["source_device_id"] = data.get("timebase_id", "CHASSIS-01")
+            if "clock_source" not in data:
+                domain = data.get("domain", "")
+                data["clock_source"] = "TSN_IEEE802_1AS" if "802" in str(domain) or "TSN" in str(domain) else "INTERNAL"
+        return data
+
+    @property
+    def is_synchronized(self) -> bool:
+        """True if clock is actively locked to a master standard."""
+        return self.sync_status in ("TSN_LOCKED", "GPS_LOCKED", "LOCKED")
+
+    @property
+    def domain(self) -> str:
+        """Clock domain description."""
+        if "TSN" in self.clock_source or "802" in self.clock_source or self.sync_status == "TSN_LOCKED":
+            return "IEEE-802.1AS-PTP"
+        return "LOCAL_INTERNAL"
 
 
 class SampleChunkContract(BaseModel):

@@ -30,8 +30,18 @@ class TelemetryRepository:
     Strictly preserves raw data immutability.
     """
 
-    def __init__(self, db_manager: DatabaseManager) -> None:
-        self.db = db_manager
+    def __init__(
+        self,
+        db_manager: DatabaseManager | Path | str | None = None,
+        db_path: Path | str | None = None,
+    ) -> None:
+        target = db_manager if db_manager is not None else db_path
+        if target is None:
+            self.db = DatabaseManager(":memory:")
+        elif isinstance(target, (str, Path)):
+            self.db = DatabaseManager(target)
+        else:
+            self.db = target
 
     # -------------------------------------------------------------------------
     # 1. Sensors & Channels
