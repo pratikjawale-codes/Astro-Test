@@ -5,7 +5,7 @@
 **Date:** 22 November 2026  
 **Governing Specification:** ASTRA_TEST Development Ready Master Specification v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
 **Target Platform:** Windows 11 x64 / Python 3.12 LTS / PySide6 6.12.0  
-**Test Suite Verdict:** 469 passed, 0 failed, 0 warnings (100% Pass Rate across Double-Pass Execution)  
+**Test Suite Verdict:** 476 passed, 0 failed, 0 warnings (100% Pass Rate across Double-Pass Execution)  
 **Lead Systems Engineer:** Lead Software Architect & Systems Engineer  
 **Project Owner:** Pratik Jawale  
 
@@ -66,7 +66,7 @@ All residual limitations have been formally recorded in `docs/RESIDUAL_LIMITATIO
 | **MS-06** | Deterministic Triggers | Level/window/edge/derivative triggers with pre/post ring buffer. | Commit `c360114` | **PASSED** |
 | **MS-07** | File Interoperability | ASAM MDF4 & Parquet round-trips with explicit loss reports. | Commit `c360114` | **PASSED** |
 | **MS-08** | DSP & Eng Validation | Golden reference vectors pass for filters, PSD, hoop/axial stress. | Commit `c360114` | **PASSED** |
-| **MS-09** | Modular Workspace UI | 16-widget catalog, JSON save/restore, corrupt layout recovery. | Commit `c360114` | **PASSED** |
+| **MS-09** | Modular Workspace UI | 17-widget catalog, JSON save/restore, corrupt layout recovery. | Commit `c360114` | **PASSED** |
 | **MS-10** | Hardware Adapters | Read-only adapter for cDAQ-9177/9187/9189 and 5 C Series modules. | Commit `c360114` | **PASSED** |
 | **MS-11** | Timing & Sensor Maturity | Measured timing report, calibration export, TEDS parser. | Commit `f537532` | **PASSED** |
 | **MS-12** | Reports & Workflows | Deterministic report rebuild from archive; non-controlling sequencer. | Commit `8025798` | **PASSED** |
