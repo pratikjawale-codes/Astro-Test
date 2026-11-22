@@ -23,6 +23,7 @@ class SequenceOrigin(str, Enum):
     DEVICE = "DEVICE"
     ADAPTER = "ADAPTER"
     IMPORT = "IMPORT"
+    CALCULATED = "CALCULATED"
     NONE = "NONE"
 
 

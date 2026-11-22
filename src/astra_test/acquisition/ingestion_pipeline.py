@@ -5,7 +5,7 @@ import math
 import queue
 import time
 from datetime import datetime, timezone
-from typing import Callable
+from typing import Any, Callable
 
 from astra_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
 from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
@@ -54,6 +54,18 @@ class IngestionPipeline:
 
         self._external_listener: Callable[[MeasurementRecord], None] | None = None
         self.on_overflow_callback: Callable[[MeasurementRecord, int], None] | None = None
+        self._direct_stream_sink: Any | None = None
+
+    @property
+    def direct_stream_sink(self) -> Any | None:
+        """Current direct stream sink instance if attached."""
+        return self._direct_stream_sink
+
+    def set_direct_stream_sink(self, sink: Any) -> None:
+        """Attaches a DirectStreamSink for high-rate channel diversion (GAP-07)."""
+        self._direct_stream_sink = sink
+        if hasattr(sink, "on_decimated_record"):
+            sink.on_decimated_record = self._enqueue_validated_record
 
     @property
     def status(self) -> SourceStatus:
@@ -157,7 +169,17 @@ class IngestionPipeline:
             logger.error("Ingestion rejected malformed sample: %s", exc)
             return
 
-        # Enqueue with overflow policy enforcement (REQ-ACQ-001)
+        # Direct High-Rate Binary Streaming Decoupling (GAP-07)
+        if self._direct_stream_sink and getattr(self._direct_stream_sink, "is_active", False):
+            chan_rate = chan_cfg.expected_rate_hz if chan_cfg else None
+            if self._direct_stream_sink.is_high_rate(validated_record.channel_id, chan_rate):
+                self._direct_stream_sink.append_record(validated_record)
+                return
+
+        self._enqueue_validated_record(validated_record)
+
+    def _enqueue_validated_record(self, validated_record: MeasurementRecord) -> None:
+        """Enqueues validated or decimated record with overflow policy enforcement (REQ-ACQ-001)."""
         enqueued = False
         try:
             self.queue.put_nowait(validated_record)
@@ -193,8 +215,8 @@ class IngestionPipeline:
                 "Ingestion queue overflow! Policy=%s, dropped_total=%d, channel=%s, seq=%d",
                 self.overflow_policy.value,
                 self.dropped_samples_count,
-                raw_record.channel_id,
-                raw_record.sequence_number,
+                validated_record.channel_id,
+                validated_record.sequence_number,
             )
             if self.on_overflow_callback:
                 try:
