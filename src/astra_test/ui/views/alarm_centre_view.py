@@ -210,8 +210,13 @@ class AlarmCentreView(QWidget):
         tb_layout.addWidget(self.txt_search, 1)
 
         # Action Buttons
+        self.btn_ack_all = QPushButton("✓ Acknowledge All Active")
+        self.btn_ack_all.setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: 700; padding: 5px 14px; border-radius: 4px; border: none;")
+        self.btn_ack_all.clicked.connect(self._on_acknowledge_all_clicked)
+        tb_layout.addWidget(self.btn_ack_all)
+
         self.btn_ack = QPushButton("Acknowledge Selected")
-        self.btn_ack.setStyleSheet("background-color: #0284c7; color: #ffffff; font-weight: 600; padding: 5px 12px; border-radius: 4px; border: none;")
+        self.btn_ack.setStyleSheet("background-color: #18202e; border: 1px solid #2b374c; color: #f8fafc; font-weight: 600; padding: 5px 12px; border-radius: 4px;")
         self.btn_ack.clicked.connect(self._on_acknowledge_clicked)
         tb_layout.addWidget(self.btn_ack)
 
@@ -529,6 +534,36 @@ class AlarmCentreView(QWidget):
         if not actor or not actor.strip():
             raise ValueError("Reviewing engineer identification is mandatory.")
         return self.coordinator.review_alarm(evt.event_id, note, actor=actor.strip())
+
+    def _on_acknowledge_all_clicked(self) -> None:
+        """Acknowledges all currently active and unacknowledged alarm events in one click."""
+        if not self.coordinator:
+            return
+        active_evts = [e for e in self._events_by_id.values() if e.lifecycle_status == EventLifecycleState.ACTIVE]
+        if not active_evts:
+            QMessageBox.information(self, "No Active Alarms", "There are currently no active unacknowledged alarm conditions.")
+            return
+
+        actor, ok = QInputDialog.getText(
+            self,
+            "Acknowledge All Alarms",
+            f"Acknowledge all {len(active_evts)} active alarm condition(s)?\nEnter Operator Call-Sign:",
+            QLineEdit.EchoMode.Normal,
+            "Pratik Jawale",
+        )
+        if not ok or not actor.strip():
+            return
+        actor = actor.strip()
+        count = 0
+        for evt in active_evts:
+            try:
+                self.coordinator.acknowledge_alarm(evt.event_id, actor)
+                count += 1
+            except Exception as exc:
+                logger.warning("Failed to acknowledge %s: %s", evt.event_id, exc)
+
+        self.load_persisted_events()
+        QMessageBox.information(self, "Alarms Acknowledged", f"Successfully acknowledged {count} active alarm condition(s).")
 
     def _on_acknowledge_clicked(self) -> None:
         evt = self._get_selected_event()

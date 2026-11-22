@@ -72,15 +72,16 @@ _GLOBAL_CLICK_FILTER: TactileButtonClickFilter | None = None
 def install_button_click_effect(target: QWidget | QApplication | None = None) -> TactileButtonClickFilter:
     """
     Installs the tactile click feedback event filter globally or on a specific widget hierarchy.
+    Ensures all buttons throughout the application deliver crisp visual click feedback.
     """
     global _GLOBAL_CLICK_FILTER
     if _GLOBAL_CLICK_FILTER is None:
         _GLOBAL_CLICK_FILTER = TactileButtonClickFilter()
 
     app = QApplication.instance()
-    if target is None and app is not None:
+    if app is not None:
         app.installEventFilter(_GLOBAL_CLICK_FILTER)
-    elif target is not None:
+    if target is not None and target is not app:
         target.installEventFilter(_GLOBAL_CLICK_FILTER)
 
     return _GLOBAL_CLICK_FILTER

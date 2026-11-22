@@ -28,6 +28,9 @@ class OperationsOverviewView(QWidget):
 
     navigate_to_reports_requested = Signal()
     navigate_to_analysis_requested = Signal()
+    navigate_to_sources_requested = Signal()
+    navigate_to_alarms_requested = Signal()
+    quick_preset_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -47,6 +50,52 @@ class OperationsOverviewView(QWidget):
         # 1. Top Run Control & Mission Clock Card
         self.run_control = RunControlWidget(self)
         layout.addWidget(self.run_control)
+
+        # 1B. Quick Test Launcher & Telemetry Ingestion Bar (Immediate Operator Access)
+        quick_strip = QFrame()
+        quick_strip.setStyleSheet("""
+            QFrame {
+                background-color: #10151f;
+                border: 1px solid #1c2433;
+                border-radius: 8px;
+                padding: 6px 12px;
+            }
+        """)
+        qs_layout = QHBoxLayout(quick_strip)
+        qs_layout.setContentsMargins(8, 4, 8, 4)
+        qs_layout.setSpacing(10)
+
+        lbl_qs = QLabel("⚡ QUICK DATA PRESETS:")
+        lbl_qs.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 800; letter-spacing: 0.5px;")
+        qs_layout.addWidget(lbl_qs)
+
+        btn_load_7phase = QPushButton("🔥 7-Phase Multi-Regime (21s)")
+        btn_load_7phase.setStyleSheet("background-color: #7c3aed; color: #ffffff; font-weight: 700; font-size: 11px; padding: 5px 12px; border-radius: 4px; border: none;")
+        btn_load_7phase.clicked.connect(lambda: self.quick_preset_requested.emit("7PHASE"))
+        qs_layout.addWidget(btn_load_7phase)
+
+        btn_load_nominal = QPushButton("🚀 Nominal 100% (5s)")
+        btn_load_nominal.setStyleSheet("background-color: #047857; color: #ffffff; font-weight: 700; font-size: 11px; padding: 5px 10px; border-radius: 4px; border: none;")
+        btn_load_nominal.clicked.connect(lambda: self.quick_preset_requested.emit("NOMINAL"))
+        qs_layout.addWidget(btn_load_nominal)
+
+        btn_load_alarm = QPushButton("⚠️ Alarm Stress (10s)")
+        btn_load_alarm.setStyleSheet("background-color: #b45309; color: #ffffff; font-weight: 700; font-size: 11px; padding: 5px 10px; border-radius: 4px; border: none;")
+        btn_load_alarm.clicked.connect(lambda: self.quick_preset_requested.emit("ALARM"))
+        qs_layout.addWidget(btn_load_alarm)
+
+        btn_load_sim = QPushButton("🔄 Simulator (Continuous)")
+        btn_load_sim.setStyleSheet("background-color: #18202e; border: 1px solid #2b374c; color: #94a3b8; font-weight: 600; font-size: 11px; padding: 5px 10px; border-radius: 4px;")
+        btn_load_sim.clicked.connect(lambda: self.quick_preset_requested.emit("SIM"))
+        qs_layout.addWidget(btn_load_sim)
+
+        qs_layout.addStretch(1)
+
+        self.lbl_active_preset = QLabel("● Active: Simulator (Continuous)")
+        self.lbl_active_preset.setStyleSheet("color: #10b981; font-weight: 700; font-size: 11px; padding-left: 6px;")
+        qs_layout.addWidget(self.lbl_active_preset)
+
+        layout.addWidget(quick_strip)
 
         # 2. Executive KPI Summary Bar (Hierarchical High-Level View)
         kpi_bar = QFrame()
@@ -159,32 +208,50 @@ class OperationsOverviewView(QWidget):
         btn_go_reports = QPushButton("📄 Build PDF Report")
         btn_go_reports.setStyleSheet("""
             QPushButton {
-                background-color: #0284c7;
+                background-color: #2563eb;
                 color: #ffffff;
                 font-weight: 700;
                 font-size: 11px;
                 padding: 6px 14px;
                 border-radius: 4px;
+                border: none;
             }
-            QPushButton:hover { background-color: #0369a1; }
-            QPushButton:pressed { background-color: #0c4a6e; padding-top: 8px; }
+            QPushButton:hover { background-color: #3b82f6; }
+            QPushButton:pressed { background-color: #1d4ed8; padding-top: 8px; }
         """)
         btn_go_reports.clicked.connect(self.navigate_to_reports_requested.emit)
         results_layout.addWidget(btn_go_reports)
 
+        btn_go_alarms = QPushButton("🚨 Alarm Diagnostics")
+        btn_go_alarms.setStyleSheet("""
+            QPushButton {
+                background-color: #b45309;
+                color: #ffffff;
+                font-weight: 700;
+                font-size: 11px;
+                padding: 6px 14px;
+                border-radius: 4px;
+                border: none;
+            }
+            QPushButton:hover { background-color: #d97706; }
+            QPushButton:pressed { background-color: #92400e; padding-top: 8px; }
+        """)
+        btn_go_alarms.clicked.connect(self.navigate_to_alarms_requested.emit)
+        results_layout.addWidget(btn_go_alarms)
+
         btn_go_analysis = QPushButton("📈 In-Depth Analysis")
         btn_go_analysis.setStyleSheet("""
             QPushButton {
-                background-color: #1e293b;
-                border: 1px solid #334155;
+                background-color: #18202e;
+                border: 1px solid #2b374c;
                 color: #38bdf8;
                 font-weight: 700;
                 font-size: 11px;
                 padding: 6px 14px;
                 border-radius: 4px;
             }
-            QPushButton:hover { background-color: #273549; border-color: #38bdf8; }
-            QPushButton:pressed { background-color: #0f172a; padding-top: 8px; }
+            QPushButton:hover { background-color: #222c40; border-color: #38bdf8; }
+            QPushButton:pressed { background-color: #0b0e14; padding-top: 8px; }
         """)
         btn_go_analysis.clicked.connect(self.navigate_to_analysis_requested.emit)
         results_layout.addWidget(btn_go_analysis)

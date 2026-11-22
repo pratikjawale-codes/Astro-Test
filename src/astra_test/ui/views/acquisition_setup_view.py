@@ -154,59 +154,9 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         c_layout.addWidget(header_card)
 
-        # 2. Channel Configuration Table Card
-        self.table_card = QFrame()
-        self.table_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
-        tc_layout = QVBoxLayout(self.table_card)
-        tc_layout.setContentsMargins(12, 10, 12, 10)
-        tc_layout.setSpacing(8)
-
-        tbl_title = QLabel("CONFIGURED TELEMETRY CHANNELS (DEFAULT SYNTHETIC DAQ)")
-        tbl_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
-        tc_layout.addWidget(tbl_title)
-
-        self.table = QTableWidget()
-        self.table.setColumnCount(8)
-        self.table.setHorizontalHeaderLabels([
-            "Channel ID", "Sensor ID", "Signal Label", "Quantity", "Nominal Range", "Unit", "Rate (Hz)", "Source Adapter"
-        ])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.table.setStyleSheet("""
-            QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                border-radius: 6px;
-                gridline-color: #1f2937;
-                color: #e2e8f0;
-                font-size: 11px;
-            }
-            QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
-                font-weight: 700;
-                padding: 6px;
-                border: 1px solid #1f2937;
-            }
-        """)
-
-        default_channels = list(get_default_synthetic_channels().values())
-        self.table.setRowCount(len(default_channels))
-        for row, ch in enumerate(default_channels):
-            self.table.setItem(row, 0, QTableWidgetItem(ch.channel_id))
-            self.table.setItem(row, 1, QTableWidgetItem(ch.sensor_id))
-            self.table.setItem(row, 2, QTableWidgetItem(ch.label))
-            self.table.setItem(row, 3, QTableWidgetItem(ch.quantity))
-            self.table.setItem(row, 4, QTableWidgetItem(f"{ch.min_range:.1f} .. {ch.max_range:.1f}"))
-            self.table.setItem(row, 5, QTableWidgetItem(ch.engineering_unit))
-            self.table.setItem(row, 6, QTableWidgetItem(f"{ch.expected_rate_hz:.0f} Hz"))
-            self.table.setItem(row, 7, QTableWidgetItem(ch.source_adapter))
-
-        tc_layout.addWidget(self.table)
-        c_layout.addWidget(self.table_card)
-
-        # 3. CSV Import & Integrity Verification Card
+        # 2. CSV Import, Replay & Quick Presets Card (Promoted to Top for Operator Efficiency)
         self.csv_card = QFrame()
-        self.csv_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        self.csv_card.setStyleSheet("background-color: #151c28; border: 1px solid #222c3d; border-radius: 8px; padding: 12px;")
         csv_layout = QVBoxLayout(self.csv_card)
         csv_layout.setContentsMargins(12, 10, 12, 10)
         csv_layout.setSpacing(10)
@@ -217,7 +167,7 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         # Quick Presets Row
         presets_box = QFrame()
-        presets_box.setStyleSheet("background-color: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 6px 10px;")
+        presets_box.setStyleSheet("background-color: #0b0e14; border: 1px solid #1c2433; border-radius: 6px; padding: 6px 10px;")
         pb_layout = QHBoxLayout(presets_box)
         pb_layout.setContentsMargins(4, 2, 4, 2)
         pb_layout.setSpacing(10)
@@ -227,22 +177,22 @@ class AcquisitionSetupView(BasePlaceholderView):
         pb_layout.addWidget(lbl_presets)
 
         self.btn_preset_hotfire = QPushButton("🚀 Nominal (5.0s)")
-        self.btn_preset_hotfire.setStyleSheet("background-color: #047857; color: white; padding: 5px 10px; font-weight: 700; border-radius: 4px;")
+        self.btn_preset_hotfire.setStyleSheet("background-color: #047857; color: white; padding: 5px 10px; font-weight: 700; border-radius: 4px; border: none;")
         self.btn_preset_hotfire.clicked.connect(self._load_hotfire_preset)
         pb_layout.addWidget(self.btn_preset_hotfire)
 
         self.btn_preset_7phase = QPushButton("🔥 7-Phase Multi-Regime (21.0s, 7 Phases)")
-        self.btn_preset_7phase.setStyleSheet("background-color: #7c3aed; color: white; padding: 5px 12px; font-weight: 700; border-radius: 4px;")
+        self.btn_preset_7phase.setStyleSheet("background-color: #7c3aed; color: white; padding: 5px 12px; font-weight: 700; border-radius: 4px; border: none;")
         self.btn_preset_7phase.clicked.connect(self._load_7phase_preset)
         pb_layout.addWidget(self.btn_preset_7phase)
 
         self.btn_preset_alarm = QPushButton("⚠️ Alarm Stress (10.0s)")
-        self.btn_preset_alarm.setStyleSheet("background-color: #b45309; color: white; padding: 5px 10px; font-weight: 700; border-radius: 4px;")
+        self.btn_preset_alarm.setStyleSheet("background-color: #b45309; color: white; padding: 5px 10px; font-weight: 700; border-radius: 4px; border: none;")
         self.btn_preset_alarm.clicked.connect(self._load_alarm_preset)
         pb_layout.addWidget(self.btn_preset_alarm)
 
         self.btn_preset_sim = QPushButton("🔄 Reset to Simulator")
-        self.btn_preset_sim.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; color: #94a3b8; padding: 5px 12px; font-weight: 600; border-radius: 4px;")
+        self.btn_preset_sim.setStyleSheet("background-color: #18202e; border: 1px solid #2b374c; color: #94a3b8; padding: 5px 12px; font-weight: 600; border-radius: 4px;")
         self.btn_preset_sim.clicked.connect(self._reset_to_simulator)
         pb_layout.addWidget(self.btn_preset_sim)
 
@@ -372,6 +322,56 @@ class AcquisitionSetupView(BasePlaceholderView):
         """)
         csv_layout.addWidget(self.csv_preview_table)
         c_layout.addWidget(self.csv_card)
+
+        # 3. Channel Configuration Table Card (Secondary Metrology Schema)
+        self.table_card = QFrame()
+        self.table_card.setStyleSheet("background-color: #151c28; border: 1px solid #222c3d; border-radius: 8px; padding: 12px;")
+        tc_layout = QVBoxLayout(self.table_card)
+        tc_layout.setContentsMargins(12, 10, 12, 10)
+        tc_layout.setSpacing(8)
+
+        tbl_title = QLabel("CONFIGURED TELEMETRY CHANNELS & CALIBRATION METROLOGY")
+        tbl_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        tc_layout.addWidget(tbl_title)
+
+        self.table = QTableWidget()
+        self.table.setColumnCount(8)
+        self.table.setHorizontalHeaderLabels([
+            "Channel ID", "Sensor ID", "Signal Label", "Quantity", "Nominal Range", "Unit", "Rate (Hz)", "Source Adapter"
+        ])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setStyleSheet("""
+            QTableWidget {
+                background-color: #0b0e14;
+                border: 1px solid #1c2433;
+                border-radius: 6px;
+                gridline-color: #1c2433;
+                color: #e2e8f0;
+                font-size: 11px;
+            }
+            QHeaderView::section {
+                background-color: #18202e;
+                color: #94a3b8;
+                font-weight: 700;
+                padding: 6px;
+                border: 1px solid #1c2433;
+            }
+        """)
+
+        default_channels = list(get_default_synthetic_channels().values())
+        self.table.setRowCount(len(default_channels))
+        for row, ch in enumerate(default_channels):
+            self.table.setItem(row, 0, QTableWidgetItem(ch.channel_id))
+            self.table.setItem(row, 1, QTableWidgetItem(ch.sensor_id))
+            self.table.setItem(row, 2, QTableWidgetItem(ch.label))
+            self.table.setItem(row, 3, QTableWidgetItem(ch.quantity))
+            self.table.setItem(row, 4, QTableWidgetItem(f"{ch.min_range:.1f} .. {ch.max_range:.1f}"))
+            self.table.setItem(row, 5, QTableWidgetItem(ch.engineering_unit))
+            self.table.setItem(row, 6, QTableWidgetItem(f"{ch.expected_rate_hz:.0f} Hz"))
+            self.table.setItem(row, 7, QTableWidgetItem(ch.source_adapter))
+
+        tc_layout.addWidget(self.table)
+        c_layout.addWidget(self.table_card)
 
         # 4. Manual Ground-Truth Labelled Data Entry Card
         self.manual_card = QFrame()

@@ -235,54 +235,96 @@ class ReportsView(QWidget):
         splitter = QSplitter(Qt.Vertical)
         splitter.setStyleSheet("QSplitter::handle { background-color: #334155; height: 2px; }")
 
-        # Top Widget: Configuration Form
+        # Top Widget: Configuration Form & Hero Actions
         config_card = QFrame()
-        config_card.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px;")
+        config_card.setStyleSheet("background-color: #151c28; border: 1px solid #222c3d; border-radius: 8px; padding: 12px;")
         config_layout = QVBoxLayout(config_card)
-        config_layout.setContentsMargins(8, 8, 8, 8)
+        config_layout.setContentsMargins(10, 10, 10, 10)
         config_layout.setSpacing(10)
 
-        card_title = QLabel("REPORT CONFIGURATION & EXPORT PARAMETERS")
-        card_title.setStyleSheet("color: #f8fafc; font-size: 13px; font-weight: 700;")
-        config_layout.addWidget(card_title)
+        # Hero Action Row: Target Run Selector + 1-Click Generate Actions
+        hero_row = QHBoxLayout()
+        hero_row.setSpacing(10)
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(10)
+        lbl_target = QLabel("Target Run:")
+        lbl_target.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 12px;")
+        hero_row.addWidget(lbl_target)
 
-        # Row 0: Target Test Run
-        grid.addWidget(QLabel("Target Test Run:"), 0, 0)
         self.cb_run = QComboBox()
-        self.cb_run.setMinimumWidth(320)
-        self.cb_run.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 5px 8px; font-weight: 600;")
+        self.cb_run.setMinimumWidth(300)
+        self.cb_run.setStyleSheet("background-color: #0b0e14; color: #f8fafc; border: 1px solid #263246; border-radius: 4px; padding: 5px 8px; font-weight: 600;")
         self.cb_run.currentIndexChanged.connect(self._on_selected_run_changed)
-        grid.addWidget(self.cb_run, 0, 1)
+        hero_row.addWidget(self.cb_run)
 
-        # Row 0: Operator
-        grid.addWidget(QLabel("Operator / Author:"), 0, 2)
-        self.txt_operator = QLineEdit("Pratik Jawale")
-        self.txt_operator.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 5px 8px;")
-        grid.addWidget(self.txt_operator, 0, 3)
+        # Primary Action Buttons
+        self.btn_generate_pdf = QPushButton("📄 GENERATE PDF REPORT")
+        self.btn_generate_pdf.setStyleSheet("""
+            QPushButton {
+                background-color: #2563eb; color: white; border: none; border-radius: 4px;
+                padding: 7px 16px; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;
+            }
+            QPushButton:hover { background-color: #3b82f6; }
+            QPushButton:pressed { background-color: #1d4ed8; padding-top: 9px; }
+            QPushButton:disabled { background-color: #1e2638; color: #475569; }
+        """)
+        self.btn_generate_pdf.clicked.connect(self._on_generate_pdf_clicked)
+        hero_row.addWidget(self.btn_generate_pdf)
 
-        # Row 1: Document Title
-        grid.addWidget(QLabel("Report Title:"), 1, 0)
-        self.txt_title = QLineEdit("ASTRA-TEST Telemetry & Advisory Monitoring Report")
-        self.txt_title.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 5px 8px;")
-        grid.addWidget(self.txt_title, 1, 1, 1, 3)
+        self.btn_export_csv = QPushButton("📥 CSV BUNDLE (.ZIP)")
+        self.btn_export_csv.setStyleSheet("""
+            QPushButton {
+                background-color: #059669; color: white; border: none; border-radius: 4px;
+                padding: 7px 12px; font-weight: 700; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #10b981; }
+            QPushButton:pressed { background-color: #047857; padding-top: 9px; }
+            QPushButton:disabled { background-color: #1e2638; color: #475569; }
+        """)
+        self.btn_export_csv.clicked.connect(self._on_export_csv_clicked)
+        hero_row.addWidget(self.btn_export_csv)
 
-        # Row 2: Hierarchical Test Behavior Preview Box
+        self.btn_export_mdf4 = QPushButton("📥 ASAM MDF4 (.MF4)")
+        self.btn_export_mdf4.setStyleSheet("""
+            QPushButton {
+                background-color: #7c3aed; color: white; border: none; border-radius: 4px;
+                padding: 7px 12px; font-weight: 700; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #8b5cf6; }
+            QPushButton:pressed { background-color: #6d28d9; padding-top: 9px; }
+            QPushButton:disabled { background-color: #1e2638; color: #475569; }
+        """)
+        self.btn_export_mdf4.clicked.connect(self._on_export_mdf4_clicked)
+        hero_row.addWidget(self.btn_export_mdf4)
+
+        self.btn_export_parquet = QPushButton("📥 PARQUET")
+        self.btn_export_parquet.setStyleSheet("""
+            QPushButton {
+                background-color: #d97706; color: white; border: none; border-radius: 4px;
+                padding: 7px 12px; font-weight: 700; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #f59e0b; }
+            QPushButton:pressed { background-color: #b45309; padding-top: 9px; }
+            QPushButton:disabled { background-color: #1e2638; color: #475569; }
+        """)
+        self.btn_export_parquet.clicked.connect(self._on_export_parquet_clicked)
+        hero_row.addWidget(self.btn_export_parquet)
+
+        hero_row.addStretch(1)
+        config_layout.addLayout(hero_row)
+
+        # Hierarchical Test Behavior Preview Box (Directly below hero actions)
         self.behavior_preview_frame = QFrame()
         self.behavior_preview_frame.setStyleSheet("""
             QFrame {
-                background-color: #0b0f19;
-                border: 1px solid #1e293b;
+                background-color: #0b0e14;
+                border: 1px solid #1c2433;
                 border-left: 3px solid #38bdf8;
                 border-radius: 6px;
                 padding: 6px 12px;
             }
         """)
         bpf_layout = QVBoxLayout(self.behavior_preview_frame)
-        bpf_layout.setContentsMargins(6, 4, 6, 4)
+        bpf_layout.setContentsMargins(8, 4, 8, 4)
         bpf_layout.setSpacing(3)
 
         bpf_title = QLabel("HIERARCHICAL TEST BEHAVIOR & KEY PERFORMANCE INDICATORS")
@@ -301,109 +343,70 @@ class ReportsView(QWidget):
         self.lbl_bpf_tier3.setStyleSheet("color: #64748b; font-size: 10px;")
         bpf_layout.addWidget(self.lbl_bpf_tier3)
 
-        grid.addWidget(self.behavior_preview_frame, 2, 0, 1, 4)
+        config_layout.addWidget(self.behavior_preview_frame)
 
-        # Row 3: Custom Destination (Optional)
-        grid.addWidget(QLabel("Custom Target Path:"), 3, 0)
+        # Secondary Parameters Grid (Title, Operator, Target Path, Options)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(8)
+
+        # Row 0: Operator & Document Title
+        grid.addWidget(QLabel("Operator:"), 0, 0)
+        self.txt_operator = QLineEdit("Pratik Jawale")
+        self.txt_operator.setStyleSheet("background-color: #0b0e14; color: #f8fafc; border: 1px solid #263246; border-radius: 4px; padding: 4px 8px;")
+        grid.addWidget(self.txt_operator, 0, 1)
+
+        grid.addWidget(QLabel("Report Title:"), 0, 2)
+        self.txt_title = QLineEdit("ASTRA-TEST Telemetry & Advisory Monitoring Report")
+        self.txt_title.setStyleSheet("background-color: #0b0e14; color: #f8fafc; border: 1px solid #263246; border-radius: 4px; padding: 4px 8px;")
+        grid.addWidget(self.txt_title, 0, 3)
+
+        # Row 1: Custom Destination
+        grid.addWidget(QLabel("Custom Path:"), 1, 0)
         path_layout = QHBoxLayout()
         self.txt_custom_path = QLineEdit()
         self.txt_custom_path.setPlaceholderText("Default: reports/<run_id>/ or exports/<run_id>/")
-        self.txt_custom_path.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 5px 8px;")
+        self.txt_custom_path.setStyleSheet("background-color: #0b0e14; color: #f8fafc; border: 1px solid #263246; border-radius: 4px; padding: 4px 8px;")
         path_layout.addWidget(self.txt_custom_path, 1)
 
         self.btn_browse = QPushButton("Browse...")
         self.btn_browse.setStyleSheet("""
             QPushButton {
-                background-color: #334155; color: #f8fafc; border: none; border-radius: 4px; padding: 5px 12px; font-weight: 600;
+                background-color: #18202e; color: #f8fafc; border: 1px solid #2b374c; border-radius: 4px; padding: 4px 10px; font-weight: 600;
             }
-            QPushButton:hover { background-color: #475569; }
+            QPushButton:hover { background-color: #222c40; border-color: #38bdf8; }
         """)
         self.btn_browse.clicked.connect(self._browse_custom_path)
         path_layout.addWidget(self.btn_browse)
-        grid.addLayout(path_layout, 3, 1, 1, 3)
+        grid.addLayout(path_layout, 1, 1, 1, 3)
 
-        # Row 4: Section Options Checkboxes
+        # Row 2: Section Options Checkboxes
         opts_layout = QHBoxLayout()
-        opts_layout.setSpacing(20)
-        self.chk_plots = QCheckBox("Include Signal Trend & Spectral Plots")
+        opts_layout.setSpacing(16)
+        self.chk_plots = QCheckBox("Signal Trend Plots")
         self.chk_plots.setChecked(True)
-        self.chk_plots.setStyleSheet("color: #f1f5f9; font-weight: 500;")
+        self.chk_plots.setStyleSheet("color: #f1f5f9; font-weight: 500; font-size: 11px;")
         opts_layout.addWidget(self.chk_plots)
 
-        self.chk_events = QCheckBox("Include Advisory Alarm & Event History")
+        self.chk_events = QCheckBox("Alarm Event History")
         self.chk_events.setChecked(True)
-        self.chk_events.setStyleSheet("color: #f1f5f9; font-weight: 500;")
+        self.chk_events.setStyleSheet("color: #f1f5f9; font-weight: 500; font-size: 11px;")
         opts_layout.addWidget(self.chk_events)
 
-        self.chk_stats = QCheckBox("Include Signal Summary Statistics")
+        self.chk_stats = QCheckBox("Summary Statistics")
         self.chk_stats.setChecked(True)
-        self.chk_stats.setStyleSheet("color: #f1f5f9; font-weight: 500;")
+        self.chk_stats.setStyleSheet("color: #f1f5f9; font-weight: 500; font-size: 11px;")
         opts_layout.addWidget(self.chk_stats)
 
         self.chk_canonical_si = QCheckBox("Canonical SI Units (Pa, K, m/s²)")
         self.chk_canonical_si.setChecked(False)
-        self.chk_canonical_si.setStyleSheet("color: #a855f7; font-weight: 600;")
+        self.chk_canonical_si.setStyleSheet("color: #a855f7; font-weight: 600; font-size: 11px;")
         opts_layout.addWidget(self.chk_canonical_si)
 
         opts_layout.addStretch()
-        grid.addLayout(opts_layout, 4, 1, 1, 3)
+        grid.addLayout(opts_layout, 2, 0, 1, 4)
 
         config_layout.addLayout(grid)
-
-        # Action Buttons Row
-        actions_layout = QHBoxLayout()
-        actions_layout.setSpacing(12)
-
-        self.btn_generate_pdf = QPushButton("GENERATE PDF REPORT")
-        self.btn_generate_pdf.setStyleSheet("""
-            QPushButton {
-                background-color: #0284c7; color: white; border: none; border-radius: 4px;
-                padding: 8px 18px; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;
-            }
-            QPushButton:hover { background-color: #0369a1; }
-            QPushButton:disabled { background-color: #334155; color: #64748b; }
-        """)
-        self.btn_generate_pdf.clicked.connect(self._on_generate_pdf_clicked)
-        actions_layout.addWidget(self.btn_generate_pdf)
-
-        self.btn_export_csv = QPushButton("EXPORT CSV BUNDLE (.ZIP)")
-        self.btn_export_csv.setStyleSheet("""
-            QPushButton {
-                background-color: #059669; color: white; border: none; border-radius: 4px;
-                padding: 8px 18px; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;
-            }
-            QPushButton:hover { background-color: #047857; }
-            QPushButton:disabled { background-color: #334155; color: #64748b; }
-        """)
-        self.btn_export_csv.clicked.connect(self._on_export_csv_clicked)
-        actions_layout.addWidget(self.btn_export_csv)
-
-        self.btn_export_mdf4 = QPushButton("EXPORT ASAM MDF4 (.MF4)")
-        self.btn_export_mdf4.setStyleSheet("""
-            QPushButton {
-                background-color: #7c3aed; color: white; border: none; border-radius: 4px;
-                padding: 8px 18px; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;
-            }
-            QPushButton:hover { background-color: #6d28d9; }
-            QPushButton:disabled { background-color: #334155; color: #64748b; }
-        """)
-        self.btn_export_mdf4.clicked.connect(self._on_export_mdf4_clicked)
-        actions_layout.addWidget(self.btn_export_mdf4)
-
-        self.btn_export_parquet = QPushButton("EXPORT PARQUET (.PARQUET)")
-        self.btn_export_parquet.setStyleSheet("""
-            QPushButton {
-                background-color: #d97706; color: white; border: none; border-radius: 4px;
-                padding: 8px 18px; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;
-            }
-            QPushButton:hover { background-color: #b45309; }
-            QPushButton:disabled { background-color: #334155; color: #64748b; }
-        """)
-        self.btn_export_parquet.clicked.connect(self._on_export_parquet_clicked)
-        actions_layout.addWidget(self.btn_export_parquet)
-
-        actions_layout.addStretch()
-        config_layout.addLayout(actions_layout)
 
         # Progress & Status Display
         progress_layout = QHBoxLayout()

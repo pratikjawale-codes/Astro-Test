@@ -82,16 +82,16 @@ class LiveMonitoringView(QWidget):
         btn_autorange = QPushButton("AUTO-RANGE ALL")
         btn_autorange.setStyleSheet("""
             QPushButton {
-                background-color: #1e293b;
+                background-color: #18202e;
                 color: #94a3b8;
-                border: 1px solid #334155;
+                border: 1px solid #2b374c;
                 border-radius: 4px;
                 padding: 5px 10px;
                 font-weight: 600;
                 font-size: 11px;
             }
-            QPushButton:hover { background-color: #273549; color: #f8fafc; border-color: #38bdf8; }
-            QPushButton:pressed { background-color: #0284c7; color: #ffffff; padding-top: 7px; }
+            QPushButton:hover { background-color: #222c40; color: #f8fafc; border-color: #38bdf8; }
+            QPushButton:pressed { background-color: #2563eb; color: #ffffff; padding-top: 7px; }
         """)
         btn_autorange.clicked.connect(self.auto_range_all)
         toolbar.addWidget(btn_autorange)
@@ -101,15 +101,15 @@ class LiveMonitoringView(QWidget):
         self.btn_pause.setCheckable(True)
         self.btn_pause.setStyleSheet("""
             QPushButton {
-                background-color: #1e293b;
+                background-color: #18202e;
                 color: #94a3b8;
-                border: 1px solid #334155;
+                border: 1px solid #2b374c;
                 border-radius: 4px;
                 padding: 5px 12px;
                 font-weight: 600;
                 font-size: 11px;
             }
-            QPushButton:hover { background-color: #273549; color: #f8fafc; border-color: #38bdf8; }
+            QPushButton:hover { background-color: #222c40; color: #f8fafc; border-color: #38bdf8; }
             QPushButton:checked {
                 background-color: #d97706;
                 color: #ffffff;
@@ -124,16 +124,16 @@ class LiveMonitoringView(QWidget):
         btn_clear = QPushButton("CLEAR PLOTS")
         btn_clear.setStyleSheet("""
             QPushButton {
-                background-color: #1e293b;
+                background-color: #18202e;
                 color: #94a3b8;
-                border: 1px solid #334155;
+                border: 1px solid #2b374c;
                 border-radius: 4px;
-                padding: 5px 12px;
+                padding: 5px 10px;
                 font-weight: 600;
                 font-size: 11px;
             }
-            QPushButton:hover { background-color: #273549; color: #f8fafc; border-color: #38bdf8; }
-            QPushButton:pressed { background-color: #0284c7; color: #ffffff; padding-top: 7px; }
+            QPushButton:hover { background-color: #222c40; color: #f8fafc; border-color: #ef4444; }
+            QPushButton:pressed { background-color: #dc2626; color: #ffffff; padding-top: 7px; }
         """)
         btn_clear.clicked.connect(self.clear_all_plots)
         toolbar.addWidget(btn_clear)

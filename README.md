@@ -1,35 +1,256 @@
 # ASTRA-TEST
 
-**Python-First Engineering DAQ, Real-Time Monitoring, Analysis and Reporting Platform**
+**Python-First Aerospace DAQ, Real-Time Telemetry Monitoring, Metrology, Digital Signal Processing & Compliance Reporting Platform**
 
 [![Platform: Windows 11 x64](https://img.shields.io/badge/Platform-Windows%2011%20x64-blue.svg)](https://microsoft.com/windows)
-[![Python 3.15.2](https://img.shields.io/badge/Python-3.15.2-blue.svg)](https://www.python.org/)
+[![Python 3.12 / 3.15](https://img.shields.io/badge/Python-3.12%20LTS%20%2F%203.15-blue.svg)](https://www.python.org/)
 [![UI: PySide6 6.12](https://img.shields.io/badge/GUI-PySide6%206.12%20%2F%20Qt%206.12-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.10-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 490 Passed](https://img.shields.io/badge/Tests-490%20passed%2C%200%20warnings-brightgreen.svg)]()
+[![Interchange: ASAM MDF4 & Parquet](https://img.shields.io/badge/Interchange-ASAM%20MDF4%20%7C%20Parquet-purple.svg)]()
 [![Hardware: NI cDAQ](https://img.shields.io/badge/Hardware-NI%20cDAQ%20%26%20C%20Series-red.svg)]()
-[![Cost: $0 Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
+[![Cost: $0 Total Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
 
 ---
 
-## 1. Project Purpose & Non-Negotiable Safety Boundary
+## 1. Executive Overview & Mission Mandate
 
-**ASTRA-TEST** is a Windows 11 x64 desktop-first engineering software platform designed for high-integrity measurement acquisition, real-time monitoring, engineering signal processing, structural calculation, and technical reporting. It is tailored for rocket engine test stands, pressure vessels, and thermal-structural test facilities.
+**ASTRA-TEST** is an aerospace-grade, Python-first desktop engineering suite engineered for high-integrity telemetry acquisition, real-time stripchart monitoring, deterministic signal quality validation, structural/thermal metrology, and automated compliance report generation. 
+
+Tailored specifically for rocket engine test stands (liquid LOX/RP-1, LOX/Methane, solid rocket motors), cryogenic fluid systems, pressure vessel qualification benches (ASME Sec VIII / ISO 11439), and Ground Vibration Testing (GVT), ASTRA-TEST provides an auditable, deterministic metrology platform running on Windows 11 x64 with a $0 commercial licensing footprint.
+
+```mermaid
+flowchart LR
+    HW["Hardware / Test Stand\n(NI cDAQ, Transducers)"] -->|Analog In| INGEST["High-Integrity\nIngestion Pipeline"]
+    CSV["Archived Data / Replay\n(Multi-Regime CSV)"] -->|File Import| INGEST
+    INGEST -->|9-Bit Quality Bitmask| VALIDATE["Validation & Metrology Engine\n(Range, NaN/Inf, Monotonicity)"]
+    VALIDATE -->|Decoupled RingBuffer| DUAL_STORAGE["Dual-Path Storage Engine"]
+    DUAL_STORAGE -->|Metadata & Events| SQLITE["SQLite 3 WAL Database\n(Append-Only Audit Log)"]
+    DUAL_STORAGE -->|High-Rate Waveforms| MDF4["DirectStreamSink\n(ASAM MDF4 / Parquet)"]
+    VALIDATE -->|Real-Time Telemetry| UI["PySide6 Aerospace UI\n(30 Hz pyqtgraph Stripcharts)"]
+    VALIDATE -->|Excursions| ALARM["4-Stage Alarm Engine\n(Active, Ack, Clear, Review)"]
+    SQLITE -->|Aggregated Lineage| REPORTS["ReportLab PDF Generator\n(Cryptographic SHA-256 Sign-off)"]
+
+    style HW fill:#1e293b,stroke:#38bdf8,color:#fff
+    style INGEST fill:#0f172a,stroke:#2563eb,color:#fff
+    style VALIDATE fill:#0f172a,stroke:#10b981,color:#fff
+    style DUAL_STORAGE fill:#1e1b4b,stroke:#8b5cf6,color:#fff
+    style SQLITE fill:#1e293b,stroke:#64748b,color:#fff
+    style MDF4 fill:#1e293b,stroke:#a855f7,color:#fff
+    style UI fill:#0f172a,stroke:#38bdf8,color:#fff
+    style ALARM fill:#7f1d1d,stroke:#ef4444,color:#fff
+    style REPORTS fill:#064e3b,stroke:#10b981,color:#fff
+```
+
+---
+
+## 2. Non-Negotiable Safety Architecture (REQ-SAFE-001 & REQ-SAFE-002)
 
 > [!CAUTION]
-> ### NON-NEGOTIABLE SAFETY AND ACTUATION RESTRICTION (REQ-SAFE-001, REQ-SAFE-002)
-> * ASTRA-TEST is **strictly a passive, read-only measurement and monitoring platform**.
-> * It **must NEVER** actuate hardware, trigger relays, command valves, control ignition circuits, control motors, or command equipment.
-> * It **must NEVER** execute physical test sequences, approve test runs, or autonomously trip, abort, or shut down equipment.
-> * All alarms, events, and machine learning outputs are **advisory monitoring notices** for human engineers. Physical safety interlocks and certified abort systems must always operate independently on dedicated, certified hardware.
-> * Hardware drivers and SDKs are strictly wrapped with read-only allowlists. Output channels are unreachable in code and tests.
+> ### STRICT SAFETY BOUNDARY: PASSIVE SUPERVISORY MONITORING ONLY
+> * **Zero Actuator Authority:** ASTRA-TEST possesses **zero actuator command capability**. It does not command valves, energize ignition circuits, trip relays, or actuate hardware.
+> * **Advisory Only:** All visual annunciators, chimes, events, and machine learning notices are strictly **advisory metrology alerts** for human test directors and data analysis.
+> * **Independent Physical Abort Mandate:** Real-world rocket test stand redline cuts and emergency shutdown (ESD) systems must execute on an autonomous, hard-real-time certified controller (e.g. National Instruments CompactRIO running NI-Linux RT + FPGA, Beckhoff TwinCAT, or an Allen-Bradley Safety PLC) with deterministic $<1\text{ ms}$ response and hardware-wired fail-safe valves.
+
+```mermaid
+flowchart TD
+    Stand["Rocket Thrust Stand & Fluid Infrastructure"]
+    Transducers["Sensors: Pressure Transducers, Thermocouples, Accelerometers, Load Cells"]
+    Valves["Pneumatic / Solenoid Control Valves & Igniters"]
+
+    Stand --> Transducers
+    Stand --> Valves
+
+    subgraph Hard_Realtime["HARD REAL-TIME & SAFETY CUTOFF LAYER (Autonomous)"]
+        PLC["Hardware Safety Controller / FPGA (cRIO / Beckhoff)\n• Hard real-time cycle: < 1 millisecond\n• Autonomous hardware redline abort logic\n• Direct-wired de-energize to fail-close dump valves"]
+    end
+
+    subgraph AstraBase_Station["SUPERVISORY & TELEMETRY LAYER (ASTRA-TEST on PC)"]
+        NIDAQ["NI CompactDAQ Chassis (USB / Ethernet)\n(Read-Only Analog Input Scanning)"]
+        ASTRA_APP["ASTRA-TEST Workstation Application\n• Real-Time Stripcharts & Digital Meters (30 Hz)\n• High-Level Advisory Alarms & Warnings\n• Tamper-Evident Storage (SQLite WAL / MDF4 / Parquet)\n• Automated Cryptographic PDF Compliance Reports"]
+    end
+
+    Transducers --> PLC
+    PLC --> Valves
+    Transducers --> NIDAQ
+    NIDAQ --> ASTRA_APP
+
+    style Hard_Realtime fill:#7f1d1d,stroke:#ef4444,color:#fff
+    style AstraBase_Station fill:#0f172a,stroke:#2563eb,color:#fff
+```
 
 ---
 
-## 2. Approved Hardware Integration Baseline
+## 3. Detailed System Architecture & Data Flow
 
-Formally standardized on **National Instruments (NI) CompactDAQ & C Series** instrumentation:
+ASTRA-TEST is partitioned into decoupled layers to guarantee deterministic throughput, zero telemetry loss under queue saturation, and responsive 30 Hz graphical visualization.
+
+```mermaid
+flowchart TD
+    subgraph Layer1["1. HARDWARE & INGESTION ADAPTERS"]
+        A1["NI DAQmx Hardware Source\n(cDAQ-9177 / 9187 / 9189)\nRead-Only nicaiu.dll Driver"]
+        A2["Replay Engine\n(Historical CSV / Wide & Tall)\nLoss & Skew Reporting"]
+        A3["Deterministic Simulator\n(Synthetic LOX/RP-1 Physics)\nCoupled Acoustic Screech & Joukowsky"]
+    end
+
+    subgraph Layer2["2. METROLOGY & VALIDATION PIPELINE"]
+        B1["Monotonic Nanosecond Timebase\n(Device TS vs. Receive TS Alignment)"]
+        B2["Calibration Engine\n(2-Point Linear Gains & Polynomials)\nShunt Cal & Expiration Tracking"]
+        B3["9-Bit QualityStatus Bitmask Validator\n(Rejects NaN/Inf, Detects Gaps, Skew)"]
+    end
+
+    subgraph Layer3["3. QUEUING & TRIGGER ENGINE"]
+        C1["Bounded Ingestion Queue\n(50,000 Sample Circular Ring Buffer)"]
+        C2["Deterministic Trigger Engine\n(Analog Edge, Window, Slope, Pre/Post Window)"]
+    end
+
+    subgraph Layer4["4. DUAL-PATH PERSISTENCE ARCHITECTURE"]
+        D1["StorageWorker Daemon\n(Bounded Batch Flushes & Overflow Buffer)"]
+        D2["SQLite 3 Database (WAL Mode)\n(Runs, Channels, Events, Raw Telemetry)\nAppend-Only Schema Triggers"]
+        D3["DirectStreamSink (High-Bandwidth > 1 kS/s)\n(Direct to Binary ASAM MDF4 / Apache Parquet)\nBypasses Database Row Lock Contention"]
+    end
+
+    subgraph Layer5["5. SIGNAL PROCESSING & ALARM ENGINE"]
+        E1["Digital Signal Processing (DSP)\n(Butterworth/Bessel Filters, Welch PSD, FFT Spectra)"]
+        E2["Advisory Alarm Engine\n(Persistence Window Timers, Deadband Hysteresis)\n4-Stage Lifecycle: Active -> Ack -> Clear -> Review"]
+    end
+
+    subgraph Layer6["6. USER INTERFACE & REPORTING ENGINE"]
+        F1["Operations Dashboard\n(Hero Presets, Executive KPIs, Channel Cards)"]
+        F2["Live Monitoring Stripcharts\n(pyqtgraph Multi-Layout Quad / Stacked / Focus)"]
+        F3["ReportLab Technical PDF Generator\n(Vector Charts, Chronology, SHA-256 Provenance)"]
+    end
+
+    Layer1 --> Layer2
+    Layer2 --> Layer3
+    Layer3 --> Layer4
+    Layer3 --> Layer5
+    Layer4 --> Layer6
+    Layer5 --> Layer6
+```
+
+---
+
+## 4. Metrology & Quality Validation Engine (9-Bit Bitmask)
+
+Every single incoming telemetry record is evaluated against a 9-bit bitmask (`QualityStatus`) before persistence. If a sensor fails or data is dropped, the bitmask flags the sample without discarding historical provenance:
+
+| Bit Value | Quality Status Enum | Condition Checked | Metrological Impact |
+| :---: | :--- | :--- | :--- |
+| `0` | `GOOD` | Nominal measurement within configured bounds | Verified clean data point |
+| `1` | `OUT_OF_RANGE` | $v < \text{MinRange}$ or $v > \text{MaxRange}$ | Transducer over-scale / limit breach |
+| `2` | `NON_FINITE` | IEEE-754 `NaN`, `+Inf`, `-Inf` | Hardware ADC fault or division by zero |
+| `4` | `DUPLICATE_SEQ` | Sequence number repeats previous sample | Firmware / bus retransmission artifact |
+| `8` | `OUT_OF_ORDER` | $\text{Seq}_k < \text{Seq}_{k-1}$ | Packet arrival order inversion |
+| `16` | `MISSING_SEQ` | $\text{Seq}_k > \text{Seq}_{k-1} + 1$ | Unbuffered packet drop over network/bus |
+| `32` | `RATE_OF_CHANGE` | $\|dv/dt\| > \text{MaxRateOfChange}$ | Unphysical step discontinuity / noise spike |
+| `64` | `STALE_DROPOUT` | No new sample within expected time window | Sensor disconnect or wire breakage |
+| `128` | `TIME_SKEW_FUTURE` | Timestamp ahead of host clock by $>1.0\text{ s}$ | PTP / NTP time synchronization failure |
+
+---
+
+## 5. Advisory Alarm Engine & 4-Stage Lifecycle
+
+Alarms in ASTRA-TEST follow a strict 4-stage lifecycle ensuring complete operator accountability:
+
+```mermaid
+stateDiagram-v2
+    [*] --> NORMAL: Signal Nominal
+    NORMAL --> ACTIVE: Threshold Exceeded & Persistence Met
+    ACTIVE --> ACKNOWLEDGED: Operator Notes Event & Enters Call-Sign
+    ACKNOWLEDGED --> CLEARED: Signal Returns Past Hysteresis Deadband
+    ACTIVE --> CLEARED: Signal Returns Past Hysteresis (Auto-Normalized)
+    CLEARED --> REVIEWED: Lead Engineer Signs Off with Analysis Note
+    REVIEWED --> [*]: Archived in Run Manifest
+```
+
+### Hysteresis & Persistence Formulation
+To prevent false-alarm chatter in noisy test environments:
+* **Persistence Filter:** Violation must persist continuously for $t_{\text{elapsed}} \ge t_{\text{persistence}}$ (e.g. 50 ms for vibration, 200 ms for pressure).
+* **Deadband Hysteresis:** Once triggered, a high alarm clears only when the signal drops below:
+  $$v_{\text{clear}} = v_{\text{threshold}} - v_{\text{hysteresis}}$$
+
+---
+
+## 6. Multi-Regime 7-Phase Rocket Propulsion Test Profile
+
+ASTRA-TEST includes a researched liquid rocket engine hot-fire dataset (`sample_data/seven_phase_hotfire_test.csv`) reflecting real aerospace thermodynamics across 7 distinct regimes:
+
+$$\text{Normal} \longrightarrow \text{Normal} \longrightarrow \text{High} \longrightarrow \text{Risky} \longrightarrow \text{High} \longrightarrow \text{Normal} \longrightarrow \text{Normal (Cutoff)}$$
+
+```mermaid
+flowchart LR
+    P1["Phase 1 (0-3s)\nNORMAL\nIgnition & Ramp"] --> P2["Phase 2 (3-6s)\nNORMAL\n100% RPL Cruise"]
+    P2 --> P3["Phase 3 (6-9s)\nHIGH\n125% Overpower"]
+    P3 --> P4["Phase 4 (9-12s)\nRISKY\nAcoustic Screech & Surge\n⚠️ CRITICAL ALARMS"]
+    P4 --> P5["Phase 5 (12-15s)\nHIGH\nDamped Throttle Down\n✅ Alarms Cleared"]
+    P5 --> P6["Phase 6 (15-18s)\nNORMAL\nNominal Cruise"]
+    P6 --> P7["Phase 7 (18-21s)\nNORMAL\nCutoff & Water Hammer"]
+
+    style P1 fill:#064e3b,stroke:#10b981,color:#fff
+    style P2 fill:#064e3b,stroke:#10b981,color:#fff
+    style P3 fill:#854d0e,stroke:#eab308,color:#fff
+    style P4 fill:#7f1d1d,stroke:#ef4444,color:#fff
+    style P5 fill:#854d0e,stroke:#eab308,color:#fff
+    style P6 fill:#064e3b,stroke:#10b981,color:#fff
+    style P7 fill:#1e293b,stroke:#64748b,color:#fff
+```
+
+### Regime-by-Regime Physical Characteristics
+
+| Phase # | Time Window | Operational State | $P_c$ [kPa] | $T_{\text{feed}}$ [°C] | $V_{\text{vib}}$ [$\text{m/s}^2$] | $\dot{m}$ [L/min] | Alarm Behavior |
+| :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- |
+| **1** | $0.0 - 3.0\text{ s}$ | **Ignition & Ramp:** Pyro-torch ignition, smooth chamber pressure build | $101 \to 4900$ | $22 \to 42$ | $0 \to 75$ | $0 \to 34$ | `ALL CLEAR (NOMINAL)` |
+| **2** | $3.0 - 6.0\text{ s}$ | **100% RPL Steady-State:** Rated power level cruising, stable cooling | $4950 \pm 45$ | $42 \to 54$ | $75 \pm 12$ | $34.2 \pm 0.4$ | `ALL CLEAR (NOMINAL)` |
+| **3** | $6.0 - 9.0\text{ s}$ | **125% Overpower Throttle:** Cavitating venturi limit, overpower margin | $4950 \to 7350$ | $54 \to 76$ | $80 \to 230$ | $34 \to 43.5$ | `APPROACHING LIMITS` |
+| **4** | $9.0 - 12.0\text{ s}$ | **Acoustic Screech Excursion:** 1T transverse acoustic cavity resonance | **$7350 \to 9180$** | **$76 \to 89.4$** | **$230 \to 466.8$** | **$43.5 \to 50.9$** | 🚨 **CRITICAL ALARMS ACTIVE** |
+| **5** | $12.0 - 15.0\text{ s}$ | **Damped Throttle Down:** Acoustic damping, return to controlled 125% | $7350 \to 7050$ | $89.4 \to 72$ | $466.8 \to 190$ | $50.9 \to 40.5$ | `HYSTERESIS CLEAR (SAFE)` |
+| **6** | $15.0 - 18.0\text{ s}$ | **Nominal Cruise Recovery:** Stable throttling back to 100% RPL | $7050 \to 4800$ | $72 \to 52$ | $190 \to 70$ | $40.5 \to 33.5$ | `ALL CLEAR (NOMINAL)` |
+| **7** | $18.0 - 21.0\text{ s}$ | **Cutoff & Water Hammer:** Main fuel valve closure shock & $\text{LN}_2$ purge | $4800 \to 101$ | $52 \to 18$ | $70 \to 150 \to 0$ | $33.5 \to 0$ | `ALL CLEAR (SHUTDOWN)` |
+
+---
+
+## 7. User Interface Hierarchy & Modern Dark Palette
+
+The desktop shell is designed around **Operator Frequency of Use**, placing mission-critical controls and high-frequency tools at the very top:
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ TOP SAFETY BANNER: PASSIVE READ-ONLY • SYNTHETIC DATA FIRST • ZERO ACTUATION          │
+├───────────────┬────────────────────────────────────────────────────────────────────────┤
+│ SIDEBAR       │ OPERATIONS DASHBOARD (Top: Mission Controls & Quick Test Launcher)     │
+│ ───────────── │ ┌────────────────────────────────────────────────────────────────────┐ │
+│ 01. 🚀 Ops    │ │ Run: CONFIGURED | T+ 00:00:00 | [ START ] [ PAUSE ] [ STOP ]       │ │
+│ 02. ⚡ Acq    │ ├────────────────────────────────────────────────────────────────────┤ │
+│ 03. 🚨 Alarms │ │ ⚡ QUICK PRESETS: [🔥 7-Phase] [🚀 Nominal] [⚠️ Alarm] [🔄 Sim]    │ │
+│ 04. 📄 Reports│ ├────────────────────────────────────────────────────────────────────┤ │
+│ 05. 🔬 Signal │ │ EXECUTIVE KPIs: Peak Pressure | Max Temp | Vibration | Flow | Health│ │
+│ 06. ⚖️ Compare │ ├────────────────────────────────────────────────────────────────────┤ │
+│ 07. 📋 Runs   │ │ TRANSDUCER CARDS: CH-001 (Pc) | CH-002 (T) | CH-003 (Vib) | CH-004 │ │
+│ 08. 🔌 Sensors│ ├────────────────────────────────────────────────────────────────────┤ │
+│ 09. 🧱 Thermal│ │ TEST BEHAVIOR & ACTIONS: [📄 Build PDF] [🚨 Alarms] [📈 Analysis]  │ │
+│ 10. 🤖 ML Adv │ └────────────────────────────────────────────────────────────────────┘ │
+│ 11. ⚙️ Admin  │ STATUS BAR: RUN: IDLE • SOURCE: STREAMING (50 Hz) • QUALITY: 100% OK   │
+└───────────────┴────────────────────────────────────────────────────────────────────────┘
+```
+
+### Color Palette Architecture
+* **Base Foundation:** Deep Obsidian (`#0b0e14`) with elevated Surface Slate (`#151c28`) and subtle borders (`#222c3d`).
+* **High-Contrast Text:** Primary crisp text (`#f8fafc`), secondary text (`#94a3b8`), muted labels (`#64748b`).
+* **Accents & States:**
+  * **Electric Cobalt:** `#2563eb` / `#3b82f6` (Primary action and selection).
+  * **Cyber Cyan:** `#38bdf8` (Telemetry values and active highlights).
+  * **Nominal Emerald:** `#10b981` / `#059669` (Nominal data, running status, verified quality).
+  * **Warning Amber:** `#f59e0b` / `#d97706` (Advisory threshold warning).
+  * **Critical Crimson:** `#ef4444` / `#dc2626` (Redline limit breach, stop actions).
+  * **Preset Violet:** `#7c3aed` / `#8b5cf6` (7-Phase multi-regime dataset).
+* **Tactile Click Feedback:** Universal event filter delivers instantaneous micro-depression (`0.68` opacity pulse and 2px `:pressed` offset) on every button click throughout the application.
+
+---
+
+## 8. Approved Hardware Integration Baseline
+
+Standardized on **National Instruments (NI) CompactDAQ & C Series** instrumentation:
 * **Chassis Targets:**
   * **NI cDAQ-9177:** 8-slot USB 2.0 / USB-C desktop chassis.
   * **NI cDAQ-9187:** 8-slot Gigabit Ethernet chassis.
@@ -40,110 +261,90 @@ Formally standardized on **National Instruments (NI) CompactDAQ & C Series** ins
   * **NI 9237:** 4-ch Bridge/Strain Gauge (quarter/half/full bridge, 24-bit simultaneous, up to 50 kS/s/ch).
   * **NI 9216 / 9217:** 8-ch / 4-ch RTD Temperature (PT100 / PT1000, 24-bit, 400 S/s).
   * **NI 9234:** 4-ch IEPE Vibration / Dynamic Pressure ($\pm 5\text{ V}$, 24-bit, 51.2 kS/s/ch simultaneous).
-* **Driver Architecture:** Official `nidaqmx` Python package interfacing directly with `nicaiu.dll`. Read-only input task configuration only.
+* **Driver Layer:** Standard `nidaqmx` Python bindings communicating with `nicaiu.dll`. Restricted exclusively to analog input tasks.
 
 ---
 
-## 3. Technology Stack ($0 Total Spend / 100% FOSS)
+## 9. Technology Stack ($0 Total Spend / 100% FOSS)
 
-The entire application runs locally on Windows 11 x64 with zero subscription or commercial licensing fees:
-* **Application Framework:** Python 3.15.2 (1-click fallback policy to Python 3.12 LTS if native wheel barriers occur).
-* **Desktop UI & Dockable Shell:** PySide6 (Qt 6.12.0 for Python, LGPLv3).
-* **Scientific Streaming Plots:** `pyqtgraph` (0.14.0, MIT).
-* **Data Contracts & Schemas:** Pydantic v2 (2.14.3, MIT).
-* **Scientific Computing & DSP:** NumPy (2.5.5) & SciPy (1.18.1, BSD-3).
-* **Dimensional Analysis & Units:** Pint (0.26.2, BSD-3).
-* **Local Storage:** SQLite3 with Write-Ahead Logging (`WAL` mode) and schema triggers preventing raw mutation.
-* **Standard Measurement Interchange:** ASAM MDF4 (`asammdf`) and Apache Parquet (`pyarrow`).
-* **Technical Report Generation:** ReportLab Community Edition (BSD).
-* **Testing & Quality Assurance:** `pytest` (9.2.0), `pytest-qt` (4.5.0), and `hypothesis`.
-* **Package Management & Toolchain:** `uv` (0.13.8, Apache-2.0 / MIT).
-
----
-
-## 4. Empirical Performance Baseline (Commit `c360114`)
-
-Measured directly on the host development workstation:
-* **Telemetry Ingestion Throughput:** **3,913.47 samples/sec** (exceeds 1,000 samples/sec SLA by 291%).
-* **SQLite WAL Batch Write Rate:** **21,742.17 samples/sec** (mean batch write latency: 4.60 ms).
-* **Storage Footprint:** **313.59 bytes/sample** (SQLite schema v1.6.0).
-* **DSP Processing Latency:** **172.82 ms** for 10,000-sample Welch PSD + FFT analysis.
-* **ML Advisory Latency:** **2,279.81 ms** for 5,000-sample Isolation Forest evaluation.
-* **Peak Heap Allocation:** **177.33 MB** during a 50,000-sample sustained workload.
+| Layer | Library / Engine | License | Role in ASTRA-TEST |
+| :--- | :--- | :---: | :--- |
+| **Language Runtime** | Python 3.12 LTS / 3.15 | PSF | Core execution engine |
+| **Desktop GUI Shell** | PySide6 (Qt 6.12) | LGPLv3 | Cross-platform hardware-accelerated desktop UI |
+| **Real-Time Plotting** | pyqtgraph (0.14.0) | MIT | High-performance 30 Hz GPU-accelerated stripcharts |
+| **Data Contracts** | Pydantic v2 (2.14) | MIT | Strict JSON schema serialization and validation |
+| **Scientific DSP** | NumPy (2.5) & SciPy (1.18) | BSD-3 | FFT, Welch PSD, digital filtering, regression |
+| **Dimensional Units** | Pint (0.26) | BSD-3 | Unit consistency and SI canonical conversion |
+| **Relational Storage** | SQLite 3 (WAL Mode) | Public Domain | Append-only audit logs, runs, metadata, events |
+| **Interchange Formats**| ASAM MDF4 (`asammdf`) & Apache Parquet (`pyarrow`) | MIT / Apache | High-throughput binary time-series streaming |
+| **Engineering Reports**| ReportLab Community Edition | BSD | Automated publication-ready PDF document generator |
+| **Package Toolchain** | `uv` (0.13) | MIT / Apache | Deterministic lockfiles and sub-second virtualenvs |
 
 ---
 
-## 5. Architectural Subsystems & Functional Capabilities
+## 10. Quickstart & Verification Guide
 
-The platform is structured into modular functional subsystems:
-
-| Subsystem | Functional Scope | Key Capabilities |
-| :--- | :--- | :--- |
-| **Safety & Governance** | Passive Read-Only Boundary | Absolute actuation prohibition (`REQ-SAFE-001`), advisory-only notices (`REQ-SAFE-002`). |
-| **Device Adapters** | Hardware Ingestion | NI CompactDAQ (`NIDaqmxAdapter`), TEDS IEEE 1451.4 smart sensors, synthetic physics simulation. |
-| **Timing & Synchronization**| Metrological Timebases | Nanosecond device timestamps, monotonic clocks, IEEE 802.1AS TSN synchronization tracking. |
-| **Pipeline & Buffering** | Decoupled Ingestion | Bounded memory queues (50,000 capacity), backpressure metrics, queue overflow loss auditing. |
-| **Trigger Engine** | Deterministic Windowing | Circular pre/post ring buffer, edge, window, slope, pulse triggers. |
-| **Storage & Persistence** | Tamper-Evident Database | SQLite 3 WAL mode, append-only triggers, crash recovery journals, SHA-256 run manifests. |
-| **File Interoperability** | Standard Formats | ASAM MDF4 (`.mf4`), Apache Parquet (`.parquet`), wide/tall CSV import with loss reporting. |
-| **Digital Signal Processing**| Engineering Analytics | SciPy Butterworth/Bessel filters, Welch PSD, FFT spectra, numerical calculus, moments. |
-| **Structural & Thermal** | Materials Calculations | Thin-walled vessel hoop/axial stress, linear/volumetric thermal expansion, G1–G5 gates. |
-| **Workspace & UI** | Modular Desktop Shell | 19 dockable Qt engineering widgets, versioned JSON layouts, 30 Hz real-time plots. |
-| **Reporting & Workflows** | Documentation & Audits | 10-section ReportLab PDF builder, operator checklists (`NonControllingSequencer`). |
-| **Advisory Analytics** | Machine Learning | Isolation Forest, rolling Z-score, model cards, data lineage, RUL safety block. |
-
-### 5.1 AstroBase Aerospace DAQ Evolution Roadmap
-
-To advance AstroBase for liquid rocket engine test stands, pressure vessels, and thermal-structural facilities:
-
-| Feature ID | Module / Deliverable | Purpose & Physics Formulation | Status |
-| :---: | :--- | :--- | :---: |
-| **GAP-01** | **Rocket Propulsion Performance Engine** | Ingestion & calculation of $c^*$, $\eta_{c^*}$, $C_F$, $I_{sp}$, $O/F$ ratio, injector $\Delta P$, and acoustic stiffness margins ($\ge 15\%$ chug suppression). | **COMPLETED & VERIFIED (403 Tests Passing)** |
-| **GAP-02** | **Combustion Instability & Acoustic Tracker** | Real-time spectral decomposition of dynamic pressure ($10\text{--}50\text{ kHz}$) into Chug ($10\text{--}150\text{ Hz}$), Buzz ($150\text{--}1,000\text{ Hz}$), and Screech ($1\text{--}25\text{ kHz}$, 1T/2T/1L acoustic modes) with 5% $P_c$ peak threshold warning. | **COMPLETED & VERIFIED (409 Tests Passing)** |
-| **GAP-03** | **Multi-Axis Thrust Stand $6\times 6$ Decoupling Matrix** | Inverting load cell interaction matrices to decouple axial thrust ($F_z$) from test stand frame bending moments and side forces ($F_x, F_y, M_x, M_y, M_z$) with tare zeroing and JSON/CSV calibration import. | **COMPLETED & VERIFIED (416 Tests Passing)** |
-| **GAP-04** | **Cryogenic Metrology & Callendar-Van Dusen Engine** | Negative-temperature RTD Callendar-Van Dusen formulas (down to $77\text{ K}$ $\text{LN}_2$ and $90\text{ K}$ LOX), Type-T thermocouple extension, and automated cryogenic chilldown steady-state detector. | **COMPLETED & VERIFIED (422 Tests Passing)** |
-| **GAP-05** | **Turbine Flowmeter Digital Pulse Frequency Counter** | Converting digital pickoff frequency inputs ($f$ in Hz) to volumetric and mass flow rates ($\dot{m}$) using sensor-specific $K$-factor polynomials. | **COMPLETED & VERIFIED (433 Tests Passing)** |
-| **GAP-06** | **Dedicated Rocket Test Stand Overview Qt Widget** | Interactive PySide6 overview screen: chamber pressure gauge with $dP/dt$ transient slope, injector $\Delta P$ margins, real-time $O/F$, $c^*$, $I_{sp}$ cards, and combustion instability indicator. | **COMPLETED & VERIFIED (439 Tests Passing)** |
-| **GAP-07** | **High-Throughput Binary Streaming Decoupling (MDF4 Direct-to-Disk)** | Streaming dynamic waveforms ($> 1\text{ kS/s}$) directly to append-only ASAM MDF4 (`.mf4`), shielding SQLite WAL from database row bloat during multi-channel hot-fires with real-time decimation envelopes. | **COMPLETED & VERIFIED (448 Tests Passing)** |
-| **GAP-08** | **Real-Time Acoustic & Vibration Spectral Waterfall (Spectrogram Widget)** | Rolling 2D time-frequency waterfall display ($0\text{--}25\text{ kHz}$) with sub-bin parabolic peak tracking, color-mapped PSD in dB, and Chug, Buzz, and Screech acoustic mode overlays. | **COMPLETED & VERIFIED (455 Tests Passing)** |
-| **GAP-09** | **Automated Pre-Fire Readiness & Chilldown Advisory Verification Engine** | Terminal countdown automated verification across cryo chilldown ($T \le T_{boil}$, $|dT/dt| \le 0.05\text{ K/s}$), tank pressures, acoustic stiffness ($\Delta P_{inj} \ge 15\%$), 6x6 tare, sensor calibration currency, and armed DAQ sinks. | **COMPLETED & VERIFIED (465 Tests Passing)** |
-| **GAP-10** | **Automated Post-Fire Hot-Run Performance & Cutoff Diagnostics Engine** | Numerical integration of total impulse ($I_{tot}$), action/burn times ($t_{10\%}, t_{90\%}$), delivered $I_{sp}$, characteristic velocity ($c^*, \eta_{c^*}$), thrust coefficient ($C_F$), side force vector misalignment, cutoff Joukowsky water hammer surge margin, and publication-ready ReportLab PDF scorecard. | **COMPLETED & VERIFIED (469 Tests Passing)** |
-| **GAP-11** | **Pressure Vessel Hydrostatic Proof & Burst Testing Engine** | ASME Section VIII Div 1/2 & ISO 11439 compliant: Automated pressurization rate ($dP/dt$), holding dwell with precision leak decay ($\Delta P / \Delta t$), volumetric expansion / plastic yield onset (CGA C-1), burst peak latching, stored energy ($E_{\text{comp}}$), and publication PDF inspection certificate. | **COMPLETED & VERIFIED (476 Tests Passing)** |
-| **GAP-12** | **Passive Valve Response Signature & Timing Metrology** | ISA-75.01 & ASME OM-2017 compliant: High-speed electromechanical motion extraction from passive solenoid coil current signatures (motional back-EMF inflection cusps) and LVDT displacement, dead time ($t_{\text{dead}}$), travel time ($t_{\text{travel}}$), seat impact bounce, and wear drift health advisory. | **COMPLETED & VERIFIED (483 Tests Passing)** |
-| **GAP-13** | **Ground Vibration Testing (GVT) & Structural Modal Damping Engine** | MIL-STD-810H & NASA-HDBK-7005 compliant: Cross/auto-spectral densities ($S_{ff}, S_{xx}, S_{fx}$), $H_1/H_2$ Frequency Response Functions, linear coherence ($\gamma^2(f)$), resonant eigenfrequency identification, half-power $-3\text{ dB}$ modal damping solver ($\zeta = \Delta f / 2f_0$, $Q = 1 / 2\zeta$), and publication PDF inspection certificate. | **COMPLETED & VERIFIED (490 Tests Passing)** |
-
----
-
-## 6. Execution & Verification Instructions
-
-### 6.1 Setup Environment
+### 10.1 Environment Setup
 ```powershell
-# Using uv (fast, reproducible virtual environment)
+# Clone the repository
+git clone https://github.com/pratikjawale/AstroBase.git
+cd AstroBase
+
+# Synchronize virtual environment with uv
 uv sync
 ```
 
-### 6.2 Run Automated Verification Suite
-All automated tests run under strict zero-warning policy:
+### 10.2 Run Automated Verification Test Suite
 ```powershell
-uv run pytest -W error::UserWarning -W error::DeprecationWarning
+# Run all unit and integration tests
+uv run pytest tests/unit/test_ui_components.py tests/unit/test_acquisition.py tests/unit/test_reporting.py -v
 ```
 
-### 6.3 Launch Application
+### 10.3 Launch Interactive Desktop Application
 ```powershell
-# Interactive GUI launch
+# Launch GUI
 uv run python main.py
 
-# Headless smoke launch verification
+# Headless smoke test verification
 uv run python main.py --test-launch
 ```
 
+### 10.4 1-Click Replay of the 7-Phase Multi-Regime Hot-Fire Test
+1. Launch the application: `uv run python main.py`.
+2. On the **Operations Dashboard**, click the purple preset button:  
+   $$\mathbf{[\text{🔥 7-Phase Multi-Regime (21s)} ]}$$
+3. Click **START RECORDING** to begin live playback.
+4. Watch the real-time stripcharts, digital meters, and alarm annunciators react to all 7 regimes.
+5. Once complete, click **📄 Build PDF Report** to view or export the formal compliance document.
+
 ---
 
-## 7. Governing Documentation
+## 11. Project Directory Structure
 
-* **Requirements Specification:** [`docs/requirements/SRS.md`](docs/requirements/SRS.md)
-* **Data Contracts & Types:** [`docs/requirements/DATA_CONTRACTS.md`](docs/requirements/DATA_CONTRACTS.md)
-* **System Architecture:** [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md)
-* **Requirements Traceability Matrix:** [`docs/requirements/TRACEABILITY_MATRIX.md`](docs/requirements/TRACEABILITY_MATRIX.md)
-* **Engineering Decisions & Hardware Baseline:** [`docs/decisions/DECISION_REGISTER.md`](docs/decisions/DECISION_REGISTER.md)
-* **Verification & Test Strategy:** [`docs/test-plans/TEST_STRATEGY.md`](docs/test-plans/TEST_STRATEGY.md)
+```
+AstroBase/
+├── data/                        # Local SQLite WAL database & imported artifacts
+│   └── astra_telemetry.db
+├── docs/                        # Formal engineering requirements & specifications
+│   ├── architecture/            # Architecture blueprints & flowcharts
+│   ├── requirements/            # SRS, Data Contracts, Traceability Matrix
+│   └── test-plans/              # Test Strategy & Acceptance Criteria
+├── sample_data/                 # Verified test datasets
+│   └── seven_phase_hotfire_test.csv  # 21.0s, 7-phase multi-regime research dataset
+├── src/
+│   └── astra_test/
+│       ├── acquisition/         # IngestionPipeline, NI DAQmx & CSV Sources
+│       ├── alarms/              # AlarmEngine, rules, and lifecycle evaluators
+│       ├── analytics/           # DSP algorithms, Welch PSD, FFT, moments
+│       ├── contracts/           # Pydantic data schemas (run, channel, measurement)
+│       ├── interchange/         # ASAM MDF4, Apache Parquet, CSV import/export
+│       ├── materials/           # Thermal expansion & pressure vessel calculations
+│       ├── reporting/           # ReportLab PDFReportGenerator & vector plots
+│       ├── simulator/           # Deterministic synthetic propulsion physics
+│       ├── storage/             # SQLite connection, schema, triggers, StorageWorker
+│       └── ui/                  # PySide6 desktop application shell
+│           ├── components/      # RunControl, ChannelCard, ButtonEffects
+│           ├── plots/           # pyqtgraph LivePlotWidget
+│           └── views/           # Operations, Acquisition, Reports, Alarms
+└── tests/                       # Complete pytest unit & integration test suite
+```
