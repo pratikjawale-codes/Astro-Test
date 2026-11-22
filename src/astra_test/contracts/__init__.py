@@ -150,6 +150,14 @@ from .rocket_propulsion import (
     RocketPropulsionInput,
     RocketPropulsionMetrics,
 )
+from .combustion_instability import (
+    CombustionInstabilityConfig,
+    CombustionInstabilityReport,
+    InstabilityBandMetrics,
+    InstabilityGateCheck,
+    InstabilityRegime,
+    InstabilitySeverity,
+)
 from .workflow import (
     ReviewStatusEnum,
     RunReviewRecord,
@@ -327,4 +335,11 @@ __all__ = [
     "PropulsionGateCheck",
     "RocketPropulsionInput",
     "RocketPropulsionMetrics",
+    # Combustion Instability (Gap 2)
+    "CombustionInstabilityConfig",
+    "CombustionInstabilityReport",
+    "InstabilityBandMetrics",
+    "InstabilityGateCheck",
+    "InstabilityRegime",
+    "InstabilitySeverity",
 ]

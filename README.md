@@ -7,7 +7,7 @@
 [![UI: PySide6 6.12](https://img.shields.io/badge/GUI-PySide6%206.12%20%2F%20Qt%206.12-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.10-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 403 Passed](https://img.shields.io/badge/Tests-403%20passed%2C%200%20warnings-brightgreen.svg)]()
+[![Tests: 409 Passed](https://img.shields.io/badge/Tests-409%20passed%2C%200%20warnings-brightgreen.svg)]()
 [![Hardware: NI cDAQ](https://img.shields.io/badge/Hardware-NI%20cDAQ%20%26%20C%20Series-red.svg)]()
 [![Cost: $0 Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
 
@@ -103,7 +103,7 @@ To advance AstroBase for liquid rocket engine test stands, pressure vessels, and
 | Gap ID | Module / Deliverable | Purpose & Physics Formulation | Status |
 | :---: | :--- | :--- | :---: |
 | **GAP-01** | **Rocket Propulsion Performance Engine** | Ingestion & calculation of $c^*$, $\eta_{c^*}$, $C_F$, $I_{sp}$, $O/F$ ratio, injector $\Delta P$, and acoustic stiffness margins ($\ge 15\%$ chug suppression). | **COMPLETED & VERIFIED (403 Tests Passing)** |
-| **GAP-02** | **Combustion Instability & Acoustic Tracker** | Real-time spectral decomposition of dynamic pressure ($10\text{--}50\text{ kHz}$) into Chug ($10\text{--}150\text{ Hz}$), Buzz ($150\text{--}1,000\text{ Hz}$), and Screech ($1\text{--}25\text{ kHz}$, 1T/2T/1L acoustic modes) with 5% $P_c$ peak threshold warning. | *In Progress* |
+| **GAP-02** | **Combustion Instability & Acoustic Tracker** | Real-time spectral decomposition of dynamic pressure ($10\text{--}50\text{ kHz}$) into Chug ($10\text{--}150\text{ Hz}$), Buzz ($150\text{--}1,000\text{ Hz}$), and Screech ($1\text{--}25\text{ kHz}$, 1T/2T/1L acoustic modes) with 5% $P_c$ peak threshold warning. | **COMPLETED & VERIFIED (409 Tests Passing)** |
 | **GAP-03** | **Multi-Axis Thrust Stand $6\times 6$ Decoupling Matrix** | Inverting load cell interaction matrices to decouple axial thrust ($F_z$) from test stand frame bending moments and side forces ($F_x, F_y, M_x, M_y, M_z$) with tare zeroing. | *Planned* |
 | **GAP-04** | **Cryogenic Metrology & Callendar-Van Dusen Engine** | Negative-temperature RTD Callendar-Van Dusen formulas (down to $77\text{ K}$ $\text{LN}_2$ and $90\text{ K}$ LOX), Type-T thermocouple extension, and automated cryogenic chilldown steady-state detector. | *Planned* |
 | **GAP-05** | **Turbine Flowmeter Digital Pulse Frequency Counter** | Converting digital pickoff frequency inputs ($f$ in Hz) to volumetric and mass flow rates ($\dot{m}$) using sensor-specific $K$-factor polynomials. | *Planned* |
