@@ -151,8 +151,8 @@ def test_widget_factory_all_widgets(qapp: QApplication):
     """
     T-UI-001: Verifies that WidgetFactory instantiates all widgets from the catalogue.
     """
-    assert len(WidgetCatalogType) == 15
-    assert len(WIDGET_REGISTRY) == 15
+    assert len(WidgetCatalogType) == 16
+    assert len(WIDGET_REGISTRY) == 16
 
     for w_type in WidgetCatalogType:
         cfg = WidgetConfig(
@@ -314,7 +314,7 @@ def test_workspace_view_interactive_controls(qapp: QApplication, tmp_path: Path)
 def test_add_widget_dialog_selection(qapp: QApplication):
     """Verifies AddWidgetDialog config generation for all 12 widgets."""
     dialog = AddWidgetDialog(available_channels=["CH-001", "CH-002", "CH-003"])
-    assert dialog.cb_type.count() == 15
+    assert dialog.cb_type.count() == 16
 
     # Select FFT Spectrum
     idx = dialog.cb_type.findData(WidgetCatalogType.FFT_SPECTRUM)

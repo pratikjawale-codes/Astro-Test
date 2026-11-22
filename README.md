@@ -7,7 +7,7 @@
 [![UI: PySide6 6.12](https://img.shields.io/badge/GUI-PySide6%206.12%20%2F%20Qt%206.12-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.10-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 422 Passed](https://img.shields.io/badge/Tests-422%20passed%2C%200%20warnings-brightgreen.svg)]()
+[![Tests: 469 Passed](https://img.shields.io/badge/Tests-469%20passed%2C%200%20warnings-brightgreen.svg)]()
 [![Hardware: NI cDAQ](https://img.shields.io/badge/Hardware-NI%20cDAQ%20%26%20C%20Series-red.svg)]()
 [![Cost: $0 Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
 
@@ -88,7 +88,7 @@ The platform is structured into modular functional subsystems:
 | **File Interoperability** | Standard Formats | ASAM MDF4 (`.mf4`), Apache Parquet (`.parquet`), wide/tall CSV import with loss reporting. |
 | **Digital Signal Processing**| Engineering Analytics | SciPy Butterworth/Bessel filters, Welch PSD, FFT spectra, numerical calculus, moments. |
 | **Structural & Thermal** | Materials Calculations | Thin-walled vessel hoop/axial stress, linear/volumetric thermal expansion, G1–G5 gates. |
-| **Workspace & UI** | Modular Desktop Shell | 15 dockable Qt engineering widgets, versioned JSON layouts, 30 Hz real-time plots. |
+| **Workspace & UI** | Modular Desktop Shell | 16 dockable Qt engineering widgets, versioned JSON layouts, 30 Hz real-time plots. |
 | **Reporting & Workflows** | Documentation & Audits | 10-section ReportLab PDF builder, operator checklists (`NonControllingSequencer`). |
 | **Advisory Analytics** | Machine Learning | Isolation Forest, rolling Z-score, model cards, data lineage, RUL safety block. |
 
@@ -107,6 +107,7 @@ To advance AstroBase for liquid rocket engine test stands, pressure vessels, and
 | **GAP-07** | **High-Throughput Binary Streaming Decoupling (MDF4 Direct-to-Disk)** | Streaming dynamic waveforms ($> 1\text{ kS/s}$) directly to append-only ASAM MDF4 (`.mf4`), shielding SQLite WAL from database row bloat during multi-channel hot-fires with real-time decimation envelopes. | **COMPLETED & VERIFIED (448 Tests Passing)** |
 | **GAP-08** | **Real-Time Acoustic & Vibration Spectral Waterfall (Spectrogram Widget)** | Rolling 2D time-frequency waterfall display ($0\text{--}25\text{ kHz}$) with sub-bin parabolic peak tracking, color-mapped PSD in dB, and Chug, Buzz, and Screech acoustic mode overlays. | **COMPLETED & VERIFIED (455 Tests Passing)** |
 | **GAP-09** | **Automated Pre-Fire Readiness & Chilldown Advisory Verification Engine** | Terminal countdown automated verification across cryo chilldown ($T \le T_{boil}$, $|dT/dt| \le 0.05\text{ K/s}$), tank pressures, acoustic stiffness ($\Delta P_{inj} \ge 15\%$), 6x6 tare, sensor calibration currency, and armed DAQ sinks. | **COMPLETED & VERIFIED (465 Tests Passing)** |
+| **GAP-10** | **Automated Post-Fire Hot-Run Performance & Cutoff Diagnostics Engine** | Numerical integration of total impulse ($I_{tot}$), action/burn times ($t_{10\%}, t_{90\%}$), delivered $I_{sp}$, characteristic velocity ($c^*, \eta_{c^*}$), thrust coefficient ($C_F$), side force vector misalignment, cutoff Joukowsky water hammer surge margin, and publication-ready ReportLab PDF scorecard. | **COMPLETED & VERIFIED (469 Tests Passing)** |
 
 ---
 
