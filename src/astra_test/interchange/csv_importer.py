@@ -442,7 +442,7 @@ class CsvImporter:
                     previous_time_val = time_float
 
                 # 2. Unpivot each channel in the row
-                now_receive = datetime.now(timezone.utc)
+                now_receive = sample_time_utc + timedelta(milliseconds=1)
                 for col_idx, ch_key in zip(profile.channel_column_indices, profile.channel_columns):
                     raw_val_str = row[col_idx].strip() if col_idx < len(row) else ""
 

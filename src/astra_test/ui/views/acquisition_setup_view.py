@@ -226,13 +226,18 @@ class AcquisitionSetupView(BasePlaceholderView):
         lbl_presets.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 700;")
         pb_layout.addWidget(lbl_presets)
 
-        self.btn_preset_hotfire = QPushButton("🚀 Nominal Hot-Fire (5.0s, 50 Hz)")
-        self.btn_preset_hotfire.setStyleSheet("background-color: #047857; color: white; padding: 5px 12px; font-weight: 700; border-radius: 4px;")
+        self.btn_preset_hotfire = QPushButton("🚀 Nominal (5.0s)")
+        self.btn_preset_hotfire.setStyleSheet("background-color: #047857; color: white; padding: 5px 10px; font-weight: 700; border-radius: 4px;")
         self.btn_preset_hotfire.clicked.connect(self._load_hotfire_preset)
         pb_layout.addWidget(self.btn_preset_hotfire)
 
-        self.btn_preset_alarm = QPushButton("⚠️ Alarm Stress Test (10.0s, Limits Exceeded)")
-        self.btn_preset_alarm.setStyleSheet("background-color: #b45309; color: white; padding: 5px 12px; font-weight: 700; border-radius: 4px;")
+        self.btn_preset_7phase = QPushButton("🔥 7-Phase Multi-Regime (21.0s, 7 Phases)")
+        self.btn_preset_7phase.setStyleSheet("background-color: #7c3aed; color: white; padding: 5px 12px; font-weight: 700; border-radius: 4px;")
+        self.btn_preset_7phase.clicked.connect(self._load_7phase_preset)
+        pb_layout.addWidget(self.btn_preset_7phase)
+
+        self.btn_preset_alarm = QPushButton("⚠️ Alarm Stress (10.0s)")
+        self.btn_preset_alarm.setStyleSheet("background-color: #b45309; color: white; padding: 5px 10px; font-weight: 700; border-radius: 4px;")
         self.btn_preset_alarm.clicked.connect(self._load_alarm_preset)
         pb_layout.addWidget(self.btn_preset_alarm)
 
@@ -657,6 +662,16 @@ class AcquisitionSetupView(BasePlaceholderView):
             self._on_activate_csv_source()
             self.lbl_active_source_status.setText("● Active: Replay Alarm Stress Test (10.0s, Limits Exceeded)")
             self.lbl_active_source_status.setStyleSheet("color: #f59e0b; font-size: 11px; font-weight: 700; padding-left: 8px;")
+
+    def _load_7phase_preset(self) -> None:
+        """Loads verified 7-phase multi-regime hot-fire dataset (Normal->Normal->High->Risky->High->Normal->Normal)."""
+        p = Path("sample_data/seven_phase_hotfire_test.csv")
+        if p.exists():
+            self.csv_path_input.setText(str(p.resolve()))
+            self._on_inspect_csv()
+            self._on_activate_csv_source()
+            self.lbl_active_source_status.setText("● Active: Replay 7-Phase Multi-Regime Test (21.0s, 7 Regimes)")
+            self.lbl_active_source_status.setStyleSheet("color: #a855f7; font-size: 11px; font-weight: 700; padding-left: 8px;")
 
     def _reset_to_simulator(self) -> None:
         """Resets active acquisition back to continuous synthetic simulator."""

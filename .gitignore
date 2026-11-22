@@ -47,5 +47,5 @@ data/*.db
 data/imported_sources/
 data/manifests/
 data/backups/
-reports/*.pdf
+reports/
 data/output/
