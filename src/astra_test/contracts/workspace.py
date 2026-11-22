@@ -28,6 +28,7 @@ class WidgetCatalogType(str, Enum):
     SCOPE_TRIGGER_VIEW = "SCOPE_TRIGGER_VIEW"        # 11. Pre/post trigger buffer inspector with crosshairs
     DIAGNOSTICS_LOG = "DIAGNOSTICS_LOG"              # 12. Durable audit log and operational event viewer
     ROCKET_OVERVIEW = "ROCKET_OVERVIEW"              # 13. Synoptic Rocket Test Stand Overview & Health Dashboard
+    SPECTROGRAM_WATERFALL = "SPECTROGRAM_WATERFALL"  # 14. Real-time Acoustic & Vibration Spectral Waterfall
 
 
 class WidgetPosition(BaseModel):

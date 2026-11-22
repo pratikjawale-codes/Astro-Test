@@ -19,6 +19,7 @@ from astra_test.ui.widgets.calibration_inspector import CalibrationInspectorWidg
 from astra_test.ui.widgets.scope_trigger_view import ScopeTriggerViewWidget
 from astra_test.ui.widgets.diagnostics_log import DiagnosticsLogWidget
 from astra_test.ui.widgets.rocket_overview import RocketOverviewWidget
+from astra_test.ui.widgets.spectrogram_waterfall import SpectrogramWaterfallWidget
 
 
 WIDGET_REGISTRY: dict[WidgetCatalogType, Type[BaseWorkspaceWidget]] = {
@@ -35,6 +36,7 @@ WIDGET_REGISTRY: dict[WidgetCatalogType, Type[BaseWorkspaceWidget]] = {
     WidgetCatalogType.SCOPE_TRIGGER_VIEW: ScopeTriggerViewWidget,
     WidgetCatalogType.DIAGNOSTICS_LOG: DiagnosticsLogWidget,
     WidgetCatalogType.ROCKET_OVERVIEW: RocketOverviewWidget,
+    WidgetCatalogType.SPECTROGRAM_WATERFALL: SpectrogramWaterfallWidget,
 }
 
 
