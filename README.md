@@ -7,7 +7,7 @@
 [![UI: PySide6 6.12](https://img.shields.io/badge/GUI-PySide6%206.12%20%2F%20Qt%206.12-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.10-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 398 Passed](https://img.shields.io/badge/Tests-398%20passed%2C%200%20warnings-brightgreen.svg)]()
+[![Tests: 403 Passed](https://img.shields.io/badge/Tests-403%20passed%2C%200%20warnings-brightgreen.svg)]()
 [![Hardware: NI cDAQ](https://img.shields.io/badge/Hardware-NI%20cDAQ%20%26%20C%20Series-red.svg)]()
 [![Cost: $0 Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
 
@@ -92,9 +92,23 @@ Governed by `ASTRA_TEST_Development_Ready_Master_Specification_v2.0` (`ASTRA-MAS
 | **8** | **Workspace & 12-Widget System** | Versioned JSON workspace schema, 12-widget catalogue, channel binding, dockable layout manager. | **STAGE 8 COMPLETE (VERIFIED)** |
 | **9** | **First Physical Hardware Adapter** | Read-only `NIDaqmxAdapter` for cDAQ-9177/9187/9189 with NI 9205, 9213, 9237, 9216, 9234. | **STAGE 9 COMPLETE (VERIFIED)** |
 | **10** | **Timing & Sensor Maturity** | Hardware TSN synchronization (IEEE 802.1AS), CJC validation, TEDS IEEE 1451.4 support, SEN-04 calibration audits and gating. | **STAGE 10 COMPLETE (VERIFIED)** |
-| **11** | **Reports & Workflows** | ReportLab reproducibility, test run review, operator workflow guidance (non-controlling). | *Next Stage* |
-| **12** | **Advisory ML & Analytics** | Leakage-safe anomaly detection, ROC/PR evaluation curves, advisory-only operator alerts. | *Planned (Deep Gap Audit #4)* |
-| **13** | **Release Hardening** | Clean VM installer verification, offline deployment, SBOM review, security audit, release scorecard. | *Planned* |
+| **11** | **Reports & Workflows** | ReportLab reproducibility, test run review, operator workflow guidance (non-controlling). | **STAGE 11 COMPLETE (VERIFIED)** |
+| **12** | **Advisory ML & Analytics** | Leakage-safe anomaly detection, ROC/PR evaluation curves, advisory-only operator alerts. | **STAGE 12 COMPLETE (VERIFIED)** |
+| **13** | **Release Hardening** | Clean VM installer verification, offline deployment, SBOM review, security audit, release scorecard. | **STAGE 13 COMPLETE (VERIFIED)** |
+
+### 5.1 AstroBase Aerospace DAQ Evolution & Master Gap Roadmap
+
+To advance AstroBase for liquid rocket engine test stands, pressure vessels, and thermal-structural facilities:
+
+| Gap ID | Module / Deliverable | Purpose & Physics Formulation | Status |
+| :---: | :--- | :--- | :---: |
+| **GAP-01** | **Rocket Propulsion Performance Engine** | Ingestion & calculation of $c^*$, $\eta_{c^*}$, $C_F$, $I_{sp}$, $O/F$ ratio, injector $\Delta P$, and acoustic stiffness margins ($\ge 15\%$ chug suppression). | **COMPLETED & VERIFIED (403 Tests Passing)** |
+| **GAP-02** | **Combustion Instability & Acoustic Tracker** | Real-time spectral decomposition of dynamic pressure ($10\text{--}50\text{ kHz}$) into Chug ($10\text{--}150\text{ Hz}$), Buzz ($150\text{--}1,000\text{ Hz}$), and Screech ($1\text{--}25\text{ kHz}$, 1T/2T/1L acoustic modes) with 5% $P_c$ peak threshold warning. | *In Progress* |
+| **GAP-03** | **Multi-Axis Thrust Stand $6\times 6$ Decoupling Matrix** | Inverting load cell interaction matrices to decouple axial thrust ($F_z$) from test stand frame bending moments and side forces ($F_x, F_y, M_x, M_y, M_z$) with tare zeroing. | *Planned* |
+| **GAP-04** | **Cryogenic Metrology & Callendar-Van Dusen Engine** | Negative-temperature RTD Callendar-Van Dusen formulas (down to $77\text{ K}$ $\text{LN}_2$ and $90\text{ K}$ LOX), Type-T thermocouple extension, and automated cryogenic chilldown steady-state detector. | *Planned* |
+| **GAP-05** | **Turbine Flowmeter Digital Pulse Frequency Counter** | Converting digital pickoff frequency inputs ($f$ in Hz) to volumetric and mass flow rates ($\dot{m}$) using sensor-specific $K$-factor polynomials. | *Planned* |
+| **GAP-06** | **Dedicated Rocket Test Stand Overview Qt Widget** | Interactive PySide6 overview screen: chamber pressure gauge with $dP/dt$ transient slope, injector $\Delta P$ margins, real-time $O/F$, $c^*$, $I_{sp}$ cards, and combustion instability indicator. | *Planned* |
+| **GAP-07** | **High-Throughput Binary Streaming Decoupling (MDF4 Direct-to-Disk)** | Streaming dynamic waveforms ($> 1\text{ kS/s}$) directly to append-only ASAM MDF4 (`.mf4`), shielding SQLite WAL from database row bloat during multi-channel hot-fires. | *Planned* |
 
 ---
 

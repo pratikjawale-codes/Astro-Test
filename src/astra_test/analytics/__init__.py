@@ -2,6 +2,7 @@
 
 from .signal_analyzer import SignalAnalyzer
 from .dsp_engine import DSPEngine
+from .rocket_propulsion import RocketPropulsionEngine
 from .anomaly_detector import (
     FeatureExtractor,
     StatisticalBaselineDetector,
@@ -12,6 +13,7 @@ from .anomaly_detector import (
 __all__ = [
     "SignalAnalyzer",
     "DSPEngine",
+    "RocketPropulsionEngine",
     "FeatureExtractor",
     "StatisticalBaselineDetector",
     "IsolationForestDetector",

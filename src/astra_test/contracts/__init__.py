@@ -144,6 +144,12 @@ from .analysis import (
     SpectralAnalysisResult,
 )
 from .report import ReportConfig, ReportManifest, ReportTemplateType
+from .rocket_propulsion import (
+    PropellantCombination,
+    PropulsionGateCheck,
+    RocketPropulsionInput,
+    RocketPropulsionMetrics,
+)
 from .workflow import (
     ReviewStatusEnum,
     RunReviewRecord,
@@ -316,4 +322,9 @@ __all__ = [
     "PrognosticsGateStatus",
     "PrognosticsBlockedError",
     "RULStatusRecord",
+    # Rocket Propulsion (Gap 1)
+    "PropellantCombination",
+    "PropulsionGateCheck",
+    "RocketPropulsionInput",
+    "RocketPropulsionMetrics",
 ]
