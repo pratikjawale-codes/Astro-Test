@@ -158,6 +158,13 @@ from .combustion_instability import (
     InstabilityRegime,
     InstabilitySeverity,
 )
+from .thrust_stand import (
+    DecoupledThrustVector,
+    ThrustGateCheck,
+    ThrustStandCalibrationMatrix,
+    ThrustStandCapacity,
+    ThrustStandTare,
+)
 from .workflow import (
     ReviewStatusEnum,
     RunReviewRecord,
@@ -342,4 +349,10 @@ __all__ = [
     "InstabilityGateCheck",
     "InstabilityRegime",
     "InstabilitySeverity",
+    # Multi-Axis Thrust Stand (Gap 3)
+    "ThrustStandCapacity",
+    "ThrustStandCalibrationMatrix",
+    "ThrustStandTare",
+    "ThrustGateCheck",
+    "DecoupledThrustVector",
 ]
