@@ -24,6 +24,7 @@ from astra_test.ui.widgets.readiness_inspector import ReadinessInspectorWidget
 from astra_test.ui.widgets.post_fire_summary import PostFireSummaryWidget
 from astra_test.ui.widgets.hydrostatic_inspector import HydrostaticInspectorWidget
 from astra_test.ui.widgets.valve_inspector import ValveInspectorWidget
+from astra_test.ui.widgets.modal_gvt_inspector import ModalGVTInspectorWidget
 
 
 WIDGET_REGISTRY: dict[WidgetCatalogType, Type[BaseWorkspaceWidget]] = {
@@ -45,6 +46,7 @@ WIDGET_REGISTRY: dict[WidgetCatalogType, Type[BaseWorkspaceWidget]] = {
     WidgetCatalogType.POST_FIRE_SUMMARY: PostFireSummaryWidget,
     WidgetCatalogType.HYDROSTATIC_INSPECTOR: HydrostaticInspectorWidget,
     WidgetCatalogType.VALVE_INSPECTOR: ValveInspectorWidget,
+    WidgetCatalogType.MODAL_GVT_INSPECTOR: ModalGVTInspectorWidget,
 }
 
 

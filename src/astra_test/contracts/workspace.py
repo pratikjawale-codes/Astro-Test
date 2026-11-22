@@ -33,6 +33,7 @@ class WidgetCatalogType(str, Enum):
     POST_FIRE_SUMMARY = "POST_FIRE_SUMMARY"          # 16. Automated post-fire hot-run performance & cutoff diagnostics
     HYDROSTATIC_INSPECTOR = "HYDROSTATIC_INSPECTOR"  # 17. Automated hydrostatic proof & burst testing inspector
     VALVE_INSPECTOR = "VALVE_INSPECTOR"              # 18. Passive valve response signature & timing metrology inspector
+    MODAL_GVT_INSPECTOR = "MODAL_GVT_INSPECTOR"      # 19. Ground vibration testing (GVT) & structural modal damping inspector
 
 
 class WidgetPosition(BaseModel):
