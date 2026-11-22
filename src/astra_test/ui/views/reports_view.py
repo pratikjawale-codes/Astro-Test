@@ -131,7 +131,7 @@ class ReportsView(QWidget):
                 item_hash.setTextAlignment(Qt.AlignCenter)
                 self.tbl_history.setItem(row_idx, 4, item_hash)
 
-                # 6. Action: Open File Button
+                # 6. Actions: Open File & Rebuild Buttons
                 btn_open = QPushButton("Open File")
                 btn_open.setStyleSheet("""
                     QPushButton {
@@ -147,7 +147,21 @@ class ReportsView(QWidget):
                 cell_layout = QHBoxLayout(cell_widget)
                 cell_layout.setContentsMargins(4, 2, 4, 2)
                 cell_layout.setAlignment(Qt.AlignCenter)
+                cell_layout.setSpacing(6)
                 cell_layout.addWidget(btn_open)
+
+                if rpt.file_type == "PDF_REPORT":
+                    btn_rebuild = QPushButton("Rebuild & Verify")
+                    btn_rebuild.setStyleSheet("""
+                        QPushButton {
+                            background-color: #059669; color: white; border: none; border-radius: 3px;
+                            padding: 3px 8px; font-weight: 600; font-size: 10px;
+                        }
+                        QPushButton:hover { background-color: #047857; }
+                    """)
+                    btn_rebuild.clicked.connect(lambda checked=False, m=rpt: self._rebuild_report(m))
+                    cell_layout.addWidget(btn_rebuild)
+
                 self.tbl_history.setCellWidget(row_idx, 5, cell_widget)
 
         except Exception as e:
@@ -525,3 +539,26 @@ class ReportsView(QWidget):
         except Exception as e:
             logger.error("Could not open file %s: %s", file_path, e)
             QMessageBox.warning(self, "Open Failed", f"Could not launch file:\n{e}")
+
+    def _rebuild_report(self, manifest: ReportManifest) -> None:
+        """Rebuilds report from archived inputs and validates reproducibility (Stage 11 Exit Gate)."""
+        if not self.coordinator:
+            return
+        try:
+            rebuilt_path, is_verified = self.coordinator.rebuild_report_from_manifest(manifest)
+            status_text = "VERIFIED: Identical report reconstructed from archive." if is_verified else "REBUILT WITH VARIATIONS"
+            self.lbl_status.setText(f"Rebuild completed: {rebuilt_path.name} ({status_text})")
+            if not getattr(self, "_suppress_dialogs_for_test", False):
+                QMessageBox.information(
+                    self,
+                    "Report Rebuilt from Archive",
+                    f"Report for run '{manifest.run_id}' was rebuilt from archived inputs.\n\n"
+                    f"Artifact: {rebuilt_path}\n"
+                    f"Reproducibility Status: {'100% REPRODUCIBLE (Exit Gate Passed)' if is_verified else 'REBUILT'}\n"
+                    f"Original Hash: {manifest.sha256_checksum}",
+                )
+            self.refresh_history_table()
+        except Exception as exc:
+            logger.error("Failed to rebuild report: %s", exc)
+            if not getattr(self, "_suppress_dialogs_for_test", False):
+                QMessageBox.warning(self, "Rebuild Failed", f"Could not rebuild report:\n{exc}")

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 from astra_test.contracts.annotation import RunAnnotation
 from astra_test.contracts.audit import AuditEvent
 from astra_test.storage.repository import TelemetryRepository
+from astra_test.ui.views.workflows_view import WorkflowsView
 
 
 class TestRunsView(QWidget):
@@ -37,10 +39,12 @@ class TestRunsView(QWidget):
     def __init__(
         self,
         repository: TelemetryRepository | None = None,
+        coordinator=None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.repository = repository
+        self.coordinator = coordinator
         self._selected_run_id: str | None = None
         self._build_ui()
 
@@ -238,14 +242,44 @@ class TestRunsView(QWidget):
         splitter.addWidget(annot_card)
         splitter.setSizes([320, 240])
 
-        layout.addWidget(splitter, 1)
+        # Tabbed container housing Run Configuration & Operational Workflows
+        tabs = QTabWidget()
+        tabs.setStyleSheet("""
+            QTabWidget::pane { border: 1px solid #334155; background-color: #0f172a; border-radius: 6px; }
+            QTabBar::tab { background: #1e293b; color: #94a3b8; padding: 8px 16px; font-weight: 700; font-size: 11px; }
+            QTabBar::tab:selected { background: #0f172a; color: #38bdf8; border-bottom: 2px solid #38bdf8; }
+        """)
+
+        page_run_mgr = QWidget()
+        prm_layout = QVBoxLayout(page_run_mgr)
+        prm_layout.setContentsMargins(12, 10, 12, 10)
+        prm_layout.setSpacing(12)
+        prm_layout.addWidget(create_card)
+        prm_layout.addWidget(splitter, 1)
+        tabs.addTab(page_run_mgr, "Run Configuration & Milestone Annotations")
+
+        self.workflows_view = WorkflowsView(coordinator=self.coordinator, parent=self)
+        tabs.addTab(self.workflows_view, "Operational Workflows & Non-Controlling Sequencer (Stage 11)")
+
+        layout.addWidget(tabs, 1)
 
         self.refresh_runs_table()
 
     def set_repository(self, repository: TelemetryRepository) -> None:
         """Sets the repository reference and refreshes the historical run table."""
         self.repository = repository
+        if hasattr(self, "workflows_view") and self.workflows_view is not None:
+            self.workflows_view.sequencer.repository = repository
+            self.workflows_view.refresh_runs_list()
         self.refresh_runs_table()
+
+    def set_coordinator(self, coordinator) -> None:
+        """Sets telemetry coordinator and updates child views."""
+        self.coordinator = coordinator
+        if hasattr(self, "workflows_view") and self.workflows_view is not None:
+            self.workflows_view.set_coordinator(coordinator)
+        if coordinator and hasattr(coordinator, "repository"):
+            self.set_repository(coordinator.repository)
 
     def refresh_runs_table(self) -> None:
         """Reloads test runs from the SQLite database."""

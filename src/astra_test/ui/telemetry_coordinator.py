@@ -19,6 +19,7 @@ from astra_test.contracts.event import EventLifecycleState, EventRecord
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.services.calibration_service import CalibrationService
+from astra_test.services.run_review_service import RunReviewService
 from astra_test.simulator.deterministic_simulator import DeterministicSimulator
 from astra_test.storage.connection import DatabaseManager
 from astra_test.storage.manifest_service import ManifestService
@@ -26,6 +27,7 @@ from astra_test.storage.recovery_service import CrashRecoveryService
 from astra_test.storage.repository import TelemetryRepository
 from astra_test.storage.storage_worker import StorageWorker
 from astra_test.trigger.trigger_service import TriggerService
+from astra_test.workflows.sequencer import NonControllingSequencer
 
 logger = logging.getLogger("astra_test.ui.coordinator")
 
@@ -65,6 +67,8 @@ class TelemetryCoordinator(QObject):
         self.db_manager = DatabaseManager(db_path=db_path)
         self.repository = TelemetryRepository(self.db_manager)
         self.calibration_service = CalibrationService(self.repository)
+        self.run_review_service = RunReviewService(self.repository)
+        self.sequencer = NonControllingSequencer(repository=self.repository)
         self.storage_worker = StorageWorker(self.repository)
         self.storage_worker.start()
 
@@ -787,3 +791,34 @@ class TelemetryCoordinator(QObject):
         if self.calibration_service is not None:
             return self.calibration_service.generate_sensor_calibration_audit()
         return None
+
+    def review_run(
+        self,
+        run_id: str,
+        review_status: str,
+        reviewer: str,
+        review_notes: str,
+        quality_rating: str = "NOMINAL",
+    ) -> Any:
+        """Records formal engineering review sign-off for run (Stage 11)."""
+        return self.run_review_service.review_run(
+            run_id=run_id,
+            review_status=review_status,
+            reviewer=reviewer,
+            review_notes=review_notes,
+            quality_rating=quality_rating,
+        )
+
+    def get_run_review(self, run_id: str) -> Any:
+        """Returns formal engineering review record for run if signed off (Stage 11)."""
+        return self.run_review_service.get_run_review(run_id)
+
+    def rebuild_report_from_manifest(
+        self,
+        manifest: Any,
+        output_path: Path | None = None,
+    ) -> tuple[Path, bool]:
+        """Rebuilds PDF report from archived inputs (Stage 11 Exit Gate)."""
+        from astra_test.reporting.pdf_generator import PDFReportGenerator
+        generator = PDFReportGenerator(self.repository)
+        return generator.rebuild_report_from_manifest(manifest, output_path=output_path)

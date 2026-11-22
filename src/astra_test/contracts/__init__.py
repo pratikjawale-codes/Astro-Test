@@ -144,6 +144,14 @@ from .analysis import (
     SpectralAnalysisResult,
 )
 from .report import ReportConfig, ReportManifest, ReportTemplateType
+from .workflow import (
+    ReviewStatusEnum,
+    RunReviewRecord,
+    WorkflowSequence,
+    WorkflowStep,
+    WorkflowStepStatus,
+    WorkflowStepType,
+)
 from .ml import (
     MANDATORY_ML_DISCLAIMER,
     AnomalyScoreRecord,
@@ -283,6 +291,13 @@ __all__ = [
     "ReportConfig",
     "ReportManifest",
     "ReportTemplateType",
+    # Workflow & Review (Stage 11)
+    "WorkflowStepType",
+    "WorkflowStepStatus",
+    "ReviewStatusEnum",
+    "WorkflowStep",
+    "WorkflowSequence",
+    "RunReviewRecord",
     "MANDATORY_ML_DISCLAIMER",
     "MLModelType",
     "MLModelConfig",

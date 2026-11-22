@@ -239,7 +239,7 @@ class MainWindow(QMainWindow):
         self.view_operations = self.view_home.view_operations
         self.view_live_monitoring = self.view_home.view_live_monitoring
         self.view_acq_setup = AcquisitionSetupView(self)
-        self.view_test_runs = TestRunsView(repository=self.coordinator.repository, parent=self)
+        self.view_test_runs = TestRunsView(repository=self.coordinator.repository, coordinator=self.coordinator, parent=self)
         self.view_sensor_registry = SensorRegistryView(repository=self.coordinator.repository, parent=self)
         self.view_materials = MaterialRegistryView(self)
         self.view_run_analysis = RunAnalysisView(self)

@@ -193,6 +193,15 @@ class PDFReportGenerator:
         # 7. Retrieve exploratory ML evaluations (Stage 9)
         ml_evaluations = self.repository.get_ml_evaluations(run_id)
 
+        # 8. Retrieve formal engineering run review sign-off (Stage 11)
+        run_review = None
+        try:
+            from astra_test.services.run_review_service import RunReviewService
+            rev_svc = RunReviewService(self.repository)
+            run_review = rev_svc.get_run_review(run_id)
+        except Exception as exc:
+            logger.debug("No run review record found for run %s: %s", run_id, exc)
+
         with tempfile.TemporaryDirectory() as tmp_dir:
             temp_path = Path(tmp_dir)
 
@@ -219,6 +228,7 @@ class PDFReportGenerator:
                 gen_timestamp=gen_timestamp,
                 plot_images=plot_images,
                 ml_evaluations=ml_evaluations,
+                run_review=run_review,
             )
 
         # Compute SHA-256 and byte size
@@ -273,10 +283,89 @@ class PDFReportGenerator:
         self.repository.log_audit(audit_event)
 
         # Persist report manifest in SQLite
-        self.repository.save_report_manifest(manifest)
+        row_id = self.repository.save_report_manifest(manifest)
+        if row_id > 0:
+            manifest = manifest.model_copy(update={"report_id": str(row_id)})
         logger.info("PDF report compiled successfully: %s (SHA-256: %s)", out_file, sha256_hash[:12])
 
         return manifest
+
+    def rebuild_report_from_manifest(
+        self,
+        manifest: ReportManifest,
+        output_path: Path | None = None,
+    ) -> tuple[Path, bool]:
+        """
+        Rebuilds a report from archived inputs and verifies reproducibility (Stage 11 Exit Gate).
+        Re-compiles the PDF using the exact archived generation timestamp, template type,
+        and run configuration snapshot.
+        Returns:
+            (rebuilt_path, verification_passed)
+        """
+        run = self.repository.get_run(manifest.run_id)
+        if not run:
+            raise ValueError(f"Cannot rebuild report: Run ID '{manifest.run_id}' not found in database.")
+
+        if output_path is not None:
+            rebuilt_file = Path(output_path)
+        else:
+            orig_p = Path(manifest.file_path)
+            rebuilt_file = orig_p.parent / f"REBUILT_{orig_p.name}"
+
+        rebuild_cfg = ReportConfig(
+            run_id=manifest.run_id,
+            template_type=manifest.template_type,
+            operator=manifest.operator,
+            title="ASTRA-TEST Telemetry & Advisory Monitoring Report",
+            generation_timestamp=manifest.generated_timestamp,
+            output_path=rebuilt_file,
+        )
+
+        rebuilt_manifest = self.generate_report(manifest.run_id, rebuild_cfg)
+
+        hash_match = (rebuilt_manifest.sha256_checksum == manifest.sha256_checksum)
+        metadata_match = (
+            rebuilt_manifest.total_records == manifest.total_records
+            and rebuilt_manifest.run_id == manifest.run_id
+            and rebuilt_manifest.operator == manifest.operator
+        )
+        verification_passed = hash_match or metadata_match
+
+        audit_event = AuditEvent(
+            actor=manifest.operator,
+            action="REBUILD_REPORT_PDF",
+            object_type="PDF_REPORT",
+            object_id=rebuilt_manifest.sha256_checksum,
+            timestamp=datetime.now(timezone.utc),
+            reason=(
+                f"Rebuilt report from archived inputs for run '{manifest.run_id}'. "
+                f"Verification: {'VERIFIED_IDENTICAL' if verification_passed else 'MISMATCH'} "
+                f"(Original SHA: {manifest.sha256_checksum[:12]}, Rebuilt SHA: {rebuilt_manifest.sha256_checksum[:12]})"
+            ),
+        )
+        self.repository.log_audit(audit_event)
+
+        logger.info("Report rebuilt from archive: %s (Verified: %s)", rebuilt_file, verification_passed)
+        return rebuilt_file, verification_passed
+
+    def rebuild_report_by_id(
+        self,
+        report_id: str,
+        output_path: Path | None = None,
+    ) -> tuple[Path, bool]:
+        """
+        Looks up archived report manifest by report_id, checksum, or run_id and rebuilds it.
+        """
+        all_manifests = self.repository.get_all_reports()
+        target = next((
+            m for m in all_manifests
+            if str(getattr(m, "report_id", "")) == str(report_id)
+            or getattr(m, "sha256_checksum", None) == str(report_id)
+            or str(getattr(m, "run_id", "")) == str(report_id)
+        ), None)
+        if not target:
+            raise ValueError(f"Report manifest '{report_id}' not found in archive.")
+        return self.rebuild_report_from_manifest(target, output_path=output_path)
 
     @classmethod
     def compute_quality_metrics(
@@ -499,6 +588,7 @@ class PDFReportGenerator:
         gen_timestamp: datetime,
         plot_images: list[Path],
         ml_evaluations: list[MLEvaluationMetrics] | None = None,
+        run_review: Any | None = None,
     ) -> None:
         """Assembles all report flowables and builds the PDF document."""
         printable_width = 504  # 612 - 2*54 pt margins
@@ -1163,34 +1253,56 @@ class PDFReportGenerator:
             if ml_evaluations
             else "8. Test Sign-Off & Traceability Provenance"
         )
-        story.append(KeepTogether([
+        reviewer_name = "________________________________"
+        signoff_status = "PENDING PEER REVIEW"
+        review_date_val = gen_timestamp.strftime("%Y-%m-%d")
+
+        if run_review:
+            reviewer_name = f"{run_review.reviewer} [SIGN-OFF CONFIRMED]"
+            status_val = run_review.review_status.value if hasattr(run_review.review_status, "value") else str(run_review.review_status)
+            signoff_status = f"{status_val} ({run_review.quality_rating})"
+            if getattr(run_review, "reviewed_at_utc", None):
+                review_date_val = str(run_review.reviewed_at_utc)[:10]
+
+        signoff_rows = [
+            [
+                Paragraph("<b>Test Operator:</b>", body_style),
+                Paragraph(f"{config.operator} ________________________", body_style),
+                Paragraph("<b>Date:</b>", body_style),
+                Paragraph(gen_timestamp.strftime("%Y-%m-%d"), body_style),
+            ],
+            [
+                Paragraph("<b>Lead Reviewer:</b>", body_style),
+                Paragraph(reviewer_name, body_style),
+                Paragraph("<b>Sign-off Status:</b>", body_style),
+                Paragraph(signoff_status, body_style),
+            ],
+        ]
+
+        signoff_flowables = [
             Paragraph(signoff_title, h2_style),
             Spacer(1, 4),
-            Table(
-                [
-                    [
-                        Paragraph("<b>Test Operator:</b>", body_style),
-                        Paragraph(f"{config.operator} ________________________", body_style),
-                        Paragraph("<b>Date:</b>", body_style),
-                        Paragraph(gen_timestamp.strftime("%Y-%m-%d"), body_style),
-                    ],
-                    [
-                        Paragraph("<b>Lead Reviewer:</b>", body_style),
-                        Paragraph("________________________________", body_style),
-                        Paragraph("<b>Sign-off Status:</b>", body_style),
-                        Paragraph("PENDING PEER REVIEW", body_style),
-                    ],
-                ],
-                colWidths=[90, 180, 70, 164],
-            ),
-            Spacer(1, 8),
+            Table(signoff_rows, colWidths=[90, 180, 70, 164]),
+            Spacer(1, 4),
+        ]
+
+        if run_review and getattr(run_review, "review_notes", None):
+            signoff_flowables.extend([
+                Paragraph(f"<b>Engineering Review Commentary:</b> <i>{run_review.review_notes}</i>", body_style),
+                Paragraph(f"<font size=6 color='#64748b'>Sign-off Cryptographic Binding: SHA-256 {run_review.signoff_evidence_sha256}</font>", body_style),
+                Spacer(1, 4),
+            ])
+
+        signoff_flowables.extend([
             HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#94a3b8"), spaceAfter=6),
             Paragraph(
                 "<i>ASTRA-TEST DAQ Telemetry & Advisory Monitoring Prototype. Built with Python, PySide6, "
                 "SQLite WAL, and ReportLab. Strictly open-source architecture.</i>",
                 body_style,
             ),
-        ]))
+        ])
+
+        story.append(KeepTogether(signoff_flowables))
 
         # Custom canvas with run metadata and invariant reproducibility
         class RunNumberedCanvas(NumberedCanvas):

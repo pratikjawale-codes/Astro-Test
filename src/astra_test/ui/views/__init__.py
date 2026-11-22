@@ -15,6 +15,7 @@ from .run_analysis_view import RunAnalysisView
 from .run_comparison_view import RunComparisonView
 from .ml_advisory_view import MLAdvisoryView
 from .reports_view import ReportsView
+from .workflows_view import WorkflowsView
 from .admin_view import AdminAuditView
 from .ml_worker import MLEvaluationWorker
 
@@ -31,6 +32,7 @@ __all__ = [
     "RunComparisonView",
     "MLAdvisoryView",
     "ReportsView",
+    "WorkflowsView",
     "AdminAuditView",
     "MLEvaluationWorker",
 ]

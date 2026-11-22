@@ -1487,6 +1487,7 @@ class TelemetryRepository:
 
         return [
             ReportManifest(
+                report_id=str(row["report_id"]),
                 run_id=row["run_id"],
                 file_path=row["file_path"],
                 file_type=row["file_type"],
@@ -1509,6 +1510,7 @@ class TelemetryRepository:
 
         return [
             ReportManifest(
+                report_id=str(row["report_id"]),
                 run_id=row["run_id"],
                 file_path=row["file_path"],
                 file_type=row["file_type"],
