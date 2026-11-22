@@ -85,6 +85,10 @@ class AlarmEngine:
             if ev.lifecycle_status == EventLifecycleState.ACTIVE
         ]
 
+    def get_active_alarms(self) -> list[EventRecord]:
+        """Returns events currently in ACTIVE state (alias for active_events)."""
+        return self.active_events
+
     @property
     def acknowledged_events(self) -> list[EventRecord]:
         """Events currently in ACKNOWLEDGED state."""

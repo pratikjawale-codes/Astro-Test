@@ -48,6 +48,12 @@ class EventRecord(BaseModel):
     lifecycle_status: EventLifecycleState = Field(default=EventLifecycleState.ACTIVE)
     acknowledgement_actor: str | None = Field(default=None, description="Operator who acknowledged event")
     acknowledgement_timestamp: datetime | None = Field(default=None, description="UTC timestamp of acknowledgement")
+
+    @property
+    def message(self) -> str:
+        """Formatted human-readable event message."""
+        ch = f" on {self.channel_id}" if self.channel_id else ""
+        return f"{self.event_type}{ch}: observed {self.observed_value:.2f} (limit: {self.configured_limit:.2f})"
     review_actor: str | None = Field(default=None, description="Reviewing engineer who conducted post-test review")
     review_timestamp: datetime | None = Field(default=None, description="UTC timestamp of analytical review")
     review_note: str | None = Field(default=None, description="Post-test engineering evaluation notes")

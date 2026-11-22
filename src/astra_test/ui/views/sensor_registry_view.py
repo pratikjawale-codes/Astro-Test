@@ -150,6 +150,8 @@ class SensorRegistryView(BasePlaceholderView):
 
         if self.repository:
             try:
+                from astra_test.services.calibration_service import CalibrationService, CalibrationStatusEnum
+                cal_service = CalibrationService(self.repository)
                 self.repository.seed_synthetic_sensor_calibrations()
                 db_sensors = self.repository.get_sensors()
                 db_cals = {c["sensor_id"]: c for c in self.repository.get_calibration_records()}
@@ -167,7 +169,11 @@ class SensorRegistryView(BasePlaceholderView):
                         cal_cert = s.get("calibration_reference") or cal.get("calibration_id") or "MOCK-SYNTH-01"
                         due = s.get("calibration_due_date") or cal.get("valid_until") or "2028-12-31"
                         t_func = transfer_funcs.get(sid, "y = 1.0 * V + 0.0")
-                        status = "SYNTHETIC_MOCK (NO PHYSICAL CALIBRATION)" if s.get("is_synthetic", 1) else "VALIDATED"
+                        audit = cal_service.audit_sensor(sid)
+                        if s.get("is_synthetic", 1):
+                            status = f"SYNTHETIC_MOCK ({audit.status.value})"
+                        else:
+                            status = f"{audit.status.value} (Cert: {cal_cert})"
                         rows.append((
                             sid,
                             s.get("physical_quantity", "Unknown"),
@@ -188,7 +194,14 @@ class SensorRegistryView(BasePlaceholderView):
             for col, val in enumerate(data):
                 item = QTableWidgetItem(str(val))
                 if col == 8:  # Status
-                    if "SYNTHETIC_MOCK" in str(val):
+                    val_str = str(val).upper()
+                    if "EXPIRED" in val_str:
+                        item.setForeground(Qt.GlobalColor.red)
+                    elif "MISSING" in val_str:
+                        item.setForeground(Qt.GlobalColor.magenta)
+                    elif "NOT_YET_VALID" in val_str:
+                        item.setForeground(Qt.GlobalColor.yellow)
+                    elif "SYNTHETIC" in val_str:
                         item.setForeground(Qt.GlobalColor.cyan)
                     else:
                         item.setForeground(Qt.GlobalColor.green)

@@ -7,7 +7,7 @@
 [![UI: PySide6 6.12](https://img.shields.io/badge/GUI-PySide6%206.12%20%2F%20Qt%206.12-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.9-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 355 Passed](https://img.shields.io/badge/Tests-355%20passed%2C%200%20warnings-brightgreen.svg)]()
+[![Tests: 357 Passed](https://img.shields.io/badge/Tests-357%20passed%2C%200%20warnings-brightgreen.svg)]()
 [![Hardware: NI cDAQ](https://img.shields.io/badge/Hardware-NI%20cDAQ%20%26%20C%20Series-red.svg)]()
 [![Cost: $0 Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
 

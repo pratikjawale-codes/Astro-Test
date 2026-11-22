@@ -5,6 +5,7 @@ import logging
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from astra_test.acquisition.base_source import BaseAcquisitionSource
@@ -17,6 +18,7 @@ from astra_test.contracts.channel import get_default_synthetic_channels
 from astra_test.contracts.event import EventLifecycleState, EventRecord
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.run import RunState, TestRunRecord
+from astra_test.services.calibration_service import CalibrationService
 from astra_test.simulator.deterministic_simulator import DeterministicSimulator
 from astra_test.storage.connection import DatabaseManager
 from astra_test.storage.manifest_service import ManifestService
@@ -62,6 +64,7 @@ class TelemetryCoordinator(QObject):
         self.channels = get_default_synthetic_channels()
         self.db_manager = DatabaseManager(db_path=db_path)
         self.repository = TelemetryRepository(self.db_manager)
+        self.calibration_service = CalibrationService(self.repository)
         self.storage_worker = StorageWorker(self.repository)
         self.storage_worker.start()
 
@@ -132,6 +135,16 @@ class TelemetryCoordinator(QObject):
         # Sync channel configurations from source if available (e.g. from wide/tall CSV import)
         if hasattr(self.source, "channel_configs") and self.source.channel_configs:
             self.channels.update(self.source.channel_configs)
+
+        # SEN-04 Metrology Audit: Audit calibration validity for all active sensors
+        for ch in self.channels.values():
+            if ch.sensor_id:
+                audit = self.calibration_service.audit_sensor(ch.sensor_id)
+                if not audit.is_valid:
+                    logger.warning(
+                        "SEN-04 METROLOGY NOTICE: Sensor '%s' for channel '%s' calibration status: %s. %s",
+                        ch.sensor_id, ch.channel_id, audit.status.value, audit.flag_reason
+                    )
 
         # Link source file provenance and hash if acquiring from file/replay
         source_hashes: list[str] = []
@@ -756,3 +769,9 @@ class TelemetryCoordinator(QObject):
             "total_events": len(self.alarm_engine.all_events),
         }
         self.alarm_summary_updated.emit(summary)
+
+    def get_tsn_sync_report(self) -> Any:
+        """Returns structured IEEE 802.1AS TSN synchronization report if active adapter supports it."""
+        if hasattr(self.source, "adapter") and hasattr(self.source.adapter, "get_tsn_sync_report"):
+            return self.source.adapter.get_tsn_sync_report()
+        return None

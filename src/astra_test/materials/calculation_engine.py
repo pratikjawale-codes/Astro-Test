@@ -12,6 +12,7 @@ Implements preliminary engineering calculations:
 """
 
 import math
+from typing import Any
 from astra_test.contracts.calculation import (
     CalculationGateCheck,
     CalculationInputParam,
@@ -145,10 +146,13 @@ class EngineeringCalculationEngine:
         calc_type: CalculationType | str,
         material: MaterialRecord,
         inputs: dict[str, float],
+        sensor_id: str | None = None,
+        calibration_service: Any = None,
     ) -> CalculationResult:
         """
         Executes the specified calculation against the provided material record and inputs.
-        Evaluates G0-G6 gates and returns a complete CalculationResult.
+        Evaluates G0-G6 gates and optional G7 (SEN-04 Metrology Calibration) gate.
+        Returns a complete CalculationResult.
         """
         if isinstance(calc_type, str):
             calc_type = CalculationType(calc_type)
@@ -156,6 +160,27 @@ class EngineeringCalculationEngine:
         gates: list[CalculationGateCheck] = []
         assumptions: list[str] = []
         warnings: list[str] = []
+
+        # Gate G7: Metrology / Calibration Verification (SEN-04)
+        if sensor_id and calibration_service is not None:
+            cal_ok, cal_reason = calibration_service.gate_calculation(sensor_id, calc_type.value)
+            gates.append(
+                CalculationGateCheck(
+                    gate_id="G7",
+                    gate_name="Metrology & Calibration Gate (SEN-04)",
+                    passed=cal_ok,
+                    rejection_reason=None if cal_ok else cal_reason,
+                )
+            )
+            if not cal_ok:
+                return CalculationResult(
+                    calculation_id=calc_type,
+                    status=CalculationStatus.BLOCKED,
+                    material_id_used=material.material_id if material else None,
+                    gate_checks=gates,
+                    warnings=warnings + [cal_reason],
+                    disclaimer=cls.MANDATORY_DISCLAIMER,
+                )
 
         # Gate G0: Material Identity Verification
         g0_pass = material is not None and bool(material.material_id)
@@ -1193,9 +1218,9 @@ class EngineeringCalculationEngine:
                 disclaimer=cls.MANDATORY_DISCLAIMER,
             )
 
-        pressure = inputs.get("internal_pressure", 0.0)
-        radius = inputs.get("radius", 0.0)
-        thickness = inputs.get("wall_thickness", 0.0)
+        pressure = inputs.get("internal_pressure", inputs.get("pressure_pa", inputs.get("pressure", 0.0)))
+        radius = inputs.get("radius", inputs.get("radius_m", 0.0))
+        thickness = inputs.get("wall_thickness", inputs.get("thickness", inputs.get("thickness_m", 0.0)))
 
         g3_pass = (
             pressure >= 0.0

@@ -56,17 +56,28 @@ class EventTimelineWidget(BaseWorkspaceWidget):
         if not self.coordinator or not hasattr(self.coordinator, "alarm_engine"):
             return
 
-        events = self.coordinator.alarm_engine.get_active_alarms()
+        engine = self.coordinator.alarm_engine
+        if hasattr(engine, "get_active_alarms"):
+            events = engine.get_active_alarms()
+        elif hasattr(engine, "active_events"):
+            events = engine.active_events
+        else:
+            events = []
         if not events and hasattr(self.coordinator, "repository"):
             events = self.coordinator.repository.get_all_events(limit=25)
 
         self.table.setRowCount(len(events))
         for row_idx, ev in enumerate(events):
-            ts = ev.timestamp.strftime("%H:%M:%S") if hasattr(ev, "timestamp") else "---"
+            if hasattr(ev, "detected_timestamp") and ev.detected_timestamp:
+                ts = ev.detected_timestamp.strftime("%H:%M:%S")
+            elif hasattr(ev, "timestamp") and ev.timestamp:
+                ts = ev.timestamp.strftime("%H:%M:%S")
+            else:
+                ts = "---"
             sev = ev.severity.value if hasattr(ev.severity, "value") else str(ev.severity)
             ch = ev.channel_id or "SYSTEM"
             rule = ev.rule_id or "ALARM"
-            msg = ev.message or ""
+            msg = getattr(ev, "message", getattr(ev, "event_type", ""))
 
             self.table.setItem(row_idx, 0, QTableWidgetItem(ts))
 

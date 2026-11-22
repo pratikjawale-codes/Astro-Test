@@ -81,6 +81,12 @@ class OperationsOverviewView(QWidget):
 
         health_layout.addStretch(1)
 
+        self.lbl_tsn_health = QLabel("CLOCK SYNC: IEEE 802.1AS (LOCKED)")
+        self.lbl_tsn_health.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 600;")
+        health_layout.addWidget(self.lbl_tsn_health)
+
+        health_layout.addStretch(1)
+
         self.lbl_alarms_health = QLabel("ADVISORY EVENTS: 0 ACTIVE")
         self.lbl_alarms_health.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 600;")
         health_layout.addWidget(self.lbl_alarms_health)

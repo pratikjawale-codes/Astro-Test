@@ -211,6 +211,60 @@ class TestCalibrationServiceSEN04:
             # Cleanly close SQLite handle for Windows tempdir cleanup
             repo.db.connection.close()
 
+    def test_calculation_engine_gating_sen04(self, sample_valid_cert: CalibrationRecordContract):
+        from astra_test.materials.calculation_engine import EngineeringCalculationEngine
+        from astra_test.materials.seed_catalogue import get_material_record
+        from astra_test.contracts.calculation import CalculationType, CalculationStatus
+
+        svc = CalibrationService()
+        svc.register_calibration(sample_valid_cert)
+
+        mat = get_material_record("AL-6061-T6")
+        assert mat is not None
+
+        # 1. Calculation with valid sensor calibration succeeds
+        res_valid = EngineeringCalculationEngine.execute(
+            calc_type=CalculationType.THIN_WALL_PRESSURE_VESSEL_STRESS,
+            material=mat,
+            inputs={"internal_pressure": 2.0e6, "radius": 0.5, "wall_thickness": 0.005},
+            sensor_id="SENSOR-PT01",
+            calibration_service=svc,
+        )
+        assert res_valid.status in (CalculationStatus.CALCULATED, CalculationStatus.CALCULATED_WITH_ASSUMPTIONS)
+        g7 = next((g for g in res_valid.gate_checks if g.gate_id == "G7"), None)
+        assert g7 is not None
+        assert g7.passed is True
+
+        # 2. Calculation with missing sensor calibration is BLOCKED under SEN-04
+        res_blocked = EngineeringCalculationEngine.execute(
+            calc_type=CalculationType.THIN_WALL_PRESSURE_VESSEL_STRESS,
+            material=mat,
+            inputs={"internal_pressure": 2.0e6, "radius": 0.5, "wall_thickness": 0.005},
+            sensor_id="SENSOR-UNREGISTERED",
+            calibration_service=svc,
+        )
+        assert res_blocked.status == CalculationStatus.BLOCKED
+        g7_fail = next((g for g in res_blocked.gate_checks if g.gate_id == "G7"), None)
+        assert g7_fail is not None
+        assert g7_fail.passed is False
+        assert "CALCULATION BLOCKED [SEN-04]" in g7_fail.rejection_reason
+
+    def test_sensor_registry_view_ui_integration(self, qtbot):
+        from astra_test.ui.views.sensor_registry_view import SensorRegistryView
+        from astra_test.storage.connection import DatabaseManager
+        from astra_test.storage.repository import TelemetryRepository
+
+        db_mgr = DatabaseManager(":memory:")
+        repo = TelemetryRepository(db_mgr)
+        view = SensorRegistryView(repository=repo)
+        qtbot.addWidget(view)
+
+        # Verify table rows populated with audited metrology status
+        assert view.table.rowCount() >= 4
+        status_item = view.table.item(0, 8)
+        assert status_item is not None
+        assert "SYNTHETIC" in status_item.text() or "VALID" in status_item.text()
+
 
 # ==============================================================================
 # SEN-06: IEEE 1451.4 TEDS Parser & Raw Byte Preservation Tests

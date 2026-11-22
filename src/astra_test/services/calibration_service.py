@@ -116,6 +116,10 @@ class CalibrationService:
                 if rows:
                     r = rows[-1]  # Most recent
                     poly = json.loads(r.get("polynomial_coefficients_json", "[0.0, 1.0]"))
+                    if isinstance(poly, dict):
+                        poly = [float(poly.get("offset", 0.0)), float(poly.get("gain", 1.0))]
+                    elif not isinstance(poly, list):
+                        poly = [0.0, 1.0]
                     return CalibrationRecordContract(
                         calibration_id=r["calibration_id"],
                         sensor_id=r["sensor_id"],

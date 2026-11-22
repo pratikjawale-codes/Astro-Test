@@ -459,3 +459,14 @@ def get_seed_materials() -> dict[str, MaterialRecord]:
     )
 
     return materials
+
+
+def get_material_record(material_id: str) -> MaterialRecord | None:
+    """Retrieves a material record by exact ID or fuzzy key (e.g. 'AL-6061-T6')."""
+    materials = get_seed_materials()
+    if material_id in materials:
+        return materials[material_id]
+    for k, v in materials.items():
+        if material_id.upper() in k.upper():
+            return v
+    return None
