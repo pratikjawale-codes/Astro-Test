@@ -2,7 +2,7 @@
 
 **Document ID:** ARCH-ASTRA-002  
 **Version:** 2.0.0-FREEZE  
-**Status:** STAGE 1 DESIGN FREEZE  
+**Status:** APPROVED SYSTEM ARCHITECTURE  
 **Date:** 21 November 2026  
 **Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
 **Lead Architect:** Lead Software Architect & Systems Engineer  

@@ -2,7 +2,7 @@
 
 **Document ID:** SRS-ASTRA-002  
 **Version:** 2.0.0-FREEZE  
-**Status:** STAGE 1 DESIGN FREEZE  
+**Status:** APPROVED SYSTEM REQUIREMENTS SPECIFICATION  
 **Date:** 21 November 2026  
 **Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
 **Lead Architect:** Lead Software Architect & Systems Engineer  
@@ -95,7 +95,7 @@ Physical hardware integration is governed by the approved National Instruments (
 
 ### 3.10 Security, Supply Chain & Packaging
 * **REQ-SEC-001 (Priority: P1):** The application shall operate fully offline without external cloud dependencies or telemetry tracking. An offline Windows 11 installer shall be reproducible with a verified Software Bill of Materials (SBOM) and open-source license audit. Path traversal, symlinks, and untrusted file inputs shall be strictly validated.
-* **REQ-REL-001 (Priority: P1):** Release claims shall be strictly mapped to verifiable test evidence and measured hardware configurations. Blanket marketing parity claims (e.g. against DewesoftX) are prohibited; only explicit, test-verified workflow comparisons are permitted.
+* **REQ-REL-001 (Priority: P1):** Release claims shall be strictly mapped to verifiable test evidence and measured hardware configurations. Blanket marketing parity claims are prohibited; only explicit, test-verified engineering specifications are permitted.
 
 ---
 

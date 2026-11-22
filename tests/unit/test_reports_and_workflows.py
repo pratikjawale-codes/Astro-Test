@@ -1,10 +1,9 @@
-"""Automated acceptance test suite for Stage 11: Reports and Workflows.
+"""Automated acceptance test suite for Reports and Workflows.
 
 Governing Specifications:
 - Master Specification v2.0, Section 14 (Reporting, events, alarms and audit trail)
-- Master Specification v2.0, Page 18 (Stage 11: Reports and workflows)
 - REQ-SAFE-001 & REQ-SAFE-002: Strictly non-controlling; zero physical control outputs.
-- Stage 11 Exit Gate: "reports rebuild from archived inputs and workflow has no control outputs."
+- Rebuild Exit Gate: "reports rebuild from archived inputs and workflow has no control outputs."
 """
 
 import hashlib
@@ -44,17 +43,17 @@ from astra_test.workflows.sequencer import (
 @pytest.fixture
 def repo_with_test_run(tmp_path: Path):
     """Provides a fresh repository pre-seeded with a completed test run and measurement samples."""
-    db_file = tmp_path / "stage11_test.db"
+    db_file = tmp_path / "reports_workflows_test.db"
     db_mgr = DatabaseManager(db_path=db_file)
     repo = TelemetryRepository(db_mgr)
 
-    run_id = "RUN-STAGE11-PROPELLANT-001"
+    run_id = "RUN-PROPULSION-HOTFIRE-001"
     now_dt = datetime.now(timezone.utc)
 
     # Register Run
     test_run = TestRunRecord(
         run_id=run_id,
-        name="Hot-Fire Propulsion Burn — Stage 11 Test",
+        name="Hot-Fire Propulsion Burn — Verification Test",
         operator="Pratik Jawale (Lead Test Director)",
         software_version="0.1.0",
         test_plan_version="TP-PROPULSION-2026-001",
@@ -152,7 +151,7 @@ class TestSequencerSafetyInvariant:
 
 
 # ==============================================================================
-# 2. Workflow Sequencer Step Progression & Audit Tests (Stage 11)
+# 2. Workflow Sequencer Step Progression & Audit Tests
 # ==============================================================================
 
 class TestWorkflowSequencerProgression:
@@ -238,7 +237,7 @@ class TestWorkflowSequencerProgression:
 
 
 # ==============================================================================
-# 3. Run Review & Post-Run Sign-Off Service Tests (Stage 11)
+# 3. Run Review & Post-Run Sign-Off Service Tests
 # ==============================================================================
 
 class TestRunReviewService:
@@ -291,11 +290,11 @@ class TestRunReviewService:
 
 
 # ==============================================================================
-# 4. Report Rebuild from Archived Inputs Tests (Stage 11 Exit Gate)
+# 4. Report Rebuild from Archived Inputs Tests
 # ==============================================================================
 
 class TestReportRebuildExitGate:
-    """Verifies the Stage 11 Exit Gate: 'reports rebuild from archived inputs'."""
+    """Verifies the Exit Gate: 'reports rebuild from archived inputs'."""
 
     def test_generate_and_rebuild_report(self, repo_with_test_run, tmp_path: Path):
         repo, run_id = repo_with_test_run
@@ -317,7 +316,7 @@ class TestReportRebuildExitGate:
             run_id=run_id,
             template_type=ReportTemplateType.DETAILED_ENGINEERING,
             operator="Pratik Jawale",
-            title="ASTRA-TEST Stage 11 Rebuild Verification Report",
+            title="ASTRA-TEST Rebuild Verification Report",
             include_plots=True,
             generation_timestamp=fixed_time,
             output_path=out_pdf,
@@ -327,7 +326,7 @@ class TestReportRebuildExitGate:
         assert orig_manifest.file_size_bytes > 0
         assert orig_manifest.sha256_checksum == hashlib.sha256(out_pdf.read_bytes()).hexdigest()
 
-        # 3. Execute Stage 11 Exit Gate Rebuild
+        # 3. Execute Exit Gate Rebuild
         rebuilt_pdf, is_verified = generator.rebuild_report_from_manifest(
             orig_manifest,
             output_path=tmp_path / "rebuilt_report.pdf",
@@ -364,10 +363,10 @@ class TestReportRebuildExitGate:
 
 
 # ==============================================================================
-# 5. UI Integration Tests (Stage 11)
+# 5. UI Integration Tests
 # ==============================================================================
 
-class TestUIStage11Integration:
+class TestUIWorkflowsReportsIntegration:
     """Verifies WorkflowsView, TestRunsView tabs, and ReportsView rebuild button."""
 
     def test_workflows_view_ui(self, qtbot, repo_with_test_run):

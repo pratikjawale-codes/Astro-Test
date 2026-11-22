@@ -1,4 +1,4 @@
-"""Unit tests for FileInterchangeService facade (Stage 6).
+"""Unit tests for FileInterchangeService facade.
 
 Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
 Validates:

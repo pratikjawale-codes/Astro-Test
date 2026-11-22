@@ -1,4 +1,4 @@
-"""Comprehensive Unit & Integration Tests for Technical Reporting & Export Engine (Stage 8).
+"""Comprehensive Unit & Integration Tests for Technical Reporting & Export Engine.
 
 Verifies:
 - REQ-REP-001: Publication-ready PDF engineering test reports with ReportLab:
@@ -87,13 +87,13 @@ def repo(tmp_path: Path) -> TelemetryRepository:
 @pytest.fixture
 def populated_run(repo: TelemetryRepository) -> str:
     """Populates a complete test run with channels, measurements, derived records, events, rules, and audit logs."""
-    run_id = "RUN-REP-STAGE8-001"
+    run_id = "RUN-REP-VERIFY-001"
     now = datetime(2026, 11, 18, 14, 0, 0, tzinfo=timezone.utc)
 
     # 1. Test Run Master
     run = TestRunRecord(
         run_id=run_id,
-        name="Stage 8 Acceptance Test Run",
+        name="Technical Reporting Acceptance Test Run",
         operator="Pratik Jawale",
         test_plan_version="TP-REP-001",
         software_version="0.1.0",
@@ -105,7 +105,7 @@ def populated_run(repo: TelemetryRepository) -> str:
         total_missing=2,
         total_duplicates=1,
         total_events=1,
-        notes="Synthetic validation run for Stage 8 reporting engine",
+        notes="Synthetic validation run for reporting engine",
         is_synthetic=True,
     )
     repo.create_run(run)
@@ -265,7 +265,7 @@ def test_pdf_report_generation(repo: TelemetryRepository, populated_run: str, tm
     config = ReportConfig(
         run_id=populated_run,
         operator="Pratik Jawale",
-        title="ASTRA-TEST Stage 8 Verification Report",
+        title="ASTRA-TEST Verification Report",
         include_plots=True,
         include_events=True,
         include_stats=True,
@@ -1202,7 +1202,7 @@ def test_reports_view_ui_export_flow(qapp: QApplication, repo: TelemetryReposito
 
 def test_pdf_report_canonical_si_generation(repo: TelemetryRepository, populated_run: str, tmp_path: Path):
     """
-    CRITICAL ACCEPTANCE TEST (Stage 8 Canonical SI Integration):
+    CRITICAL ACCEPTANCE TEST (Canonical SI Reporting Integration):
     Verify PDF report generation with use_canonical_si=True renders
     canonical SI metrics and plots, and records manifest.
     """

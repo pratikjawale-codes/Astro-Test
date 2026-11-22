@@ -1,4 +1,4 @@
-"""Automated acceptance test suite for Stage 10: Timing & Sensor Maturity.
+"""Automated acceptance test suite for Timing & Sensor Maturity.
 
 Governing Specifications:
 - Master Specification v2.0, Section 8.3 & Section 9

@@ -1,4 +1,4 @@
-"""Unit tests for Stage 5: Deterministic Trigger Engine.
+"""Unit tests for Deterministic Trigger Engine.
 
 Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 8.2).
 Validates:

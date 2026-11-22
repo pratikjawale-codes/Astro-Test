@@ -1,4 +1,4 @@
-"""Unit tests for acquisition sources and ingestion pipeline (Stage 3)."""
+"""Unit tests for acquisition sources and ingestion pipeline."""
 
 import csv
 import time

@@ -1,7 +1,7 @@
-"""Unit and Integration Tests for Stage 12: Advisory ML & Historian.
+"""Unit and Integration Tests for Advisory ML & Historian Subsystems.
 
-Verifies Master Specification v2.0 Section 15 and Stage 12 Exit Gate:
-- Stage 12 Exit Gate: 'Exit: model card, data lineage, validation report and clear advisory UI.'
+Verifies Master Specification v2.0 Section 15:
+- Advisory ML Verification: model card, data lineage, validation report and clear advisory UI.
 - NIST/Mitchell principles for transparent Model Cards (intended use, out-of-scope, factors/limitations).
 - Data Lineage with cryptographic raw payload SHA-256 and run-level split validation (zero leakage).
 - Model Validation Reports with operating-point trade-offs and class imbalance reporting.
@@ -58,7 +58,7 @@ def qapp() -> QApplication:
 @pytest.fixture
 def repo(tmp_path: Path) -> TelemetryRepository:
     """Fixture providing an isolated disk-backed repository with v1.10.0 schema."""
-    db_file = tmp_path / "stage12_test.db"
+    db_file = tmp_path / "advisory_ml_historian_test.db"
     mgr = DatabaseManager(db_path=db_file)
     return TelemetryRepository(db_manager=mgr)
 
@@ -423,10 +423,10 @@ def test_historian_service_class_imbalance_calculation(repo: TelemetryRepository
 
 
 # =============================================================================
-# 4. Telemetry Repository Stage 12 Persistence Tests
+# 4. Telemetry Repository Advisory ML Persistence Tests
 # =============================================================================
 
-def test_repository_stage12_persistence_roundtrips(repo: TelemetryRepository):
+def test_repository_advisory_ml_persistence_roundtrips(repo: TelemetryRepository):
     """Verifies SQLite v1.10.0 persistence for ModelCard, DataLineage, and ModelValidationReport."""
     # 1. Model Card
     card = ModelCard(
@@ -496,7 +496,7 @@ def test_repository_stage12_persistence_roundtrips(repo: TelemetryRepository):
 # 5. UI & Integration Tests
 # =============================================================================
 
-def test_ml_advisory_view_stage12_tabs_and_controls(sample_runs_with_measurements, qapp: QApplication):
+def test_ml_advisory_view_tabs_and_controls(sample_runs_with_measurements, qapp: QApplication):
     """Verifies MLAdvisoryView 3-tab layout, Model Card inspector, and RUL Gate interaction."""
     repo, run_train, run_test = sample_runs_with_measurements
 
@@ -551,8 +551,8 @@ def test_ml_advisory_view_stage12_tabs_and_controls(sample_runs_with_measurement
     view.close()
 
 
-def test_telemetry_coordinator_stage12_integration(repo: TelemetryRepository):
-    """Verifies TelemetryCoordinator initializes HistorianService and exposes Stage 12 APIs."""
+def test_telemetry_coordinator_historian_integration(repo: TelemetryRepository):
+    """Verifies TelemetryCoordinator initializes HistorianService and exposes historian APIs."""
     coord = TelemetryCoordinator(db_path=repo.db.db_path)
     assert hasattr(coord, "historian_service")
     assert isinstance(coord.historian_service, HistorianService)
@@ -599,10 +599,10 @@ def test_pdf_report_includes_section15_governance(sample_runs_with_measurements,
 
     # Generate PDF report
     generator = PDFReportGenerator(repository=repo)
-    out_pdf = tmp_path / "stage12_report.pdf"
+    out_pdf = tmp_path / "advisory_ml_report.pdf"
     cfg = ReportConfig(
         run_id=run_test,
-        title="Stage 12 Advisory ML Verification Report",
+        title="Advisory ML Verification Report",
         operator="Test Lead",
         output_path=out_pdf,
     )

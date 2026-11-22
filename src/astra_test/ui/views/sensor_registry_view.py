@@ -30,7 +30,7 @@ class SensorRegistryView(BasePlaceholderView):
         super().__init__(
             view_title="Sensor & Calibration Registry",
             description="Registry of physical and synthetic sensors, calibration certificate versions, polynomial coefficients, uncertainty records, and calibration expiration tracking.",
-            target_stage="Stage 4 (SQLite Persistence)",
+            target_stage="Sensor Metrology & Calibration",
             requirements=["REQ-VAL-002", "REQ-DB-001"],
             parent=parent,
         )

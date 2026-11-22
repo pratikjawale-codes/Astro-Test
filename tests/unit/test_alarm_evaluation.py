@@ -1,5 +1,5 @@
 """
-Stage 6 Verification & Acceptance Test Suite: Advisory Alarm & Event Management Engine.
+Verification & Acceptance Test Suite: Advisory Alarm & Event Management Engine.
 
 Verifies:
 - REQ-ALM-001: Deterministic evaluation of High/Low Threshold, Rate of Change (ROC),
@@ -33,7 +33,7 @@ def _create_sample(
     val: float,
     ts: datetime,
     seq: int = 1,
-    run_id: str = "RUN-STAGE6-01",
+    run_id: str = "RUN-ALARM-01",
 ) -> MeasurementRecord:
     """Helper creating a valid MeasurementRecord fixture."""
     is_finite = math.isfinite(val)
@@ -57,7 +57,7 @@ def _create_sample(
     )
 
 
-def test_stage6_high_threshold_persistence_and_spike_rejection():
+def test_high_threshold_persistence_and_spike_rejection():
     """
     REQ-ALM-001, REQ-ALM-002: Verify that transient spikes (< persistence) are rejected,
     and sustained violations (>= persistence) trigger an ACTIVE alarm.
@@ -71,7 +71,7 @@ def test_stage6_high_threshold_persistence_and_spike_rejection():
         persistence_seconds=0.2,  # 200 ms
         hysteresis_value=200.0,
     )
-    engine = AlarmEngine(rules=[rule], run_id="RUN-STAGE6-01")
+    engine = AlarmEngine(rules=[rule], run_id="RUN-ALARM-01")
     t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
 
     # 1. Nominal telemetry (5000 kPa)
@@ -110,7 +110,7 @@ def test_stage6_high_threshold_persistence_and_spike_rejection():
     assert len(engine.active_events) == 1
 
 
-def test_stage6_hysteresis_deadband_anti_chatter():
+def test_hysteresis_deadband_anti_chatter():
     """
     REQ-ALM-002: Verify hysteresis deadband prevents alarm chattering.
     Value must cross strictly below (threshold - hysteresis) before clearing.
@@ -124,7 +124,7 @@ def test_stage6_hysteresis_deadband_anti_chatter():
         persistence_seconds=0.0,
         hysteresis_value=300.0,  # Must drop <= 6700.0 to clear
     )
-    engine = AlarmEngine(rules=[rule], run_id="RUN-STAGE6-01")
+    engine = AlarmEngine(rules=[rule], run_id="RUN-ALARM-01")
     t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
 
     # 1. Trigger alarm (7200 > 7000)
@@ -151,7 +151,7 @@ def test_stage6_hysteresis_deadband_anti_chatter():
     assert len(engine.cleared_events) == 1
 
 
-def test_stage6_non_finite_sample_protection():
+def test_non_finite_sample_protection():
     """
     REQ-ALM-002: Verify that non-finite samples (NaN / Inf) do NOT falsely clear an active alarm.
     A corrupted sample cannot prove that physical conditions have safely normalized.
@@ -165,7 +165,7 @@ def test_stage6_non_finite_sample_protection():
         persistence_seconds=0.0,
         hysteresis_value=200.0,
     )
-    engine = AlarmEngine(rules=[rule], run_id="RUN-STAGE6-01")
+    engine = AlarmEngine(rules=[rule], run_id="RUN-ALARM-01")
     t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
 
     # Trigger alarm (7500 > 7000)
@@ -190,7 +190,7 @@ def test_stage6_non_finite_sample_protection():
     assert len(engine.active_events) == 0
 
 
-def test_stage6_rate_of_change_alarm_and_sliding_window():
+def test_rate_of_change_alarm_and_sliding_window():
     """
     REQ-ALM-001: Verify Rate-of-Change (ROC_HIGH) detection over sliding window.
     """
@@ -204,7 +204,7 @@ def test_stage6_rate_of_change_alarm_and_sliding_window():
         hysteresis_value=300.0,
         window_seconds=0.5,
     )
-    engine = AlarmEngine(rules=[rule], run_id="RUN-STAGE6-01")
+    engine = AlarmEngine(rules=[rule], run_id="RUN-ALARM-01")
     t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
 
     # Initial sample: 5000 kPa
@@ -226,7 +226,7 @@ def test_stage6_rate_of_change_alarm_and_sliding_window():
     assert clr[0].lifecycle_status == EventLifecycleState.CLEARED
 
 
-def test_stage6_sensor_flatline_detection_and_recovery():
+def test_sensor_flatline_detection_and_recovery():
     """
     REQ-ALM-001: Verify Sensor Flatline detection when variance < threshold,
     and automatic clearing when signal variability resumes.
@@ -241,7 +241,7 @@ def test_stage6_sensor_flatline_detection_and_recovery():
         hysteresis_value=0.05,
         window_seconds=1.0,
     )
-    engine = AlarmEngine(rules=[rule], run_id="RUN-STAGE6-01")
+    engine = AlarmEngine(rules=[rule], run_id="RUN-ALARM-01")
     t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
 
     # Feed 6 identical constant samples (zero variance)
@@ -267,7 +267,7 @@ def test_stage6_sensor_flatline_detection_and_recovery():
     assert len(engine.active_events) == 0
 
 
-def test_stage6_channel_dropout_and_start_time_watchdog():
+def test_channel_dropout_and_start_time_watchdog():
     """
     REQ-ALM-001: Verify Channel Dropout watchdog triggers when no sample received
     within rule timeout, both from run start time and after previous sample.
@@ -280,13 +280,13 @@ def test_stage6_channel_dropout_and_start_time_watchdog():
         threshold_value=1.5,  # 1.5s timeout
         persistence_seconds=0.0,
     )
-    engine = AlarmEngine(rules=[rule], run_id="RUN-STAGE6-01")
+    engine = AlarmEngine(rules=[rule], run_id="RUN-ALARM-01")
     t_start = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
 
     # 1. Run starts, but CH-002 sends no samples for 2.0s (> 1.5s timeout)
     trig, _ = engine.evaluate_dropout(
         current_time=t_start + timedelta(seconds=2.0),
-        run_id="RUN-STAGE6-01",
+        run_id="RUN-ALARM-01",
         run_start_time=t_start,
     )
     assert len(trig) == 1
@@ -302,7 +302,7 @@ def test_stage6_channel_dropout_and_start_time_watchdog():
     assert len(engine.active_events) == 0
 
 
-def test_stage6_lifecycle_state_machine_strict_enforcement():
+def test_lifecycle_state_machine_strict_enforcement():
     """
     REQ-ALM-003: Strict state machine validation:
     ACTIVE -> ACKNOWLEDGED -> CLEARED -> REVIEWED
@@ -317,7 +317,7 @@ def test_stage6_lifecycle_state_machine_strict_enforcement():
         persistence_seconds=0.0,
         hysteresis_value=100.0,
     )
-    engine = AlarmEngine(rules=[rule], run_id="RUN-STAGE6-01")
+    engine = AlarmEngine(rules=[rule], run_id="RUN-ALARM-01")
     t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
 
     # 1. Trigger ACTIVE
@@ -381,7 +381,7 @@ def test_stage6_lifecycle_state_machine_strict_enforcement():
         engine.acknowledge_event(eid, actor="Operator")
 
 
-def test_stage6_run_finalization_clears_active_events():
+def test_run_finalization_clears_active_events():
     """
     REQ-ALM-003: Verify that when a test stand shuts down / completes a run,
     any remaining ACTIVE or ACKNOWLEDGED events are transitioned to CLEARED
@@ -420,17 +420,17 @@ def test_stage6_run_finalization_clears_active_events():
     assert reviewed.lifecycle_status == EventLifecycleState.REVIEWED
 
 
-def test_stage6_end_to_end_audit_and_persistence(qapp: QApplication, tmp_path: Path):
+def test_end_to_end_audit_and_persistence(qapp: QApplication, tmp_path: Path):
     """
     NFR-005, REQ-ALM-003: End-to-end integration test verifying that:
     1. Alarm triggering, acknowledgement, clearing, and review persist to SQLite.
     2. Audit logs record RUN_START, ALARM_ACK, ALARM_REVIEW, and RUN_STOP.
     3. Reopening database reloads all events and audit trail with 100% fidelity.
     """
-    db_file = tmp_path / "stage6_audit_test.db"
+    db_file = tmp_path / "alarm_evaluation_test.db"
     coordinator = TelemetryCoordinator(db_path=db_file)
 
-    run_id = coordinator.start_new_run(run_name="Stage 6 Lifecycle Run", operator="Flight Operator 01")
+    run_id = coordinator.start_new_run(run_name="Alarm Lifecycle Verification Run", operator="Flight Operator 01")
     assert run_id.startswith("RUN-")
 
     t0 = datetime.now(timezone.utc)

@@ -2,7 +2,7 @@
 
 **Document ID:** TP-ASTRA-002  
 **Version:** 2.0.0-FREEZE  
-**Status:** STAGE 1 DESIGN FREEZE  
+**Status:** APPROVED SYSTEM TEST STRATEGY  
 **Date:** 21 November 2026  
 **Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
 **Lead Architect:** Lead Software Architect & Systems Engineer  
@@ -18,7 +18,7 @@ The ASTRA-TEST verification framework enforces strict engineering discipline:
    * **After Every Stage:** Execute a formal **Two-Pass Verification Protocol**:
      * **Verification Pass 1:** Complete audit of all stage artifacts, source code, data contracts, and safety boundaries against the governing specification.
      * **Verification Pass 2:** Complete execution of the automated warning-strict test suite (`uv run pytest -W error::UserWarning -W error::DeprecationWarning`) and git tree integrity check. If incomplete or failing, resolve immediately before proceeding.
-   * **Every 3 Stages (Stages 3, 6, 9, 12):** Perform a comprehensive, deep gap analysis across all project layers, comparing implementation against DewesoftX workflows and master specification requirements. All discovered gaps must be resolved before proceeding to subsequent stages.
+   * **Continuous Gap Auditing:** Perform comprehensive gap analysis across all project layers, comparing implementation against master specification requirements and aerospace metrology standards. All discovered gaps must be resolved before proceeding.
 3. **Mandatory Evidence Records:** Every test claim must record: requirement ID, git commit hash, changed files, dependency versions, exact CLI command, test input fixture, expected vs. observed output, host environment, and exit code.
 
 ---

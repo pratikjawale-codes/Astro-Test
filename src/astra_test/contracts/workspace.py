@@ -164,7 +164,7 @@ def get_default_workspaces() -> list[WorkspaceConfig]:
 
     # 3. Metrology & Trigger Workspace: Tabular + Scope Trigger + Calibration + Diagnostics
     ws_metrology = WorkspaceConfig(
-        workspace_id="WS-METROLOGY-AUDIT",
+        workspace_id="WS-METROLOGY-CALIBRATION",
         name="03. Metrology, Triggers & Calibration",
         description="Tabular telemetry stream, deterministic trigger capture inspection, and calibration certificate records.",
         created_at_utc=now,

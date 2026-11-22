@@ -1,8 +1,8 @@
-"""Comprehensive Acceptance & Reconciliation Tests for Stage 3:
+"""Comprehensive Acceptance & Reconciliation Tests for
 Acquisition Adapter Interface & Validation Pipeline.
 
 Verifies:
-1. Known synthetic stream reconciles 100% with validated records (Stage 3 Exit Criterion).
+1. Known synthetic stream reconciles 100% with validated records (Reconciliation Exit Criterion).
 2. Raw data immutability (REQ-VAL-002): raw values, raw units, and timestamps are unchanged during validation.
 3. Quality status bitmask and QualityFlag enum synchronization for all 10 quality classifications (REQ-VAL-003).
 4. Schema validation rejection and error metric counting (REQ-VAL-001).
@@ -32,11 +32,11 @@ from astra_test.validation.validation_policy import ValidationPolicy
 
 
 # -----------------------------------------------------------------------------
-# 1. Known Synthetic Stream Reconciliation (Stage 3 Exit Criterion)
+# 1. Known Synthetic Stream Reconciliation (Reconciliation Exit Criterion)
 # -----------------------------------------------------------------------------
 def test_known_synthetic_stream_reconciles_with_validated_records():
     """
-    CRITICAL ACCEPTANCE TEST (Stage 3 Exit Gate):
+    CRITICAL ACCEPTANCE TEST (Acquisition Reconciliation Exit Gate):
     Verify that a known deterministic synthetic stream flows through SimulatorSource,
     passes IngestionPipeline and ValidationEngine, and 100% of samples reconcile with
     expected values, sequence numbers, and quality defect flags.

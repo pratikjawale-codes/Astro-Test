@@ -11,7 +11,7 @@
 
 ## 1. Scope & Purpose
 
-In accordance with the Stage 13 Exit Gate (*"release scorecard signed; all residual limitations explicit"*), this document formally identifies, enumerates, and defines the technical boundaries, unverified operational zones, hardware limitations, and non-negotiable safety restrictions of ASTRA-TEST v1.0.0.
+In accordance with the Release Readiness Gate (*"release scorecard signed; all residual limitations explicit"*), this document formally identifies, enumerates, and defines the technical boundaries, unverified operational zones, hardware limitations, and non-negotiable safety restrictions of ASTRA-TEST v1.0.0.
 
 Engineers, test conductors, and operators **must review and respect these boundaries** prior to deploying ASTRA-TEST on any rocket test stand, pressure vessel test bay, or thermal-vacuum facility.
 
@@ -28,7 +28,7 @@ Engineers, test conductors, and operators **must review and respect these bounda
 * **Supported Models:** Hardware acquisition via NI-DAQmx is tested and validated exclusively for:
   - Chassis: NI CompactDAQ Ethernet/USB (cDAQ-9177, cDAQ-9187, cDAQ-9189).
   - Modules: NI 9205 (Voltage), NI 9213 (Thermocouple), NI 9237 (Bridge/Strain), NI 9216/9217 (RTD), NI 9234 (IEPE Vibration).
-* **Unsupported Hardware:** PXI/PXIe chassis, SCXI chassis, FieldPoint, third-party USB DAQ devices (Measurement Computing, LabJack, Advantech), and Dewesoft Sirius/Krypton hardware are **not supported** in v1.0.0.
+* **Unsupported Hardware:** PXI/PXIe chassis, SCXI chassis, FieldPoint, and third-party unsupported proprietary DAQ hardware are **not supported** in v1.0.0.
 * **Driver Prerequisite:** Hardware streaming requires the National Instruments NI-DAQmx Runtime driver (v21.0 or higher) installed on the host OS. When the driver or chassis is absent, ASTRA-TEST gracefully falls back to deterministic simulation.
 
 ### 2.3 Timing & Synchronization Boundaries

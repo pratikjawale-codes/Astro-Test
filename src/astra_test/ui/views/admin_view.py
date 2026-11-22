@@ -41,7 +41,7 @@ class AdminAuditView(BasePlaceholderView):
         super().__init__(
             view_title="Administration & Audit Trail",
             description="Immutable audit log viewer showing user actions, configuration modifications, run state transitions, alarm acknowledgements, software build environment, and system diagnostics.",
-            target_stage="Stage 4 (SQLite Persistence) & Stage 10 (Hardening)",
+            target_stage="Administration & Persistence",
             requirements=["NFR-005", "REQ-DB-001"],
             parent=parent,
         )

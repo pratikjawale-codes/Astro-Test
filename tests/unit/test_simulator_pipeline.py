@@ -1,4 +1,4 @@
-"""Unit and acceptance tests for Stage 2 review gap closures.
+"""Unit and acceptance tests for simulator pipeline and rate derivation.
 
 Verifies:
 1. Simulator sequence delayed samples draining and pending status tracking (zero data loss).

@@ -1,5 +1,5 @@
 """
-Stage 5 Verification & Acceptance Test Suite: Live Desktop Monitoring & UI Components.
+Verification & Acceptance Test Suite: Live Desktop Monitoring & UI Components.
 
 Verifies:
 - REQ-UI-001: PySide6 GUI responsive navigation and event-loop non-blocking.
@@ -22,7 +22,7 @@ from astra_test.ui.plots.live_plot_widget import LivePlotWidget
 from astra_test.ui.views.live_monitoring_view import LiveMonitoringView
 
 
-def test_stage5_4channel_high_throughput_plotting(qapp: QApplication):
+def test_4channel_high_throughput_plotting(qapp: QApplication):
     """
     NFR-002: Verify that LiveMonitoringView comfortably buffers and renders 4 channels
     streaming at 100 samples/sec without frame drops or GUI thread blocking.
@@ -65,7 +65,7 @@ def test_stage5_4channel_high_throughput_plotting(qapp: QApplication):
     view.close()
 
 
-def test_stage5_time_window_switching(qapp: QApplication):
+def test_time_window_switching(qapp: QApplication):
     """
     REQ-UI-002: Verify rolling time window switching (5s, 10s, 30s, 60s) updates all 4 plots.
     """
@@ -98,7 +98,7 @@ def test_stage5_time_window_switching(qapp: QApplication):
     view.close()
 
 
-def test_stage5_raw_vs_engineering_unit_toggling(qapp: QApplication):
+def test_raw_vs_engineering_unit_toggling(qapp: QApplication):
     """
     REQ-UI-002: Verify raw vs. engineering unit toggling updates plot titles,
     Y-axis labels, curve data buffers, and cursor readouts across all channels.
@@ -150,7 +150,7 @@ def test_stage5_raw_vs_engineering_unit_toggling(qapp: QApplication):
     view.close()
 
 
-def test_stage5_auto_ranging_y_axis(qapp: QApplication):
+def test_auto_ranging_y_axis(qapp: QApplication):
     """
     REQ-UI-002: Verify auto-ranging controls on single plot and all plots.
     """
@@ -170,7 +170,7 @@ def test_stage5_auto_ranging_y_axis(qapp: QApplication):
     view.close()
 
 
-def test_stage5_crosshair_cursor_inspection(qapp: QApplication):
+def test_crosshair_cursor_inspection(qapp: QApplication):
     """
     REQ-UI-002: Verify interactive crosshair lines and coordinate readout precision.
     """
@@ -195,7 +195,7 @@ def test_stage5_crosshair_cursor_inspection(qapp: QApplication):
     plot.close()
 
 
-def test_stage5_stale_stream_protection_and_muting(qapp: QApplication):
+def test_stale_stream_protection_and_muting(qapp: QApplication):
     """
     REQ-VAL-004: Verify stale indicators and value muting on dropout.
     Last-known-value must never be misrepresented as current telemetry.
@@ -259,7 +259,7 @@ def test_stage5_stale_stream_protection_and_muting(qapp: QApplication):
     view.close()
 
 
-def test_stage5_pause_and_clear_controls(qapp: QApplication):
+def test_pause_and_clear_controls(qapp: QApplication):
     """
     REQ-UI-002: Verify pause/inspect freezing and clear plots action.
     """

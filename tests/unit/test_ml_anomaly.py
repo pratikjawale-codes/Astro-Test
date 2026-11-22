@@ -1,4 +1,4 @@
-"""Comprehensive Unit & Integration Tests for Exploratory ML Anomaly Detection Engine (Stage 9).
+"""Comprehensive Unit & Integration Tests for Exploratory ML Anomaly Detection Engine.
 
 Verifies:
 - REQ-ML-001: Level 2 Statistical Baseline (Z-score / MAD) & Level 4 Unsupervised Isolation Forest.
@@ -351,7 +351,7 @@ def test_ml_evaluations_sqlite_persistence_and_retrieval(repo: TelemetryReposito
     repo.create_run(run)
 
     metrics = MLEvaluationMetrics(
-        model_name="IsolationForest_Stage9",
+        model_name="IsolationForest_Baseline",
         model_type=MLModelType.ISOLATION_FOREST,
         model_version="1.0.0",
         baseline_run_id="RUN-BASELINE-01",
@@ -382,7 +382,7 @@ def test_ml_evaluations_sqlite_persistence_and_retrieval(repo: TelemetryReposito
     assert len(evaluations) == 1
     retrieved = evaluations[0]
 
-    assert retrieved.model_name == "IsolationForest_Stage9"
+    assert retrieved.model_name == "IsolationForest_Baseline"
     assert retrieved.model_type == MLModelType.ISOLATION_FOREST
     assert retrieved.baseline_run_id == "RUN-BASELINE-01"
     assert retrieved.evaluation_run_id == "RUN-PERSIST-ML"
@@ -610,7 +610,7 @@ def test_pdf_report_and_csv_bundle_ml_integration(repo: TelemetryRepository, tmp
 
     # Persist an ML evaluation
     ml_eval = MLEvaluationMetrics(
-        model_name="IsolationForest_Stage9",
+        model_name="IsolationForest_Baseline",
         model_type=MLModelType.ISOLATION_FOREST,
         model_version="1.0.0",
         baseline_run_id=run_id,
@@ -703,7 +703,7 @@ def test_pdf_report_and_csv_bundle_ml_integration(repo: TelemetryRepository, tmp
             assert "ground_truth_provenance" in header
 
             row = next(reader)
-            assert row[0] == "IsolationForest_Stage9"
+            assert row[0] == "IsolationForest_Baseline"
             assert row[1] == "ISOLATION_FOREST"
             assert row[5] == "CH-PRESS-01"
             assert row[6] == f"DISTINCT_SYNTHETIC_RUN: {run_id}"
@@ -1268,7 +1268,7 @@ def test_ml_worker_explicit_fault_injection_intervals_satisfy_gate(repo: Telemet
 
 def test_ml_anomaly_detection_canonical_si_mode():
     """
-    CRITICAL ACCEPTANCE TEST (Stage 9 Canonical SI Integration):
+    CRITICAL ACCEPTANCE TEST (Canonical SI Integration):
     Verify that ML anomaly detectors (IsolationForest & StatisticalZScore)
     operate seamlessly on canonical SI values (e.g. Pa vs kPa), correctly
     extracting canonical_value and yielding consistent anomaly detection.

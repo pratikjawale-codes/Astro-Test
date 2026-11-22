@@ -1,4 +1,4 @@
-"""Comprehensive unit tests verifying Stage 10 auditor review remediations (Part 2).
+"""Comprehensive unit tests verifying telemetry precision and admin views.
 
 Verifies:
 1. Ingestion Queue Drops & Incomplete Run Status Abort

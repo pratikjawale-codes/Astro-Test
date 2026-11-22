@@ -1,4 +1,4 @@
-"""Unit tests for Stage 7 Signal Analysis, Statistics, and Welch Spectral Estimation."""
+"""Unit tests for Signal Analysis, Statistics, and Welch Spectral Estimation."""
 
 import math
 from datetime import datetime, timezone, timedelta
@@ -58,7 +58,7 @@ def _create_synthetic_record(
 
 def test_signal_statistics_against_reference_values():
     """
-    CRITICAL ACCEPTANCE TEST (REQ-009, Stage 7 Exit Gate):
+    CRITICAL ACCEPTANCE TEST (REQ-009, Analytical Verification Gate):
     Verify that summary statistics match independent reference values within
     Table 3 allowable numerical tolerances:
     - Arithmetic Mean: Rel Tol 10^-9

@@ -1,4 +1,4 @@
-"""Unit tests for Stage 6 Advisory Alarm & Event Management Engine."""
+"""Unit tests for Advisory Alarm & Event Management Engine."""
 
 from datetime import datetime, timezone, timedelta
 import pytest

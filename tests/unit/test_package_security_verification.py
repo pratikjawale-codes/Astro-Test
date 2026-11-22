@@ -1,7 +1,7 @@
-"""Automated Release Hardening & Verification Suite (Stage 13).
+"""Automated Release Hardening & Verification Suite.
 
-Verifies Master Specification v2.0 Page 18 Exit Gate:
-- Stage 13 Exit Gate: 'Exit: release scorecard signed; all residual limitations explicit.'
+Verifies Master Specification v2.0 System Release Exit Gate:
+- Release Exit Gate: 'Exit: release scorecard signed; all residual limitations explicit.'
 - Offline wheel packaging and entrypoint integrity (REQ-SEC-001).
 - Software Bill of Materials (SBOM) CycloneDX v1.5 schema validation.
 - Dependency license compliance check (zero non-permissive GPL-v3 viral contamination).
@@ -35,7 +35,7 @@ from astra_test.storage.storage_worker import StorageWorker
 @pytest.fixture
 def repo(tmp_path: Path) -> TelemetryRepository:
     """Fixture providing an isolated disk-backed repository."""
-    db_file = tmp_path / "stage13_test.db"
+    db_file = tmp_path / "security_verification_test.db"
     mgr = DatabaseManager(db_path=db_file)
     return TelemetryRepository(db_manager=mgr)
 
@@ -141,9 +141,9 @@ def test_release_scorecard_completeness_and_verdict():
     for i in range(1, 7):
         assert f"SEN-0{i}" in content
 
-    # Verify exit gates Stages 0-13
+    # Verify exit gates MS-01 through MS-14
     for s in range(14):
-        assert f"Stage {s}" in content
+        assert f"MS-{s+1:02d}" in content
 
     # Verify signatures
     assert "Lead Software Architect" in content

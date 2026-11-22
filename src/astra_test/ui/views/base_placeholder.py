@@ -19,14 +19,16 @@ class BasePlaceholderView(QWidget):
         self,
         view_title: str,
         description: str,
-        target_stage: str,
-        requirements: list[str],
+        target_stage: str = "Production",
+        requirements: list[str] | None = None,
         parent: QWidget | None = None,
+        subsystem: str | None = None,
     ) -> None:
         super().__init__(parent)
         self.view_title = view_title
-        self.target_stage = target_stage
-        self.requirements = requirements
+        self.subsystem = subsystem or target_stage
+        self.target_stage = self.subsystem
+        self.requirements = requirements or []
 
         layout = QVBoxLayout(self)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -51,14 +53,14 @@ class BasePlaceholderView(QWidget):
         desc_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         card_layout.addWidget(desc_label)
 
-        # Roadmap badge
-        stage_badge = QLabel(f"Scheduled Implementation: {target_stage}")
+        # Subsystem badge
+        stage_badge = QLabel(f"Subsystem: {self.subsystem}")
         stage_badge.setObjectName("stageBadge")
         stage_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         card_layout.addWidget(stage_badge)
 
         # Requirements list
-        reqs_str = ", ".join(requirements)
+        reqs_str = ", ".join(self.requirements)
         reqs_label = QLabel(f"Governing Requirements: {reqs_str}")
         reqs_label.setObjectName("reqsLabel")
         reqs_label.setAlignment(Qt.AlignmentFlag.AlignCenter)

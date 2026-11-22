@@ -45,7 +45,7 @@ class AcquisitionSetupView(BasePlaceholderView):
         super().__init__(
             view_title="Acquisition Setup & Channel Mapping",
             description="Hardware and synthetic source configuration, transducer channel mapping, sampling rates, CSV replay validation, and ground-truth entry.",
-            target_stage="Stage 2 (Simulator) & Stage 3 (Acquisition)",
+            target_stage="Acquisition Pipeline & Simulator",
             requirements=["REQ-SIM-001", "REQ-SIM-002", "REQ-VAL-001"],
             parent=parent,
         )

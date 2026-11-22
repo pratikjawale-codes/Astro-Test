@@ -2,7 +2,7 @@
 
 **Document ID:** DB-ASTRA-001  
 **Version:** 1.0.0-APPROVED  
-**Status:** CONFIRMED & APPROVED (Stage 0 Approved by Project Owner)  
+**Status:** CONFIRMED & APPROVED  
 **Date:** 18 November 2026  
 **Author:** Lead Software & Systems Engineer (Coding Agent)  
 **Governance Authority:** ASTRA-TEST Persistence Architecture Baseline

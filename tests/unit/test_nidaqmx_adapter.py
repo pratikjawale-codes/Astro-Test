@@ -1,4 +1,4 @@
-"""Comprehensive verification test suite for National Instruments DAQmx adapter (Stage 9).
+"""Comprehensive verification test suite for National Instruments DAQmx adapter.
 
 Governing Specifications:
 - ASTRA-MASTER-PY-DAQ-002, Section 8.1 & Decision 4 (DEC-004)

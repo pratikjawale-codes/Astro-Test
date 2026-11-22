@@ -73,34 +73,30 @@ Measured directly on the host development workstation:
 
 ---
 
-## 5. Development Roadmap & Stage Gates
+## 5. Architectural Subsystems & Functional Capabilities
 
-Governed by `ASTRA_TEST_Development_Ready_Master_Specification_v2.0` (`ASTRA-MASTER-PY-DAQ-002`):
+The platform is structured into modular functional subsystems:
 
-| Stage | Name | Key Deliverables | Status |
-| :---: | :--- | :--- | :---: |
-| **0** | **Baseline Freeze & Audit** | Clean commit checkpoint, full test baseline (244 tests passing), benchmarks, Decisions 1–5 approved. | **COMPLETED & APPROVED** |
-| **1** | **Requirements & Design Freeze** | Comprehensive SRS v2.0, Data Contracts, Architecture, RTM, Decisions Register, and Test Strategy. | **STAGE 1 COMPLETE (FROZEN)** |
-| **2** | **Safe Refactor & Cleanup** | Establish modular monolith layer boundaries, read-only `AcquisitionAdapter` protocol, eliminate unreferenced imports, add 9 architecture boundary tests. | **STAGE 2 COMPLETE (VERIFIED)** |
-| **3** | **CSV & Channel Integrity** | Wide CSV unpivoting (GAP-01), dynamic SQLite channel auto-registration (GAP-02), schema preview, loss reporting. | **STAGE 3 COMPLETE (VERIFIED)** |
-| **—** | **Deep Gap Analysis #1** | Full project gap audit (Stages 1–3 checkpoint): safety boundary check, contract parity, zero FK errors. | **AUDIT #1 PASSED (ZERO GAPS)** |
-| **4** | **Acquisition & Persistence Hardening** | Sample chunk contracts, distinct timebases, queue backpressure, run manifests, crash recovery journal. | **STAGE 4 COMPLETE (VERIFIED)** |
-| **5** | **Deterministic Trigger Engine** | Circular pre/post ring buffer, trigger rules (edge, window, slope, pulse), deterministic fixtures. | **STAGE 5 COMPLETE (VERIFIED)** |
-| **6** | **File Interoperability** | ASAM MDF4 (`.mf4`) and Apache Parquet (`.parquet`) export/import with Interchange Loss Reports. | **STAGE 6 COMPLETE (VERIFIED)** |
-| **—** | **Deep Gap Analysis #2** | Full project gap audit (Stages 4–6 checkpoint): safety boundary check, contract parity, zero FK errors. | **AUDIT #2 PASSED (ZERO GAPS)** |
-| **7** | **DSP & Engineering Validation** | SciPy digital filters, numerical integration/differentiation, golden reference vectors, G1–G6 validity gates, calculated channels math engine. | **STAGE 7 COMPLETE (VERIFIED)** |
-| **8** | **Workspace & 12-Widget System** | Versioned JSON workspace schema, 12-widget catalogue, channel binding, dockable layout manager. | **STAGE 8 COMPLETE (VERIFIED)** |
-| **9** | **First Physical Hardware Adapter** | Read-only `NIDaqmxAdapter` for cDAQ-9177/9187/9189 with NI 9205, 9213, 9237, 9216, 9234. | **STAGE 9 COMPLETE (VERIFIED)** |
-| **10** | **Timing & Sensor Maturity** | Hardware TSN synchronization (IEEE 802.1AS), CJC validation, TEDS IEEE 1451.4 support, SEN-04 calibration audits and gating. | **STAGE 10 COMPLETE (VERIFIED)** |
-| **11** | **Reports & Workflows** | ReportLab reproducibility, test run review, operator workflow guidance (non-controlling). | **STAGE 11 COMPLETE (VERIFIED)** |
-| **12** | **Advisory ML & Analytics** | Leakage-safe anomaly detection, ROC/PR evaluation curves, advisory-only operator alerts. | **STAGE 12 COMPLETE (VERIFIED)** |
-| **13** | **Release Hardening** | Clean VM installer verification, offline deployment, SBOM review, security audit, release scorecard. | **STAGE 13 COMPLETE (VERIFIED)** |
+| Subsystem | Functional Scope | Key Capabilities |
+| :--- | :--- | :--- |
+| **Safety & Governance** | Passive Read-Only Boundary | Absolute actuation prohibition (`REQ-SAFE-001`), advisory-only notices (`REQ-SAFE-002`). |
+| **Device Adapters** | Hardware Ingestion | NI CompactDAQ (`NIDaqmxAdapter`), TEDS IEEE 1451.4 smart sensors, synthetic physics simulation. |
+| **Timing & Synchronization**| Metrological Timebases | Nanosecond device timestamps, monotonic clocks, IEEE 802.1AS TSN synchronization tracking. |
+| **Pipeline & Buffering** | Decoupled Ingestion | Bounded memory queues (50,000 capacity), backpressure metrics, queue overflow loss auditing. |
+| **Trigger Engine** | Deterministic Windowing | Circular pre/post ring buffer, edge, window, slope, pulse triggers. |
+| **Storage & Persistence** | Tamper-Evident Database | SQLite 3 WAL mode, append-only triggers, crash recovery journals, SHA-256 run manifests. |
+| **File Interoperability** | Standard Formats | ASAM MDF4 (`.mf4`), Apache Parquet (`.parquet`), wide/tall CSV import with loss reporting. |
+| **Digital Signal Processing**| Engineering Analytics | SciPy Butterworth/Bessel filters, Welch PSD, FFT spectra, numerical calculus, moments. |
+| **Structural & Thermal** | Materials Calculations | Thin-walled vessel hoop/axial stress, linear/volumetric thermal expansion, G1–G5 gates. |
+| **Workspace & UI** | Modular Desktop Shell | 15 dockable Qt engineering widgets, versioned JSON layouts, 30 Hz real-time plots. |
+| **Reporting & Workflows** | Documentation & Audits | 10-section ReportLab PDF builder, operator checklists (`NonControllingSequencer`). |
+| **Advisory Analytics** | Machine Learning | Isolation Forest, rolling Z-score, model cards, data lineage, RUL safety block. |
 
-### 5.1 AstroBase Aerospace DAQ Evolution & Master Gap Roadmap
+### 5.1 AstroBase Aerospace DAQ Evolution Roadmap
 
 To advance AstroBase for liquid rocket engine test stands, pressure vessels, and thermal-structural facilities:
 
-| Gap ID | Module / Deliverable | Purpose & Physics Formulation | Status |
+| Feature ID | Module / Deliverable | Purpose & Physics Formulation | Status |
 | :---: | :--- | :--- | :---: |
 | **GAP-01** | **Rocket Propulsion Performance Engine** | Ingestion & calculation of $c^*$, $\eta_{c^*}$, $C_F$, $I_{sp}$, $O/F$ ratio, injector $\Delta P$, and acoustic stiffness margins ($\ge 15\%$ chug suppression). | **COMPLETED & VERIFIED (403 Tests Passing)** |
 | **GAP-02** | **Combustion Instability & Acoustic Tracker** | Real-time spectral decomposition of dynamic pressure ($10\text{--}50\text{ kHz}$) into Chug ($10\text{--}150\text{ Hz}$), Buzz ($150\text{--}1,000\text{ Hz}$), and Screech ($1\text{--}25\text{ kHz}$, 1T/2T/1L acoustic modes) with 5% $P_c$ peak threshold warning. | **COMPLETED & VERIFIED (409 Tests Passing)** |
@@ -145,6 +141,3 @@ uv run python main.py --test-launch
 * **Requirements Traceability Matrix:** [`docs/requirements/TRACEABILITY_MATRIX.md`](docs/requirements/TRACEABILITY_MATRIX.md)
 * **Engineering Decisions & Hardware Baseline:** [`docs/decisions/DECISION_REGISTER.md`](docs/decisions/DECISION_REGISTER.md)
 * **Verification & Test Strategy:** [`docs/test-plans/TEST_STRATEGY.md`](docs/test-plans/TEST_STRATEGY.md)
-* **Deep Gap Analysis #1 Report (Stages 1–3):** [`docs/audits/GAP_ANALYSIS_01.md`](docs/audits/GAP_ANALYSIS_01.md)
-* **Deep Gap Analysis #2 Report (Stages 4–6):** [`docs/audits/GAP_ANALYSIS_02.md`](docs/audits/GAP_ANALYSIS_02.md)
-* **DewesoftX Benchmark & Audit Report:** [`docs/ASTRA_TEST_vs_DewesoftX_Deep_Benchmark_Report.pdf`](docs/ASTRA_TEST_vs_DewesoftX_Deep_Benchmark_Report.pdf)

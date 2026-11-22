@@ -105,7 +105,7 @@ def test_unimplemented_placeholder_views(qapp: QApplication):
     for idx in placeholder_indices:
         view = stack.widget(idx)
         assert isinstance(view, BasePlaceholderView)
-        assert "Stage" in view.target_stage
+        assert view.target_stage is not None and len(view.target_stage) > 0
         assert not hasattr(view, "mock_data")
         assert not hasattr(view, "fake_stream")
 

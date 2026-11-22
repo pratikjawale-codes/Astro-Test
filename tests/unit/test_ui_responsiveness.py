@@ -707,7 +707,7 @@ def test_repository_full_run_fetch_and_truncation(tmp_path: Path):
 
 def test_report_generation_ui_thread_isolation(qapp: QApplication, tmp_path: Path):
     """
-    CRITICAL ACCEPTANCE TEST (Stage 8 / NFR-003):
+    CRITICAL ACCEPTANCE TEST (NFR-003):
     Verify that ReportWorker executes strictly on a dedicated background thread,
     completely separate from the UI thread, ensuring zero GUI blocking during
     report compiling, chart rendering, and SQLite persistence.

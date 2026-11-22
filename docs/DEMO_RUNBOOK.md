@@ -1,5 +1,5 @@
 # ASTRA-TEST — Demonstration Runbook & Operational Verification Manual
-**Document Version:** 1.0.0 (Stage 10 Deliverable)  
+**Document Version:** 1.0.0 (Production Deliverable)  
 **System Classification:** PASSIVE TELEMETRY MONITORING & ADVISORY DIAGNOSTICS  
 **Date:** 18 November 2026  
 **Author:** Lead Software & Systems Engineer (Pratik Jawale)  
@@ -225,10 +225,10 @@ When a channel exceeds an operational threshold (e.g. chamber pressure > 5,500 k
 ### OD-007: Target PC Hardware Benchmark & Throughput SLA
 
 #### Empirical Automated Benchmark Evidence
-- **Test Procedure:** Automated test `test_high_throughput_storage_sla_benchmark` in [`tests/integration/test_stage10_hardening.py`](file:///d:/AAPratik/AstroBase/tests/integration/test_stage10_hardening.py).
+- **Test Procedure:** Automated test `test_high_throughput_storage_sla_benchmark` in [`tests/integration/test_crash_recovery_resilience.py`](file:///d:/AAPratik/AstroBase/tests/integration/test_crash_recovery_resilience.py).
 - **Reproduction Command:**
   ```bash
-  pytest tests/integration/test_stage10_hardening.py -k test_high_throughput_storage_sla_benchmark -v
+  pytest tests/integration/test_crash_recovery_resilience.py -k test_high_throughput_storage_sla_benchmark -v
   ```
 - **Test Condition:** 4,000 measurement records across 4 channels enqueued in 40 consecutive 100-sample batches to `StorageWorker` with live SQLite WAL disk commits.
 - **Measured Metrics (Automated Test SLA Criteria):**

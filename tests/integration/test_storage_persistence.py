@@ -1,4 +1,4 @@
-"""Comprehensive Integration & Acceptance Tests for Stage 4:
+"""Comprehensive Integration & Acceptance Tests for
 SQLite Persistence & Append-Only Repository.
 
 Verifies:
@@ -103,7 +103,7 @@ def test_append_only_triggers_block_mutation_and_deletion(tmp_path: Path):
 # -----------------------------------------------------------------------------
 def test_database_reopening_fidelity_1000_samples(tmp_path: Path):
     """
-    CRITICAL ACCEPTANCE TEST (Stage 4 Exit Gate):
+    CRITICAL ACCEPTANCE TEST (Persistence Exit Gate):
     Persist 1,000+ samples across 4 channels with derived measurements, events,
     annotations, and audit logs. Close database manager, reopen from disk,
     and verify 100% data integrity and bit-for-bit field fidelity.

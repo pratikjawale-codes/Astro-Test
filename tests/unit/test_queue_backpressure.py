@@ -1,4 +1,4 @@
-"""Unit tests for Stage 4: Acquisition and Persistence Hardening.
+"""Unit tests for Acquisition Pipeline and Queue Backpressure Hardening.
 
 Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 5, 6, & 8).
 Validates:
@@ -70,7 +70,7 @@ class DummySource(BaseAcquisitionSource):
 def _make_sample(seq: int, val: float = 10.0, channel_id: str = "CH-001") -> MeasurementRecord:
     now = datetime.now(timezone.utc)
     return MeasurementRecord(
-        run_id="RUN-STAGE4-TEST",
+        run_id="RUN-BACKPRESSURE-TEST",
         channel_id=channel_id,
         sequence_number=seq,
         source_timestamp=now,

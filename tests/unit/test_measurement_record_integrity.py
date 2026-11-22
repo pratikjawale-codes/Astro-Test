@@ -1,4 +1,4 @@
-"""Comprehensive tests verifying reviewer findings remediation.
+"""Comprehensive tests verifying measurement record integrity and edge cases.
 
 Covers:
 1. SI Units & Canonical Storage in Simulator, Pipeline, and SQLite

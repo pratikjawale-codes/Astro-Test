@@ -1,4 +1,4 @@
-"""Unit tests for Stage 3: CSV & Channel Integrity (GAP-01 and GAP-02).
+"""Unit tests for CSV & Channel Integrity.
 
 Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
 Validates:
@@ -114,7 +114,7 @@ def test_detect_format_wide_csv_comma(wide_csv_comma: Path):
 
 
 def test_detect_format_wide_csv_semicolon(wide_csv_semicolon: Path):
-    """Verify detection of European/DewesoftX style semicolon CSV."""
+    """Verify detection of European-style semicolon CSV."""
     profile = CsvImporter.detect_format(wide_csv_semicolon)
     assert profile.is_wide is True
     assert profile.delimiter == ";"

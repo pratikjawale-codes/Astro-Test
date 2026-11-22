@@ -1,4 +1,4 @@
-"""Unit tests for Stage 5 live desktop monitoring and UI components."""
+"""Unit tests for live desktop monitoring and UI components."""
 
 import time
 from datetime import datetime, timezone

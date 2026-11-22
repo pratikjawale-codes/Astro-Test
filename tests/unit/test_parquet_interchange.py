@@ -1,4 +1,4 @@
-"""Unit tests for Stage 6: Apache Parquet File Interoperability (REQ-IO-001).
+"""Unit tests for Apache Parquet File Interoperability (REQ-IO-001).
 
 Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
 Validates:

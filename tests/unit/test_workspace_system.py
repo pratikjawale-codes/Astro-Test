@@ -1,4 +1,4 @@
-"""Comprehensive Verification Suite for Stage 8 Workspace & 12-Widget System.
+"""Comprehensive Verification Suite for Modular Workspace & 12-Widget System.
 
 Governing Specification: ASTRA-MASTER-PY-DAQ-002, Section 12.
 Requirements:
