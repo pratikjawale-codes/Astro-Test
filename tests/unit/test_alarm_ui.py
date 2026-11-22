@@ -1,4 +1,4 @@
-"""Unit and integration tests for Advisory Alarm & Event Centre UI (Stage 6)."""
+"""Unit and integration tests for Advisory Alarm & Event Centre UI."""
 
 import csv
 import threading

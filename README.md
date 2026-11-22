@@ -54,7 +54,7 @@ The entire application runs locally on Windows 11 x64 with zero subscription or 
 * **Scientific Computing & DSP:** NumPy (2.5.5) & SciPy (1.18.1, BSD-3).
 * **Dimensional Analysis & Units:** Pint (0.26.2, BSD-3).
 * **Local Storage:** SQLite3 with Write-Ahead Logging (`WAL` mode) and schema triggers preventing raw mutation.
-* **Standard Measurement Interchange:** ASAM MDF4 (`asammdf`) and Apache Parquet (`pyarrow`) (Stage 6).
+* **Standard Measurement Interchange:** ASAM MDF4 (`asammdf`) and Apache Parquet (`pyarrow`).
 * **Technical Report Generation:** ReportLab Community Edition (BSD).
 * **Testing & Quality Assurance:** `pytest` (9.2.0), `pytest-qt` (4.5.0), and `hypothesis`.
 * **Package Management & Toolchain:** `uv` (0.13.8, Apache-2.0 / MIT).

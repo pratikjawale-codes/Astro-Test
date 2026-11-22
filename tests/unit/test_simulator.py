@@ -1,4 +1,4 @@
-"""Unit tests for deterministic synthetic sensor simulator and fault injection (Stage 2)."""
+"""Unit tests for deterministic synthetic sensor simulator and fault injection."""
 
 from datetime import datetime, timezone
 import pytest

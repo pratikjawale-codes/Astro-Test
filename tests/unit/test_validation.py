@@ -1,4 +1,4 @@
-"""Unit tests for Ingestion Validation Engine (Stage 3)."""
+"""Unit tests for Ingestion Validation Engine."""
 
 from datetime import datetime, timezone, timedelta
 import pytest

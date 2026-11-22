@@ -1,4 +1,4 @@
-"""Unit tests for SQLite persistence and append-only repository (Stage 4)."""
+"""Unit tests for SQLite persistence and append-only repository."""
 
 import sqlite3
 import threading
@@ -315,7 +315,7 @@ def test_advisory_event_lifecycle(repo: TelemetryRepository):
     )
     repo.insert_event(event)
 
-    # Stage 2: Acknowledged by Operator
+    # State 2: Acknowledged by Operator
     ack_ts = now + timedelta(seconds=5)
     repo.update_event_lifecycle(
         "EVT-001",
@@ -327,14 +327,14 @@ def test_advisory_event_lifecycle(repo: TelemetryRepository):
     assert ev_ack.lifecycle_status == EventLifecycleState.ACKNOWLEDGED
     assert ev_ack.acknowledgement_actor == "Operator Pratik"
 
-    # Stage 3: Cleared
+    # State 3: Cleared
     clear_ts = now + timedelta(seconds=12)
     repo.update_event_lifecycle("EVT-001", EventLifecycleState.CLEARED, timestamp=clear_ts)
     ev_clear = repo.get_events_for_run(run_id)[0]
     assert ev_clear.lifecycle_status == EventLifecycleState.CLEARED
     assert ev_clear.cleared_timestamp == clear_ts
 
-    # Stage 4: Reviewed
+    # State 4: Reviewed
     repo.update_event_lifecycle(
         "EVT-001",
         EventLifecycleState.REVIEWED,

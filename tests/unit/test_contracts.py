@@ -1,4 +1,4 @@
-"""Unit tests for telemetry data contracts (Stage 2)."""
+"""Unit tests for telemetry data contracts."""
 
 from datetime import datetime, timezone
 import pytest

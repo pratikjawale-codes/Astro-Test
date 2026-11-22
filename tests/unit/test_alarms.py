@@ -246,7 +246,7 @@ def test_event_lifecycle_full_workflow():
     engine = AlarmEngine(rules=[rule])
     t0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
 
-    # Stage 1: Active
+    # State 1: Active
     trig, _ = engine.evaluate_measurement(make_sample("CH-001", 1, 9000.0, t0))
     assert len(trig) == 1
     event_id = trig[0].event_id
@@ -264,7 +264,7 @@ def test_event_lifecycle_full_workflow():
     with pytest.raises(KeyError, match="Event not found"):
         engine.acknowledge_event(event_id="FAKE-ID", actor="Operator")
 
-    # Stage 2: Acknowledge by operator
+    # State 2: Acknowledge by operator
     ack_ts = t0 + timedelta(seconds=1)
     ev_ack = engine.acknowledge_event(event_id=event_id, actor="Pratik Jawale", timestamp=ack_ts)
     assert ev_ack.lifecycle_status == EventLifecycleState.ACKNOWLEDGED
@@ -275,7 +275,7 @@ def test_event_lifecycle_full_workflow():
     with pytest.raises(ValueError, match="Invalid lifecycle transition"):
         engine.acknowledge_event(event_id=event_id, actor="Another Operator")
 
-    # Stage 3: Cleared when values normalize past hysteresis
+    # State 3: Cleared when values normalize past hysteresis
     _, clr = engine.evaluate_measurement(make_sample("CH-001", 2, 7800.0, t0 + timedelta(seconds=2)))
     assert len(clr) == 1
     assert clr[0].lifecycle_status == EventLifecycleState.CLEARED
@@ -292,7 +292,7 @@ def test_event_lifecycle_full_workflow():
     with pytest.raises(ValueError, match="identification is mandatory"):
         engine.review_event(event_id, "Valid remarks", actor="   ")
 
-    # Stage 4: Reviewed by engineer
+    # State 4: Reviewed by engineer
     rev_ts = t0 + timedelta(seconds=5)
     ev_rev = engine.review_event(
         event_id=event_id,
