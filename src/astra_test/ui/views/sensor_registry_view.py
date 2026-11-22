@@ -152,39 +152,38 @@ class SensorRegistryView(BasePlaceholderView):
             try:
                 from astra_test.services.calibration_service import CalibrationService, CalibrationStatusEnum
                 cal_service = CalibrationService(self.repository)
-                self.repository.seed_synthetic_sensor_calibrations()
                 db_sensors = self.repository.get_sensors()
                 db_cals = {c["sensor_id"]: c for c in self.repository.get_calibration_records()}
+                rows = []
+                transfer_funcs = {
+                    "PT-SYNTH-01": "y = 1000.0 * V + 0.0 (kPa)",
+                    "TC-SYNTH-02": "y = 50.0 * V - 200.0 (°C)",
+                    "ACC-SYNTH-03": "y = 100.0 * V - 500.0 (m/s²)",
+                    "FM-SYNTH-04": "y = 50.0 * V + 0.0 (L/min)",
+                }
+                for s in db_sensors:
+                    sid = s["sensor_id"]
+                    cal = db_cals.get(sid, {})
+                    cal_cert = s.get("calibration_reference") or cal.get("calibration_id") or "MOCK-SYNTH-01"
+                    due = s.get("calibration_due_date") or cal.get("valid_until") or "2028-12-31"
+                    t_func = transfer_funcs.get(sid, "y = 1.0 * V + 0.0")
+                    audit = cal_service.audit_sensor(sid)
+                    if s.get("is_synthetic", 1):
+                        status = f"SYNTHETIC_MOCK ({audit.status.value})"
+                    else:
+                        status = f"{audit.status.value} (Cert: {cal_cert})"
+                    rows.append((
+                        sid,
+                        s.get("physical_quantity", "Unknown"),
+                        s.get("manufacturer", "Synthetic Metrology"),
+                        s.get("model", "VIRTUAL_TRANSDUCER"),
+                        s.get("serial_number", "SN-SYNTH"),
+                        t_func,
+                        cal_cert,
+                        due,
+                        status,
+                    ))
                 if db_sensors:
-                    rows = []
-                    transfer_funcs = {
-                        "PT-SYNTH-01": "y = 1000.0 * V + 0.0 (kPa)",
-                        "TC-SYNTH-02": "y = 50.0 * V - 200.0 (°C)",
-                        "ACC-SYNTH-03": "y = 100.0 * V - 500.0 (m/s²)",
-                        "FM-SYNTH-04": "y = 50.0 * V + 0.0 (L/min)",
-                    }
-                    for s in db_sensors:
-                        sid = s["sensor_id"]
-                        cal = db_cals.get(sid, {})
-                        cal_cert = s.get("calibration_reference") or cal.get("calibration_id") or "MOCK-SYNTH-01"
-                        due = s.get("calibration_due_date") or cal.get("valid_until") or "2028-12-31"
-                        t_func = transfer_funcs.get(sid, "y = 1.0 * V + 0.0")
-                        audit = cal_service.audit_sensor(sid)
-                        if s.get("is_synthetic", 1):
-                            status = f"SYNTHETIC_MOCK ({audit.status.value})"
-                        else:
-                            status = f"{audit.status.value} (Cert: {cal_cert})"
-                        rows.append((
-                            sid,
-                            s.get("physical_quantity", "Unknown"),
-                            s.get("manufacturer", "Synthetic Metrology"),
-                            s.get("model", "VIRTUAL_TRANSDUCER"),
-                            s.get("serial_number", "SN-SYNTH"),
-                            t_func,
-                            cal_cert,
-                            due,
-                            status,
-                        ))
                     default_sensors_data = rows
             except Exception:
                 pass
