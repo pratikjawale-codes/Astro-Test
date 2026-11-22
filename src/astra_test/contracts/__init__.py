@@ -174,6 +174,13 @@ from .cryogenic import (
     RTDModelType,
     RTDTemperatureResult,
 )
+from .turbine_flow import (
+    FlowRegime,
+    FlowmeterCalibrationPoint,
+    InstantaneousFlowResult,
+    TurbineFlowReport,
+    TurbineFlowmeterConfig,
+)
 from .workflow import (
     ReviewStatusEnum,
     RunReviewRecord,
@@ -372,4 +379,10 @@ __all__ = [
     "CryoGateCheck",
     "RTDTemperatureResult",
     "ChilldownStatus",
+    # Turbine Flowmeter Metrology (Gap 5)
+    "FlowRegime",
+    "FlowmeterCalibrationPoint",
+    "TurbineFlowmeterConfig",
+    "InstantaneousFlowResult",
+    "TurbineFlowReport",
 ]
