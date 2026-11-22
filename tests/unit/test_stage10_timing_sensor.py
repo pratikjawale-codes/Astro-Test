@@ -20,9 +20,11 @@ from astra_test.services.calibration_service import (
     CalibrationAuditResult,
     CalibrationService,
     CalibrationStatusEnum,
+    SensorCalibrationAuditReport,
 )
 from astra_test.acquisition.adapters.teds import TEDSPayload, TEDSParser
 from astra_test.acquisition.adapters.tsn_sync import (
+    MeasuredTimingReport,
     TSNSyncReport,
     TSNSyncState,
     TSNSynchronizer,
@@ -265,6 +267,38 @@ class TestCalibrationServiceSEN04:
         assert status_item is not None
         assert "SYNTHETIC" in status_item.text() or "VALID" in status_item.text()
 
+    def test_sensor_calibration_audit_report_generation(self, sample_valid_cert: CalibrationRecordContract):
+        svc = CalibrationService()
+        svc.register_calibration(sample_valid_cert)
+
+        # Register an expired cert as well
+        expired_cert = CalibrationRecordContract(
+            calibration_id="CAL-REC-TC-EXP",
+            sensor_id="SENSOR-TC-EXP",
+            certificate_id="EXP-2024",
+            issue_date_utc="2024-01-01T00:00:00Z",
+            expiry_date_utc="2025-01-01T00:00:00Z",
+            polynomial_coefficients=[0.0, 41.276],
+            expanded_uncertainty=0.1,
+            coverage_factor_k=2.0,
+            laboratory_name="Thermal Lab",
+            certificate_sha256="0" * 64,
+        )
+        svc.register_calibration(expired_cert)
+
+        rep = svc.generate_sensor_calibration_audit()
+        assert isinstance(rep, SensorCalibrationAuditReport)
+        assert rep.total_sensors_audited == 2
+        assert rep.valid_sensors_count == 1
+        assert rep.expired_sensors_count == 1
+        assert rep.all_calibrations_nominal is False
+        assert rep.calculation_gating_enforced is True
+        assert "ATTENTION_REQUIRED" in rep.audit_summary
+
+        d = svc.export_calibration_audit_dict()
+        assert isinstance(d, dict)
+        assert d["total_sensors_audited"] == 2
+
 
 # ==============================================================================
 # SEN-06: IEEE 1451.4 TEDS Parser & Raw Byte Preservation Tests
@@ -402,6 +436,36 @@ class TestTEDSParserSEN06:
         assert payload.payload_sha256 == hashlib.sha256(raw_stream).hexdigest()
         assert payload.parser_version == "IEEE-1451.4-2004"
 
+    def test_teds_file_roundtrip_dump_and_load(self, tmp_path):
+        basic_bytes = TEDSParser.encode_basic_teds(23, 352, "B", 2, 104928)
+        temp_bytes = TEDSParser.encode_template_25(100.0, -50.0, 50.0)
+        raw_stream = basic_bytes + temp_bytes
+
+        payload = TEDSParser.parse(raw_stream)
+        teds_file = tmp_path / "sensor_accel.ted"
+
+        # Dump to virtual file
+        saved_path = payload.dump_to_file(teds_file)
+        assert saved_path.exists()
+        assert saved_path.stat().st_size == len(raw_stream)
+
+        # Load back from virtual file
+        loaded_payload = TEDSParser.load_from_file(saved_path)
+        assert loaded_payload.raw_bytes == raw_stream
+        assert loaded_payload.payload_sha256 == payload.payload_sha256
+        assert loaded_payload.template_id == 25
+        assert loaded_payload.checksum_valid is True
+
+    def test_teds_load_invalid_file(self, tmp_path):
+        non_existent = tmp_path / "missing.ted"
+        with pytest.raises(FileNotFoundError):
+            TEDSParser.load_from_file(non_existent)
+
+        too_short = tmp_path / "corrupt.ted"
+        too_short.write_bytes(b"\x01\x02\x03")
+        with pytest.raises(ValueError, match="smaller than 8-byte"):
+            TEDSParser.load_from_file(too_short)
+
 
 # ==============================================================================
 # REQ-TIME-001 & IEEE 802.1AS TSN Synchronization Tests
@@ -489,3 +553,51 @@ class TestTSNSynchronizationREQTIME001:
 
         adapter.disconnect()
         assert adapter.state.value == "DISCONNECTED"
+
+    def test_generate_measured_timing_report_exit_gate(self):
+        sync = TSNSynchronizer(chassis_id="cDAQ9189-Chassis-Alpha")
+        rep = sync.generate_measured_timing_report()
+
+        assert isinstance(rep, MeasuredTimingReport)
+        assert rep.chassis_id == "cDAQ9189-Chassis-Alpha"
+        assert rep.synchronization_standard == "IEEE 802.1AS-2020"
+        assert rep.sync_state == TSNSyncState.LOCKED
+        assert rep.compliance_status == "COMPLIANT"
+        assert rep.is_synchronized is True
+        assert rep.measured_offset_ns == pytest.approx(24.5, abs=1e-1)
+        assert rep.mean_path_delay_ns == pytest.approx(180.0, abs=1e-1)
+        assert rep.clock_skew_ppm == pytest.approx(0.8, abs=1e-1)
+        assert "no generic claim" in rep.timing_summary
+
+        d = sync.export_measured_timing_report_dict()
+        assert isinstance(d, dict)
+        assert d["compliance_status"] == "COMPLIANT"
+
+        # Invalidate sync and check NON_COMPLIANT status
+        sync.inject_clock_skew(skew_ppm=60.0, additional_offset_ns=1500.0)
+        rep_non_comp = sync.generate_measured_timing_report()
+        assert rep_non_comp.compliance_status == "NON_COMPLIANT"
+        assert rep_non_comp.is_synchronized is False
+
+    def test_telemetry_coordinator_measured_timing_and_audit(self):
+        from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
+
+        coord = TelemetryCoordinator(db_path=":memory:")
+
+        # Audit report should be immediately available
+        audit_rep = coord.get_sensor_calibration_audit_report()
+        assert isinstance(audit_rep, SensorCalibrationAuditReport)
+
+        # When source has adapter with timing report
+        adapter = NIDaqmxAdapter()
+        adapter.connect("cDAQ9189-TestCoord")
+
+        class MockSource:
+            def __init__(self, adp):
+                self.adapter = adp
+
+        coord.source = MockSource(adapter)
+        timing_rep = coord.get_measured_timing_report()
+        assert isinstance(timing_rep, MeasuredTimingReport)
+        assert timing_rep.compliance_status == "COMPLIANT"
+        adapter.disconnect()

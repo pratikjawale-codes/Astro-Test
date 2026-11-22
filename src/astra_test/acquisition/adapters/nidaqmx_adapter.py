@@ -50,7 +50,7 @@ from astra_test.acquisition.adapters.nidaqmx_channels import (
     NIDaqmxVoltageChannel,
 )
 from astra_test.acquisition.adapters.teds import TEDSPayload, TEDSParser
-from astra_test.acquisition.adapters.tsn_sync import TSNSyncReport, TSNSynchronizer
+from astra_test.acquisition.adapters.tsn_sync import MeasuredTimingReport, TSNSyncReport, TSNSynchronizer
 
 logger = logging.getLogger("astra_test.acquisition.nidaqmx_adapter")
 
@@ -400,6 +400,10 @@ class NIDaqmxAdapter(AcquisitionAdapter):
     def get_tsn_sync_report(self) -> TSNSyncReport:
         """Returns structured IEEE 802.1AS TSN synchronization report (REQ-TIME-001)."""
         return self.tsn_synchronizer.get_sync_report()
+
+    def get_measured_timing_report(self) -> MeasuredTimingReport:
+        """Generates formal Stage 10 exit gate Measured Timing Report (REQ-TIME-001, DEC-004)."""
+        return self.tsn_synchronizer.generate_measured_timing_report()
 
     def read_teds_payload(self, physical_channel: str) -> TEDSPayload:
         """

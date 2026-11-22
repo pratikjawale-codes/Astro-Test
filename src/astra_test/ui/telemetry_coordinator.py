@@ -775,3 +775,15 @@ class TelemetryCoordinator(QObject):
         if hasattr(self.source, "adapter") and hasattr(self.source.adapter, "get_tsn_sync_report"):
             return self.source.adapter.get_tsn_sync_report()
         return None
+
+    def get_measured_timing_report(self) -> Any:
+        """Returns formal Stage 10 exit gate measured timing report if active adapter supports it."""
+        if hasattr(self.source, "adapter") and hasattr(self.source.adapter, "get_measured_timing_report"):
+            return self.source.adapter.get_measured_timing_report()
+        return None
+
+    def get_sensor_calibration_audit_report(self) -> Any:
+        """Returns formal Stage 10 sensor calibration fleet audit report."""
+        if self.calibration_service is not None:
+            return self.calibration_service.generate_sensor_calibration_audit()
+        return None

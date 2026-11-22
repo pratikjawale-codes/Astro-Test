@@ -19,6 +19,7 @@ Implements:
 
 import hashlib
 import struct
+from pathlib import Path
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -129,6 +130,15 @@ class TEDSPayload(BaseModel):
             evidence_notes=f"Auto-discovered via IEEE 1451.4 TEDS (Template {temp_id}); SHA-256: {self.payload_sha256[:16]}",
             active_calibration_id=f"CAL-TEDS-{self.serial_number}",
         )
+
+    def dump_to_file(self, file_path: Path | str) -> Path:
+        """
+        Exports raw TEDS byte stream to a binary file (.bin / .ted) for interchange (SEN-06).
+        """
+        p = Path(file_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(self.raw_bytes)
+        return p
 
 
 class TEDSParser:
@@ -338,3 +348,16 @@ class TEDSParser:
     def encode_template_35(cls, min_range: float = 0.0, max_range: float = 10000.0) -> bytes:
         """Helper generating Template 35 Pressure Transducer payload."""
         return struct.pack(">Bff", 35, float(min_range), float(max_range))
+
+    @classmethod
+    def load_from_file(cls, file_path: Path | str) -> TEDSPayload:
+        """
+        Loads and parses a virtual TEDS binary file (.bin / .ted) from disk.
+        """
+        p = Path(file_path)
+        if not p.exists():
+            raise FileNotFoundError(f"TEDS file not found: {p}")
+        raw = p.read_bytes()
+        if len(raw) < 8:
+            raise ValueError(f"Invalid TEDS file: size {len(raw)} bytes is smaller than 8-byte minimum header.")
+        return cls.parse(raw)

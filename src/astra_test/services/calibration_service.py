@@ -55,6 +55,32 @@ class CalibrationAuditResult(BaseModel):
     audit_timestamp_utc: str = Field(..., description="Timestamp when audit was evaluated")
 
 
+class SensorCalibrationAuditReport(BaseModel):
+    """
+    Formal Stage 10 Exit Gate Sensor Calibration Audit Report (SEN-04, REQ-ENG-001).
+    Documents metrological traceability, certificate status, expiration dates,
+    and calculation gating state across the entire sensor fleet.
+    """
+    model_config = ConfigDict(frozen=True)
+
+    report_id: str = Field(..., description="Unique calibration audit report identifier")
+    audit_timestamp_utc: str = Field(..., description="Timestamp of metrological fleet evaluation")
+    total_sensors_audited: int = Field(..., description="Total number of evaluated sensors")
+    valid_sensors_count: int = Field(..., description="Number of currently valid, accredited sensors")
+    expired_sensors_count: int = Field(..., description="Number of sensors with expired calibrations")
+    missing_sensors_count: int = Field(..., description="Number of sensors with missing laboratory certificates")
+    not_yet_valid_sensors_count: int = Field(..., description="Number of sensors with future certificate dates")
+    incomplete_sensors_count: int = Field(..., description="Number of sensors with incomplete polynomials or data")
+    all_calibrations_nominal: bool = Field(..., description="True if 100% of sensors possess valid certificates")
+    calculation_gating_enforced: bool = Field(default=True, description="True if uncalibrated sensors are gated from calculations")
+    metrology_standards_applied: list[str] = Field(
+        default_factory=lambda: ["ISO/IEC 17025", "NIST Traceable", "SEN-04"],
+        description="Governing metrological standards"
+    )
+    sensor_audits: dict[str, CalibrationAuditResult] = Field(..., description="Detailed audit outcome keyed by sensor_id")
+    audit_summary: str = Field(..., description="Executive summary of calibration status and calculation gating")
+
+
 class CalibrationService:
     """
     Metrology service enforcing SEN-04 calibration policies across ASTRA-TEST.
@@ -316,3 +342,54 @@ class CalibrationService:
             return False, f"Channel '{channel_id}' sensor '{sensor_id}' calibration invalid: {result.status.value}."
 
         return True, "Channel calibration nominal."
+
+    def generate_sensor_calibration_audit(
+        self,
+        as_of: datetime | date | None = None,
+    ) -> SensorCalibrationAuditReport:
+        """
+        Generates formal Stage 10 exit gate Sensor Calibration Audit Report.
+        Evaluates metrological validity of all known sensors and enforces SEN-04 gating policy.
+        """
+        now_dt = datetime.now(timezone.utc)
+        now_iso = now_dt.isoformat()
+        audits = self.audit_all_sensors(as_of=as_of)
+
+        total = len(audits)
+        valid = sum(1 for a in audits.values() if a.status == CalibrationStatusEnum.VALID)
+        expired = sum(1 for a in audits.values() if a.status == CalibrationStatusEnum.EXPIRED)
+        missing = sum(1 for a in audits.values() if a.status == CalibrationStatusEnum.MISSING)
+        not_yet_valid = sum(1 for a in audits.values() if a.status == CalibrationStatusEnum.NOT_YET_VALID)
+        incomplete = sum(1 for a in audits.values() if a.status == CalibrationStatusEnum.INCOMPLETE)
+
+        all_nominal = (total > 0 and valid == total)
+        rep_id = f"CAL-AUDIT-REP-{int(now_dt.timestamp())}"
+
+        summary = (
+            f"Sensor Calibration Fleet Audit: {valid}/{total} sensors valid ({expired} expired, "
+            f"{missing} missing, {not_yet_valid} pending, {incomplete} incomplete). "
+            f"Status: {'NOMINAL' if all_nominal else 'ATTENTION_REQUIRED'}. "
+            f"SEN-04 calculation gating is ACTIVE."
+        )
+
+        return SensorCalibrationAuditReport(
+            report_id=rep_id,
+            audit_timestamp_utc=now_iso,
+            total_sensors_audited=total,
+            valid_sensors_count=valid,
+            expired_sensors_count=expired,
+            missing_sensors_count=missing,
+            not_yet_valid_sensors_count=not_yet_valid,
+            incomplete_sensors_count=incomplete,
+            all_calibrations_nominal=all_nominal,
+            calculation_gating_enforced=True,
+            sensor_audits=audits,
+            audit_summary=summary,
+        )
+
+    def export_calibration_audit_dict(
+        self,
+        as_of: datetime | date | None = None,
+    ) -> dict[str, Any]:
+        """Exports sensor calibration audit report as serializable dictionary."""
+        return self.generate_sensor_calibration_audit(as_of=as_of).model_dump()
