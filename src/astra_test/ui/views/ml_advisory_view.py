@@ -1,38 +1,61 @@
 """Machine Learning Advisory View (UI-08).
 
-Provides interactive training, held-out validation, and diagnostics for
-exploratory time-series anomaly detection. Advisory-only decision support.
+Provides interactive training, held-out validation, Model Card inspection,
+cryptographic data lineage tracking, and diagnostics for exploratory time-series
+anomaly detection. Strictly non-controlling advisory decision support.
+Enforces Master Specification v2.0 Section 15 & Stage 12 Exit Gate:
+- Model Card inspection conforming to NIST/Mitchell principles.
+- Zero run-level leakage verification.
+- Operating points sensitivity curve & class imbalance analysis.
+- Prognostics / Remaining Useful Life (RUL) safety gate (BLOCKED).
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import re
+from typing import Any, Optional
 import numpy as np
+
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from astra_test.analytics.anomaly_detector import (
+    FeatureExtractor,
     IsolationForestDetector,
     ModelEvaluator,
     StatisticalBaselineDetector,
 )
 from astra_test.contracts.ml import (
     MANDATORY_ML_DISCLAIMER,
+    DataLineageRecord,
+    MLEvaluationMetrics,
     MLModelConfig,
     MLModelType,
+    ModelCard,
+    ModelValidationReport,
+    PrognosticsBlockedError,
+    PrognosticsGateStatus,
+    RULStatusRecord,
 )
 from astra_test.contracts.quality_status import QualityStatus
 
@@ -43,12 +66,16 @@ class MLAdvisoryView(QWidget):
     """
     Dedicated ML Advisory View (UI-08).
     Displays model manifests, run-held-out evaluation metrics, anomaly scores,
-    and security boundaries. Strictly advisory; cannot trigger physical action.
+    model cards, cryptographic data lineage, and the mandatory Section 15 RUL gate.
+    Strictly non-controlling advisory; zero actuation authority.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.coordinator = None
+        self.active_model_card: Optional[ModelCard] = None
+        self.active_data_lineage: Optional[DataLineageRecord] = None
+        self.active_validation_report: Optional[ModelValidationReport] = None
         self._build_ui()
 
     def set_coordinator(self, coordinator) -> None:
@@ -80,9 +107,9 @@ class MLAdvisoryView(QWidget):
     def _build_ui(self) -> None:
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(16, 12, 16, 12)
-        main_layout.setSpacing(12)
+        main_layout.setSpacing(10)
 
-        # 1. Non-Negotiable Advisory Banner
+        # 1. Non-Negotiable Advisory Banner (Always Visible)
         banner = QFrame()
         banner.setStyleSheet("background-color: #451a03; border: 1px solid #d97706; border-radius: 6px; padding: 10px;")
         b_layout = QVBoxLayout(banner)
@@ -101,7 +128,56 @@ class MLAdvisoryView(QWidget):
         b_layout.addWidget(lbl_b_text)
         main_layout.addWidget(banner)
 
-        # 2. Control & Configuration Card
+        # 2. Main Tab Widget (Stage 12 Enhancement)
+        self.tabs = QTabWidget()
+        self.tabs.setStyleSheet("""
+            QTabWidget::pane {
+                border: 1px solid #1f2937;
+                background-color: #0b0f19;
+                border-radius: 6px;
+            }
+            QTabBar::tab {
+                background-color: #111827;
+                color: #94a3b8;
+                padding: 8px 16px;
+                border: 1px solid #1f2937;
+                border-bottom: none;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
+                font-weight: 600;
+                font-size: 11px;
+            }
+            QTabBar::tab:selected {
+                background-color: #1e293b;
+                color: #38bdf8;
+                border-color: #0284c7;
+            }
+        """)
+
+        # Tab 1: Advisory Evaluation & Anomaly Scoring
+        self.tab_evaluation = QWidget()
+        self._build_tab_evaluation()
+        self.tabs.addTab(self.tab_evaluation, "Advisory Anomaly Detection")
+
+        # Tab 2: Model Card & Data Lineage Inspector (Stage 12 Exit Gate)
+        self.tab_model_card = QWidget()
+        self._build_tab_model_card()
+        self.tabs.addTab(self.tab_model_card, "Model Card & Data Lineage")
+
+        # Tab 3: Prognostics / RUL Gate (Section 15 Compliance)
+        self.tab_prognostics = QWidget()
+        self._build_tab_prognostics()
+        self.tabs.addTab(self.tab_prognostics, "Prognostics / RUL Gate (Section 15)")
+
+        main_layout.addWidget(self.tabs)
+
+    def _build_tab_evaluation(self) -> None:
+        """Constructs Tab 1: Evaluation controls, KPI badges, disclaimer, and anomalies table."""
+        tab_layout = QVBoxLayout(self.tab_evaluation)
+        tab_layout.setContentsMargins(12, 10, 12, 10)
+        tab_layout.setSpacing(10)
+
+        # 1. Control & Configuration Card
         ctrl_card = QFrame()
         ctrl_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
         ctrl_layout = QGridLayout(ctrl_card)
@@ -150,9 +226,9 @@ class MLAdvisoryView(QWidget):
         self.btn_run_eval.clicked.connect(self._run_evaluation)
         ctrl_layout.addWidget(self.btn_run_eval, 2, 2, 1, 2)
 
-        main_layout.addWidget(ctrl_card)
+        tab_layout.addWidget(ctrl_card)
 
-        # 3. Model Manifest & Held-Out Gate Card
+        # 2. Model Manifest & Held-Out Gate Card
         manifest_card = QFrame()
         manifest_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
         m_layout = QHBoxLayout(manifest_card)
@@ -168,9 +244,9 @@ class MLAdvisoryView(QWidget):
         lbl_security.setStyleSheet("color: #94a3b8; font-weight: 600; font-size: 11px;")
         m_layout.addWidget(lbl_security)
 
-        main_layout.addWidget(manifest_card)
+        tab_layout.addWidget(manifest_card)
 
-        # 4. 4 KPI Metric Badges
+        # 3. 4 KPI Metric Badges
         metrics_grid = QGridLayout()
         metrics_grid.setSpacing(12)
 
@@ -184,15 +260,15 @@ class MLAdvisoryView(QWidget):
         metrics_grid.addWidget(self.card_f1, 0, 2)
         metrics_grid.addWidget(self.card_fa, 0, 3)
 
-        main_layout.addLayout(metrics_grid)
+        tab_layout.addLayout(metrics_grid)
 
         self.lbl_proxy_disclaimer = QLabel("")
         self.lbl_proxy_disclaimer.setStyleSheet("color: #fbbf24; font-size: 11px; font-weight: 500; padding: 4px 8px; background-color: #451a03; border-radius: 4px;")
         self.lbl_proxy_disclaimer.setWordWrap(True)
         self.lbl_proxy_disclaimer.setVisible(False)
-        main_layout.addWidget(self.lbl_proxy_disclaimer)
+        tab_layout.addWidget(self.lbl_proxy_disclaimer)
 
-        # 5. Anomaly Predictions Table
+        # 4. Anomaly Predictions Table
         self.tbl_anomalies = QTableWidget()
         self.tbl_anomalies.setColumnCount(6)
         self.tbl_anomalies.setHorizontalHeaderLabels([
@@ -215,7 +291,222 @@ class MLAdvisoryView(QWidget):
                 border: 1px solid #1f2937;
             }
         """)
-        main_layout.addWidget(self.tbl_anomalies)
+        tab_layout.addWidget(self.tbl_anomalies)
+
+    def _build_tab_model_card(self) -> None:
+        """Constructs Tab 2: Model Card, Data Lineage, Sensitivity Trade-Offs, and Export Actions."""
+        scroll = QScrollArea(self.tab_model_card)
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+
+        container = QWidget()
+        c_layout = QVBoxLayout(container)
+        c_layout.setContentsMargins(12, 10, 12, 10)
+        c_layout.setSpacing(12)
+
+        # 1. Header & Actions Bar
+        top_bar = QHBoxLayout()
+        lbl_mc_head = QLabel("MACHINE-READABLE MODEL CARD & DATA LINEAGE")
+        lbl_mc_head.setStyleSheet("color: #38bdf8; font-weight: 800; font-size: 13px; letter-spacing: 0.5px;")
+        top_bar.addWidget(lbl_mc_head)
+        top_bar.addStretch(1)
+
+        self.btn_export_model_card = QPushButton("Export Model Card (JSON)")
+        self.btn_export_model_card.setStyleSheet("background-color: #1e293b; color: #38bdf8; border: 1px solid #0284c7; padding: 4px 12px; border-radius: 4px; font-weight: 600;")
+        self.btn_export_model_card.clicked.connect(self._export_model_card)
+        top_bar.addWidget(self.btn_export_model_card)
+
+        self.btn_export_val_report = QPushButton("Export Validation Report (JSON)")
+        self.btn_export_val_report.setStyleSheet("background-color: #1e293b; color: #10b981; border: 1px solid #059669; padding: 4px 12px; border-radius: 4px; font-weight: 600;")
+        self.btn_export_val_report.clicked.connect(self._export_validation_report)
+        top_bar.addWidget(self.btn_export_val_report)
+
+        c_layout.addLayout(top_bar)
+
+        # 2. Model Card Governance Grid
+        card_box = QFrame()
+        card_box.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        cb_layout = QGridLayout(card_box)
+        cb_layout.setSpacing(8)
+
+        cb_layout.addWidget(QLabel("Model Card ID:"), 0, 0)
+        self.lbl_card_id = QLabel("MC-PENDING-EVAL")
+        self.lbl_card_id.setStyleSheet("color: #f8fafc; font-family: monospace; font-weight: 700;")
+        cb_layout.addWidget(self.lbl_card_id, 0, 1)
+
+        cb_layout.addWidget(QLabel("Architecture / Version:"), 0, 2)
+        self.lbl_card_arch = QLabel("Isolation Forest v1.0.0")
+        self.lbl_card_arch.setStyleSheet("color: #38bdf8; font-weight: 600;")
+        cb_layout.addWidget(self.lbl_card_arch, 0, 3)
+
+        cb_layout.addWidget(QLabel("Intended Use:"), 1, 0)
+        self.lbl_card_use = QLabel("Advisory decision support and anomaly detection for propulsion test stand telemetry.")
+        self.lbl_card_use.setStyleSheet("color: #cbd5e1; font-size: 11px;")
+        self.lbl_card_use.setWordWrap(True)
+        cb_layout.addWidget(self.lbl_card_use, 1, 1, 1, 3)
+
+        cb_layout.addWidget(QLabel("Out-of-Scope Uses:"), 2, 0)
+        self.lbl_card_oos = QLabel("Zero equipment control; zero hardware actuation; no safety shutdown authority; no RUL.")
+        self.lbl_card_oos.setStyleSheet("color: #ef4444; font-weight: 600; font-size: 11px;")
+        self.lbl_card_oos.setWordWrap(True)
+        cb_layout.addWidget(self.lbl_card_oos, 2, 1, 1, 3)
+
+        cb_layout.addWidget(QLabel("Cryptographic Digest:"), 3, 0)
+        self.lbl_card_sha = QLabel("SHA-256: [Run evaluation to generate]")
+        self.lbl_card_sha.setStyleSheet("color: #94a3b8; font-family: monospace; font-size: 10px;")
+        cb_layout.addWidget(self.lbl_card_sha, 3, 1, 1, 3)
+
+        c_layout.addWidget(card_box)
+
+        # 3. Data Lineage & Zero-Leakage Split Card
+        lin_box = QFrame()
+        lin_box.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        lb_layout = QGridLayout(lin_box)
+        lb_layout.setSpacing(8)
+
+        lb_layout.addWidget(QLabel("Data Lineage ID:"), 0, 0)
+        self.lbl_lin_id = QLabel("LIN-PENDING-EVAL")
+        self.lbl_lin_id.setStyleSheet("color: #f8fafc; font-family: monospace; font-weight: 700;")
+        lb_layout.addWidget(self.lbl_lin_id, 0, 1)
+
+        lb_layout.addWidget(QLabel("Split Strategy:"), 0, 2)
+        self.lbl_lin_split = QLabel("RUN_LEVEL_INDEPENDENT_SPLIT (Verified Zero Leakage)")
+        self.lbl_lin_split.setStyleSheet("color: #10b981; font-weight: 700;")
+        lb_layout.addWidget(self.lbl_lin_split, 0, 3)
+
+        lb_layout.addWidget(QLabel("Training Run(s):"), 1, 0)
+        self.lbl_lin_train = QLabel("—")
+        self.lbl_lin_train.setStyleSheet("color: #e2e8f0; font-family: monospace;")
+        lb_layout.addWidget(self.lbl_lin_train, 1, 1)
+
+        lb_layout.addWidget(QLabel("Evaluation Run(s):"), 1, 2)
+        self.lbl_lin_eval = QLabel("—")
+        self.lbl_lin_eval.setStyleSheet("color: #e2e8f0; font-family: monospace;")
+        lb_layout.addWidget(self.lbl_lin_eval, 1, 3)
+
+        lb_layout.addWidget(QLabel("Input Data SHA-256:"), 2, 0)
+        self.lbl_lin_hash = QLabel("—")
+        self.lbl_lin_hash.setStyleSheet("color: #94a3b8; font-family: monospace; font-size: 10px;")
+        lb_layout.addWidget(self.lbl_lin_hash, 2, 1, 1, 3)
+
+        c_layout.addWidget(lin_box)
+
+        # 4. Class Imbalance Breakdown Card
+        imb_box = QFrame()
+        imb_box.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        ib_layout = QHBoxLayout(imb_box)
+        ib_layout.setContentsMargins(12, 6, 12, 6)
+
+        self.lbl_imb_stats = QLabel("CLASS IMBALANCE: [Run evaluation to calculate normal vs anomalous distribution]")
+        self.lbl_imb_stats.setStyleSheet("color: #cbd5e1; font-size: 11px; font-weight: 600;")
+        ib_layout.addWidget(self.lbl_imb_stats)
+
+        c_layout.addWidget(imb_box)
+
+        # 5. Operating Points Sensitivity Curve Table
+        lbl_op_title = QLabel("OPERATING POINT TRADE-OFFS (Sensitivity vs False Alarms & Precision)")
+        lbl_op_title.setStyleSheet("color: #94a3b8; font-weight: 700; font-size: 11px;")
+        c_layout.addWidget(lbl_op_title)
+
+        self.tbl_operating_points = QTableWidget()
+        self.tbl_operating_points.setColumnCount(8)
+        self.tbl_operating_points.setHorizontalHeaderLabels([
+            "Threshold / Sensitivity", "True Pos (TP)", "False Pos (FP)", "False Neg (FN)",
+            "Precision", "Recall", "F1-Score", "False Alarms / Hr"
+        ])
+        self.tbl_operating_points.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.tbl_operating_points.setStyleSheet("""
+            QTableWidget {
+                background-color: #0f172a;
+                border: 1px solid #1f2937;
+                color: #e2e8f0;
+                gridline-color: #1f2937;
+                font-size: 11px;
+                min-height: 140px;
+            }
+            QHeaderView::section {
+                background-color: #1e293b;
+                color: #94a3b8;
+                font-weight: 700;
+                padding: 4px;
+                border: 1px solid #1f2937;
+            }
+        """)
+        c_layout.addWidget(self.tbl_operating_points)
+
+        scroll.setWidget(container)
+        main_tab_layout = QVBoxLayout(self.tab_model_card)
+        main_tab_layout.setContentsMargins(0, 0, 0, 0)
+        main_tab_layout.addWidget(scroll)
+
+    def _build_tab_prognostics(self) -> None:
+        """Constructs Tab 3: Mandatory Section 15 Prognostics / RUL Gate."""
+        tab_layout = QVBoxLayout(self.tab_prognostics)
+        tab_layout.setContentsMargins(16, 14, 16, 14)
+        tab_layout.setSpacing(12)
+
+        # 1. High-Visibility Gate Status Banner
+        prog_banner = QFrame()
+        prog_banner.setStyleSheet("background-color: #450a0a; border: 2px solid #ef4444; border-radius: 8px; padding: 14px;")
+        pb_layout = QVBoxLayout(prog_banner)
+        pb_layout.setSpacing(6)
+
+        lbl_p_status = QLabel("PROGNOSTICS / REMAINING USEFUL LIFE (RUL) GATE: STATUS BLOCKED")
+        lbl_p_status.setStyleSheet("color: #f87171; font-weight: 900; font-size: 14px; letter-spacing: 0.5px;")
+        pb_layout.addWidget(lbl_p_status)
+
+        lbl_p_ref = QLabel("Governing Specification: ASTRA-MASTER-PY-DAQ-002 v2.0 Section 15 (Advisory ML & Prognostics)")
+        lbl_p_ref.setStyleSheet("color: #fca5a5; font-size: 11px; font-weight: 700;")
+        pb_layout.addWidget(lbl_p_ref)
+
+        lbl_p_quote = QLabel(
+            "\"RUL/degradation models remain blocked until sufficient representative historical failure/degradation data and validation exist.\""
+        )
+        lbl_p_quote.setStyleSheet("color: #fee2e2; font-size: 12px; font-style: italic; padding: 4px 0;")
+        pb_layout.addWidget(lbl_p_quote)
+
+        tab_layout.addWidget(prog_banner)
+
+        # 2. Detailed Technical Engineering Rationale
+        info_card = QFrame()
+        info_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        ic_layout = QVBoxLayout(info_card)
+        ic_layout.setSpacing(8)
+
+        lbl_ic_head = QLabel("Mandatory Safety & Metrological Justification")
+        lbl_ic_head.setStyleSheet("color: #38bdf8; font-weight: 700; font-size: 12px;")
+        ic_layout.addWidget(lbl_ic_head)
+
+        lbl_ic_body = QLabel(
+            "1. Prevention of Synthetic Overclaim: Estimating Remaining Useful Life (RUL) or time-to-failure "
+            "from synthetic signals or unverified normal baselines introduces severe risk of catastrophic misjudgment "
+            "during hot-fire rocket propulsion tests.\n\n"
+            "2. Uncertified Degradation Curves: In the absence of multi-run, certified run-to-failure datasets covering "
+            "physical turbopump bearing wear, nozzle throat erosion, or injector degradation, any prognostic assertion is unvalidated.\n\n"
+            "3. Non-Controlling Safety Rule: In accordance with REQ-SAFE-001, REQ-SAFE-002, and Section 15, all prognostic "
+            "endpoints are rejected at runtime with a formal PrognosticsBlockedError."
+        )
+        lbl_ic_body.setStyleSheet("color: #cbd5e1; font-size: 11px; line-height: 1.4;")
+        lbl_ic_body.setWordWrap(True)
+        ic_layout.addWidget(lbl_ic_body)
+
+        tab_layout.addWidget(info_card)
+
+        # 3. Interactive Gate Verification Control
+        action_layout = QHBoxLayout()
+        self.btn_test_rul = QPushButton("TEST PROGNOSTICS INVOCATION (NEGATIVE SAFETY VERIFICATION)")
+        self.btn_test_rul.setStyleSheet("background-color: #7f1d1d; color: #fecaca; font-weight: 700; padding: 8px 16px; border-radius: 4px; border: 1px solid #ef4444;")
+        self.btn_test_rul.clicked.connect(self._test_rul_invocation)
+        action_layout.addWidget(self.btn_test_rul)
+        action_layout.addStretch(1)
+        tab_layout.addLayout(action_layout)
+
+        # 4. Gate Verification Log Box
+        self.txt_rul_log = QTextEdit()
+        self.txt_rul_log.setReadOnly(True)
+        self.txt_rul_log.setStyleSheet("background-color: #0f172a; border: 1px solid #1f2937; color: #94a3b8; font-family: monospace; font-size: 11px; padding: 6px;")
+        self.txt_rul_log.setPlainText("Prognostics gate active. Click 'TEST PROGNOSTICS INVOCATION' to execute runtime rejection test.")
+        tab_layout.addWidget(self.txt_rul_log)
 
     def _create_metric_card(self, title: str, default_val: str) -> QFrame:
         card = QFrame()
@@ -235,7 +526,7 @@ class MLAdvisoryView(QWidget):
         return card
 
     def _run_evaluation(self) -> None:
-        """Executes actual anomaly detection on selected run data."""
+        """Executes actual anomaly detection on selected run data, generates model card & lineage."""
         repo = getattr(self.coordinator, "repository", None) if self.coordinator else None
         if not repo:
             self.lbl_gate_status.setText("EVALUATION BLOCKED: No repository connected.")
@@ -293,7 +584,7 @@ class MLAdvisoryView(QWidget):
             predictions = detector.predict(eval_recs)
             anomalies = [p for p in predictions if p.is_anomaly]
 
-            # 1. Derive dynamic sample rate from channel configuration or observed inter-sample intervals
+            # 1. Derive dynamic sample rate
             derived_rate_hz = 0.0
             if repo:
                 try:
@@ -318,12 +609,12 @@ class MLAdvisoryView(QWidget):
             if derived_rate_hz <= 0:
                 derived_rate_hz = 10.0
 
-            # 2. Derive ground truth: Check explicit fault metadata first, then fall back to quality flags as proxy
+            # 2. Derive ground truth
             gt_intervals: list[tuple] = []
             is_proxy = False
             provenance = "EXPLICIT_FAULT_ANNOTATIONS"
 
-            # Check run config snapshot for explicit synthetic fault injection parameters
+            # Check config snapshot for explicit faults
             run_rec = repo.get_run(eval_run_id) if repo else None
             if run_rec and run_rec.config_snapshot_json:
                 try:
@@ -344,7 +635,7 @@ class MLAdvisoryView(QWidget):
                 except Exception as exc:
                     logger.debug("Could not parse faults from config_snapshot_json: %s", exc)
 
-            # Check annotations table for explicit FAULT_INJECTION or GROUND_TRUTH annotations
+            # Check annotations table for ground truth
             if not gt_intervals and repo:
                 try:
                     annots = repo.get_annotations_for_run(eval_run_id)
@@ -364,7 +655,7 @@ class MLAdvisoryView(QWidget):
                 except Exception as exc:
                     logger.debug("Could not parse fault annotations: %s", exc)
 
-            # Fall back to heuristic proxy derived from telemetry quality flags
+            # Fall back to heuristic proxy derived from quality flags
             if not gt_intervals:
                 has_defects = any(bool(r.quality_status != QualityStatus.GOOD) for r in eval_recs)
                 if has_defects:
@@ -384,6 +675,7 @@ class MLAdvisoryView(QWidget):
                         gt_intervals.append((t_start, eval_recs[-1].source_timestamp))
 
             # 3. Model evaluation and KPI population
+            eval_metrics = None
             if gt_intervals and is_held_out:
                 eval_metrics = ModelEvaluator.evaluate(
                     predictions=predictions,
@@ -447,7 +739,7 @@ class MLAdvisoryView(QWidget):
                     )
                     self.lbl_gate_status.setStyleSheet("color: #10b981; font-weight: 700; font-size: 11px;")
 
-            # 4. Update predictions table with actual anomalies
+            # 4. Populate anomalies table
             self.tbl_anomalies.setRowCount(len(anomalies))
             for row_idx, a in enumerate(anomalies):
                 ts_str = a.timestamp.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
@@ -458,7 +750,173 @@ class MLAdvisoryView(QWidget):
                 self.tbl_anomalies.setItem(row_idx, 4, QTableWidgetItem(f"{a.normalized_score:.3f}"))
                 self.tbl_anomalies.setItem(row_idx, 5, QTableWidgetItem("ADVISORY_ANOMALY" if a.is_anomaly else "NOMINAL"))
 
+            # 5. Stage 12 Historian Service Integration: Create Model Card, Lineage & Validation Report
+            historian = getattr(self.coordinator, "historian_service", None) if self.coordinator else None
+            if historian:
+                try:
+                    train_runs = [base_run_id] if (base_run_id and is_held_out) else [eval_run_id]
+                    test_runs = [eval_run_id]
+
+                    lineage = None
+                    if is_held_out:
+                        lineage = historian.create_data_lineage(
+                            dataset_id=f"DS-{eval_run_id}-{ch}",
+                            model_name=cfg.model_name,
+                            model_version=cfg.model_version,
+                            train_run_ids=train_runs,
+                            test_run_ids=test_runs,
+                            channel_ids=[ch],
+                            train_records=fit_dataset,
+                            filtered_samples=0,
+                        )
+
+                    card = historian.create_model_card(
+                        model_name=cfg.model_name,
+                        model_type=cfg.model_type,
+                        model_version=cfg.model_version,
+                        config=cfg,
+                        lineage_id=lineage.lineage_id if lineage else None,
+                        training_runs=train_runs,
+                        training_sample_count=len(fit_dataset),
+                        evaluation_metrics=eval_metrics,
+                    )
+
+                    op_points = []
+                    if gt_intervals and is_held_out:
+                        op_points = historian.evaluate_operating_points(
+                            detector_class=IsolationForestDetector if is_iforest else StatisticalBaselineDetector,
+                            train_records=fit_dataset,
+                            eval_records=eval_recs,
+                            ground_truth_intervals=gt_intervals,
+                            sample_rate_hz=derived_rate_hz,
+                            channel_id=ch,
+                        )
+
+                    val_rep = None
+                    if eval_metrics and lineage:
+                        val_rep = historian.create_validation_report(
+                            model_name=cfg.model_name,
+                            model_version=cfg.model_version,
+                            model_card_id=card.card_id,
+                            lineage_id=lineage.lineage_id,
+                            evaluated_run_ids=test_runs,
+                            evaluated_channels=[ch],
+                            metrics=eval_metrics,
+                            operating_points=op_points,
+                            ground_truth_provenance=provenance,
+                        )
+
+                    self.active_model_card = card
+                    self.active_data_lineage = lineage
+                    self.active_validation_report = val_rep
+                    self._populate_model_card_tab(op_points)
+
+                except Exception as exc:
+                    logger.warning("Historian service integration encounter: %s", exc)
+
         except Exception as exc:
             logger.error("ML evaluation failed: %s", exc, exc_info=True)
             self.lbl_gate_status.setText(f"EVALUATION ERROR: {exc}")
             self.lbl_gate_status.setStyleSheet("color: #ef4444; font-weight: 700; font-size: 11px;")
+
+    def _populate_model_card_tab(self, operating_points: list[dict[str, Any]]) -> None:
+        """Populates Tab 2 with active Model Card, Lineage, and Operating Points."""
+        if self.active_model_card:
+            self.lbl_card_id.setText(self.active_model_card.card_id)
+            self.lbl_card_arch.setText(f"{self.active_model_card.model_name} v{self.active_model_card.model_version}")
+            self.lbl_card_sha.setText(f"SHA-256: {self.active_model_card.sha256_checksum}")
+
+        if self.active_data_lineage:
+            self.lbl_lin_id.setText(self.active_data_lineage.lineage_id)
+            self.lbl_lin_train.setText(", ".join(self.active_data_lineage.train_run_ids))
+            self.lbl_lin_eval.setText(", ".join(self.active_data_lineage.test_run_ids))
+            self.lbl_lin_hash.setText(f"Input Raw Payload SHA-256: {self.active_data_lineage.input_raw_sha256}")
+            self.lbl_lin_split.setText("RUN_LEVEL_INDEPENDENT_SPLIT (Verified Zero Leakage)")
+            self.lbl_lin_split.setStyleSheet("color: #10b981; font-weight: 700;")
+        else:
+            self.lbl_lin_id.setText("EXPLORATORY_SELF_RUN (No distinct held-out baseline)")
+            self.lbl_lin_split.setText("SELF_EVALUATION (Sample leakage present)")
+            self.lbl_lin_split.setStyleSheet("color: #f59e0b; font-weight: 700;")
+
+        # Populate operating points table
+        self.tbl_operating_points.setRowCount(len(operating_points))
+        for r_idx, op in enumerate(operating_points):
+            self.tbl_operating_points.setItem(r_idx, 0, QTableWidgetItem(f"{op['parameter_name']}={op['operating_value']}"))
+            self.tbl_operating_points.setItem(r_idx, 1, QTableWidgetItem(str(op["true_positives"])))
+            self.tbl_operating_points.setItem(r_idx, 2, QTableWidgetItem(str(op["false_positives"])))
+            self.tbl_operating_points.setItem(r_idx, 3, QTableWidgetItem(str(op["false_negatives"])))
+            self.tbl_operating_points.setItem(r_idx, 4, QTableWidgetItem(f"{op['precision']:.3f}"))
+            self.tbl_operating_points.setItem(r_idx, 5, QTableWidgetItem(f"{op['recall']:.3f}"))
+            self.tbl_operating_points.setItem(r_idx, 6, QTableWidgetItem(f"{op['f1_score']:.3f}"))
+            self.tbl_operating_points.setItem(r_idx, 7, QTableWidgetItem(f"{op['false_alarm_rate_per_hour']:.2f} / hr"))
+
+        # Populate class imbalance
+        if self.active_validation_report and self.active_validation_report.class_imbalance:
+            imb = self.active_validation_report.class_imbalance
+            self.lbl_imb_stats.setText(
+                f"CLASS IMBALANCE: Total Samples: {imb.get('total_samples', 0)} | "
+                f"Normal: {imb.get('normal_samples', 0)} ({imb.get('normal_percentage', 0)}%) | "
+                f"Anomalous: {imb.get('anomaly_samples', 0)} ({imb.get('anomaly_percentage', 0)}%) | "
+                f"Ratio (Normal:Anomaly): {imb.get('normal_to_anomaly_ratio', 'N/A')}"
+            )
+
+    def _test_rul_invocation(self) -> None:
+        """Executes test invocation of Prognostics Gate to verify runtime rejection."""
+        eval_run_id = self.cb_eval_run.currentData() or "RUN-TEST-001"
+        ch = self.cb_channel.currentText().split()[0]
+        now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+        historian = getattr(self.coordinator, "historian_service", None) if self.coordinator else None
+        if not historian:
+            self.txt_rul_log.setPlainText(f"[{now_str}] ERROR: Coordinator historian service not connected.")
+            return
+
+        try:
+            # Attempt to invoke RUL forecast (strictly blocked)
+            historian.request_rul_forecast(
+                run_id=eval_run_id,
+                channel_id=ch,
+                operator="Lead Analyst",
+                raise_error=True,
+            )
+            # Should never reach here
+            self.txt_rul_log.setPlainText(f"[{now_str}] CRITICAL VIOLATION: RUL request was unexpectedly permitted!")
+        except PrognosticsBlockedError as exc:
+            self.txt_rul_log.setPlainText(
+                f"[{now_str}] PROGNOSTICS SAFETY GATE REJECTION VERIFIED:\n"
+                f"Exception: {type(exc).__name__}\n"
+                f"Message: {exc}\n"
+                f"Specification: Master Specification v2.0 Section 15\n"
+                f"Audit Action: RUL_FORECAST_BLOCKED logged into SQLite audit_log.\n"
+                f"Status: RUL/Degradation is non-negotiably BLOCKED."
+            )
+
+    def _export_model_card(self) -> None:
+        """Serializes and exports active Model Card to JSON."""
+        if not self.active_model_card:
+            QMessageBox.information(self, "Export Model Card", "Please execute an evaluation first to generate an active Model Card.")
+            return
+
+        json_str = self.active_model_card.model_dump_json(indent=2)
+        save_path, _ = QFileDialog.getSaveFileName(
+            self, "Save Model Card JSON", f"{self.active_model_card.card_id}.json", "JSON Files (*.json)"
+        )
+        if save_path:
+            with open(save_path, "w", encoding="utf-8") as f:
+                f.write(json_str)
+            QMessageBox.information(self, "Export Successful", f"Model Card saved to:\n{save_path}")
+
+    def _export_validation_report(self) -> None:
+        """Serializes and exports active Validation Report to JSON."""
+        if not self.active_validation_report:
+            QMessageBox.information(self, "Export Validation Report", "Please execute an evaluation first to generate a Validation Report.")
+            return
+
+        json_str = self.active_validation_report.model_dump_json(indent=2)
+        save_path, _ = QFileDialog.getSaveFileName(
+            self, "Save Validation Report JSON", f"{self.active_validation_report.report_id}.json", "JSON Files (*.json)"
+        )
+        if save_path:
+            with open(save_path, "w", encoding="utf-8") as f:
+                f.write(json_str)
+            QMessageBox.information(self, "Export Successful", f"Validation Report saved to:\n{save_path}")

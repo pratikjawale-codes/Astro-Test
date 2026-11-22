@@ -20,6 +20,7 @@ from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.run import RunState, TestRunRecord
 from astra_test.services.calibration_service import CalibrationService
 from astra_test.services.run_review_service import RunReviewService
+from astra_test.services.historian_service import HistorianService
 from astra_test.simulator.deterministic_simulator import DeterministicSimulator
 from astra_test.storage.connection import DatabaseManager
 from astra_test.storage.manifest_service import ManifestService
@@ -69,6 +70,7 @@ class TelemetryCoordinator(QObject):
         self.calibration_service = CalibrationService(self.repository)
         self.run_review_service = RunReviewService(self.repository)
         self.sequencer = NonControllingSequencer(repository=self.repository)
+        self.historian_service = HistorianService(self.repository)
         self.storage_worker = StorageWorker(self.repository)
         self.storage_worker.start()
 
@@ -822,3 +824,22 @@ class TelemetryCoordinator(QObject):
         from astra_test.reporting.pdf_generator import PDFReportGenerator
         generator = PDFReportGenerator(self.repository)
         return generator.rebuild_report_from_manifest(manifest, output_path=output_path)
+
+    def query_historical_runs(self) -> list[dict[str, Any]]:
+        """Queries historical run summaries for advisory multi-run datasets (Stage 12)."""
+        return self.historian_service.query_historical_runs()
+
+    def request_rul_forecast(
+        self,
+        run_id: str,
+        channel_id: str,
+        operator: str = "Lead Analyst",
+        raise_error: bool = False,
+    ) -> Any:
+        """Enforces Prognostics/RUL Gate per Master Spec Section 15 (Stage 12)."""
+        return self.historian_service.request_rul_forecast(
+            run_id=run_id,
+            channel_id=channel_id,
+            operator=operator,
+            raise_error=raise_error,
+        )

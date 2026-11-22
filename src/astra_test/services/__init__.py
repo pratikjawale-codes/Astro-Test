@@ -13,6 +13,8 @@ from astra_test.services.calibration_service import (
     CalibrationService,
     CalibrationStatusEnum,
 )
+from astra_test.services.run_review_service import RunReviewService
+from astra_test.services.historian_service import HistorianService
 
 __all__ = [
     "UnitService",
@@ -24,4 +26,6 @@ __all__ = [
     "CalibrationService",
     "CalibrationStatusEnum",
     "CalibrationAuditResult",
+    "RunReviewService",
+    "HistorianService",
 ]

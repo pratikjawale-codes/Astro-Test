@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("astra_test.storage.migrations")
 
-SCHEMA_VERSION = "1.9.0"
+SCHEMA_VERSION = "1.10.0"
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
@@ -151,7 +151,90 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.9.0")
         logger.info("Applied migration v1.9.0 (tables_created=%s)", migrated)
 
+    # 11. Migration v1.10.0: Add model_cards, data_lineage, and model_validation_reports tables (Stage 12)
+    if "1.10.0" not in applied_versions:
+        migrated = _migrate_v1_9_0_to_v1_10_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.10.0", now_utc, "Add model_cards, data_lineage, and model_validation_reports tables (Stage 12)"),
+        )
+        conn.commit()
+        applied.append("1.10.0")
+        logger.info("Applied migration v1.10.0 (tables_created=%s)", migrated)
+
     return applied
+
+
+def _migrate_v1_9_0_to_v1_10_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates schema to v1.10.0 by creating model_cards, data_lineage, and model_validation_reports tables.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS model_cards (
+            card_id TEXT PRIMARY KEY,
+            model_name TEXT NOT NULL,
+            model_version TEXT NOT NULL,
+            model_type TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            training_lineage_id TEXT,
+            card_json TEXT NOT NULL,
+            card_sha256 TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_model_cards_lookup
+        ON model_cards(model_name, model_version);
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS data_lineage (
+            lineage_id TEXT PRIMARY KEY,
+            dataset_id TEXT NOT NULL,
+            model_name TEXT NOT NULL,
+            model_version TEXT NOT NULL,
+            split_strategy TEXT NOT NULL,
+            has_sample_overlap INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            lineage_json TEXT NOT NULL,
+            lineage_sha256 TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_data_lineage_dataset
+        ON data_lineage(dataset_id);
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS model_validation_reports (
+            report_id TEXT PRIMARY KEY,
+            model_name TEXT NOT NULL,
+            model_version TEXT NOT NULL,
+            model_card_id TEXT NOT NULL,
+            lineage_id TEXT NOT NULL,
+            validation_verdict TEXT NOT NULL,
+            generated_at TEXT NOT NULL,
+            report_json TEXT NOT NULL,
+            report_sha256 TEXT NOT NULL,
+            FOREIGN KEY (model_card_id) REFERENCES model_cards(card_id) ON DELETE CASCADE,
+            FOREIGN KEY (lineage_id) REFERENCES data_lineage(lineage_id) ON DELETE CASCADE
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_model_val_reports
+        ON model_validation_reports(model_card_id);
+        """
+    )
+    return True
 
 
 def _migrate_v1_8_0_to_v1_9_0(conn: sqlite3.Connection) -> bool:

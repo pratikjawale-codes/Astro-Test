@@ -14,7 +14,12 @@ from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
 from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord, SequenceOrigin
 from astra_test.contracts.quality_status import QualityFlag
-from astra_test.contracts.ml import MLEvaluationMetrics
+from astra_test.contracts.ml import (
+    DataLineageRecord,
+    MLEvaluationMetrics,
+    ModelCard,
+    ModelValidationReport,
+)
 from astra_test.contracts.report import ReportManifest
 from astra_test.contracts.run import RecoveryJournalContract, RunManifestContract, RunState, TestRunRecord
 from astra_test.contracts.trigger import TriggerCaptureRecord
@@ -1616,5 +1621,148 @@ class TelemetryRepository:
         except Exception as exc:
             logger.warning("Could not log audit event for database restore: %s", exc)
         return res
+
+    # -------------------------------------------------------------------------
+    # 15. Stage 12: Model Cards, Data Lineage & Validation Reports
+    # -------------------------------------------------------------------------
+    def save_model_card(self, card: ModelCard) -> None:
+        """Persists a standardized model card in SQLite."""
+        if not card.sha256_checksum:
+            card.sha256_checksum = card.compute_checksum()
+        card_json = card.model_dump_json()
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO model_cards (
+                    card_id, model_name, model_version, model_type, created_at,
+                    training_lineage_id, card_json, card_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    card.card_id,
+                    card.model_name,
+                    card.model_version,
+                    card.model_type.value if hasattr(card.model_type, "value") else str(card.model_type),
+                    card.created_at.isoformat(),
+                    card.training_lineage_id,
+                    card_json,
+                    card.sha256_checksum,
+                ),
+            )
+
+    def get_model_card(self, card_id: str) -> Optional[ModelCard]:
+        """Retrieves a model card by unique card_id."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                "SELECT card_json FROM model_cards WHERE card_id = ?",
+                (card_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            return ModelCard.model_validate_json(row["card_json"])
+
+    def list_model_cards(self, model_name: Optional[str] = None) -> list[ModelCard]:
+        """Lists stored model cards, optionally filtered by model_name."""
+        with self.db.transaction() as cur:
+            if model_name:
+                cur.execute(
+                    "SELECT card_json FROM model_cards WHERE model_name = ? ORDER BY created_at DESC",
+                    (model_name,),
+                )
+            else:
+                cur.execute("SELECT card_json FROM model_cards ORDER BY created_at DESC")
+            rows = cur.fetchall()
+            return [ModelCard.model_validate_json(r["card_json"]) for r in rows]
+
+    def save_data_lineage(self, lineage: DataLineageRecord) -> None:
+        """Persists an immutable data lineage record in SQLite."""
+        if not lineage.sha256_checksum:
+            lineage.sha256_checksum = lineage.compute_checksum()
+        lineage_json = lineage.model_dump_json()
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO data_lineage (
+                    lineage_id, dataset_id, model_name, model_version, split_strategy,
+                    has_sample_overlap, created_at, lineage_json, lineage_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    lineage.lineage_id,
+                    lineage.dataset_id,
+                    lineage.model_name,
+                    lineage.model_version,
+                    lineage.split_strategy,
+                    1 if lineage.has_sample_overlap else 0,
+                    lineage.created_at.isoformat(),
+                    lineage_json,
+                    lineage.sha256_checksum,
+                ),
+            )
+
+    def get_data_lineage(self, lineage_id: str) -> Optional[DataLineageRecord]:
+        """Retrieves a data lineage record by lineage_id."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                "SELECT lineage_json FROM data_lineage WHERE lineage_id = ?",
+                (lineage_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            return DataLineageRecord.model_validate_json(row["lineage_json"])
+
+    def save_model_validation_report(self, report: ModelValidationReport) -> None:
+        """Persists a structured model validation report in SQLite."""
+        if not report.sha256_checksum:
+            report.sha256_checksum = report.compute_checksum()
+        report_json = report.model_dump_json()
+        with self.db.transaction() as cur:
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO model_validation_reports (
+                    report_id, model_name, model_version, model_card_id, lineage_id,
+                    validation_verdict, generated_at, report_json, report_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    report.report_id,
+                    report.model_name,
+                    report.model_version,
+                    report.model_card_id,
+                    report.lineage_id,
+                    report.validation_verdict,
+                    report.generated_at.isoformat(),
+                    report_json,
+                    report.sha256_checksum,
+                ),
+            )
+
+    def get_model_validation_report(self, report_id: str) -> Optional[ModelValidationReport]:
+        """Retrieves a model validation report by report_id."""
+        with self.db.transaction() as cur:
+            cur.execute(
+                "SELECT report_json FROM model_validation_reports WHERE report_id = ?",
+                (report_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            return ModelValidationReport.model_validate_json(row["report_json"])
+
+    def list_model_validation_reports(self, model_card_id: Optional[str] = None) -> list[ModelValidationReport]:
+        """Lists stored validation reports, optionally filtered by model_card_id."""
+        with self.db.transaction() as cur:
+            if model_card_id:
+                cur.execute(
+                    "SELECT report_json FROM model_validation_reports WHERE model_card_id = ? ORDER BY generated_at DESC",
+                    (model_card_id,),
+                )
+            else:
+                cur.execute("SELECT report_json FROM model_validation_reports ORDER BY generated_at DESC")
+            rows = cur.fetchall()
+            return [ModelValidationReport.model_validate_json(r["report_json"]) for r in rows]
+
 
 

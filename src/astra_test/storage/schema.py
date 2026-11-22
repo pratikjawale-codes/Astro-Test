@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRA-TEST."""
 
-SCHEMA_VERSION = "1.9.0"
+SCHEMA_VERSION = "1.10.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -376,4 +376,53 @@ CREATE TABLE IF NOT EXISTS dsp_recipes (
 
 CREATE INDEX IF NOT EXISTS idx_dsp_recipes_run
 ON dsp_recipes(run_id, input_channel_id, output_channel_id);
+
+-- 19. Model Cards (Stage 12 Advisory ML/Historian)
+CREATE TABLE IF NOT EXISTS model_cards (
+    card_id TEXT PRIMARY KEY,
+    model_name TEXT NOT NULL,
+    model_version TEXT NOT NULL,
+    model_type TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    training_lineage_id TEXT,
+    card_json TEXT NOT NULL,
+    card_sha256 TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_model_cards_lookup
+ON model_cards(model_name, model_version);
+
+-- 20. Data Lineage Records (Stage 12 Advisory ML/Historian)
+CREATE TABLE IF NOT EXISTS data_lineage (
+    lineage_id TEXT PRIMARY KEY,
+    dataset_id TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    model_version TEXT NOT NULL,
+    split_strategy TEXT NOT NULL,
+    has_sample_overlap INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    lineage_json TEXT NOT NULL,
+    lineage_sha256 TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_data_lineage_dataset
+ON data_lineage(dataset_id);
+
+-- 21. Model Validation Reports (Stage 12 Advisory ML/Historian)
+CREATE TABLE IF NOT EXISTS model_validation_reports (
+    report_id TEXT PRIMARY KEY,
+    model_name TEXT NOT NULL,
+    model_version TEXT NOT NULL,
+    model_card_id TEXT NOT NULL,
+    lineage_id TEXT NOT NULL,
+    validation_verdict TEXT NOT NULL,
+    generated_at TEXT NOT NULL,
+    report_json TEXT NOT NULL,
+    report_sha256 TEXT NOT NULL,
+    FOREIGN KEY (model_card_id) REFERENCES model_cards(card_id) ON DELETE CASCADE,
+    FOREIGN KEY (lineage_id) REFERENCES data_lineage(lineage_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_model_val_reports
+ON model_validation_reports(model_card_id);
 """

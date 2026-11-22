@@ -155,9 +155,15 @@ from .workflow import (
 from .ml import (
     MANDATORY_ML_DISCLAIMER,
     AnomalyScoreRecord,
+    DataLineageRecord,
     MLEvaluationMetrics,
     MLModelConfig,
     MLModelType,
+    ModelCard,
+    ModelValidationReport,
+    PrognosticsBlockedError,
+    PrognosticsGateStatus,
+    RULStatusRecord,
 )
 
 __all__ = [
@@ -298,9 +304,16 @@ __all__ = [
     "WorkflowStep",
     "WorkflowSequence",
     "RunReviewRecord",
+    # Advisory ML & Historian (Stage 9 & Stage 12)
     "MANDATORY_ML_DISCLAIMER",
     "MLModelType",
     "MLModelConfig",
     "AnomalyScoreRecord",
     "MLEvaluationMetrics",
+    "DataLineageRecord",
+    "ModelCard",
+    "ModelValidationReport",
+    "PrognosticsGateStatus",
+    "PrognosticsBlockedError",
+    "RULStatusRecord",
 ]

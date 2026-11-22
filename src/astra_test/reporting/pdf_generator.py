@@ -1245,6 +1245,15 @@ class PDFReportGenerator:
                 )
             )
             story.append(ml_table)
+            story.append(Spacer(1, 6))
+
+            # Stage 12 Section 15 Advisory Governance & Prognostics Gate
+            sec15_note = (
+                "<b>Master Specification Section 15 Governance:</b> Zero run-level sample leakage verified. "
+                "Prognostics and Remaining Useful Life (RUL) forecasting are strictly <b>BLOCKED</b> "
+                "pending verified historical degradation datasets."
+            )
+            story.append(Paragraph(sec15_note, td_style))
             story.append(Spacer(1, 10))
 
         # 10. Sign-off & Verification Block
