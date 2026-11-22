@@ -5,6 +5,7 @@ from .dsp_engine import DSPEngine
 from .rocket_propulsion import RocketPropulsionEngine
 from .combustion_instability import CombustionInstabilityEngine
 from .thrust_stand_decoupler import ThrustStandDecoupler
+from .cryogenic_engine import CryogenicEngine
 from .anomaly_detector import (
     FeatureExtractor,
     StatisticalBaselineDetector,
@@ -18,6 +19,7 @@ __all__ = [
     "RocketPropulsionEngine",
     "CombustionInstabilityEngine",
     "ThrustStandDecoupler",
+    "CryogenicEngine",
     "FeatureExtractor",
     "StatisticalBaselineDetector",
     "IsolationForestDetector",

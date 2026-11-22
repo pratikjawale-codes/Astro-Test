@@ -165,6 +165,15 @@ from .thrust_stand import (
     ThrustStandCapacity,
     ThrustStandTare,
 )
+from .cryogenic import (
+    CallendarVanDusenConfig,
+    ChilldownPhase,
+    ChilldownStatus,
+    CryoGateCheck,
+    CryogenicFluid,
+    RTDModelType,
+    RTDTemperatureResult,
+)
 from .workflow import (
     ReviewStatusEnum,
     RunReviewRecord,
@@ -355,4 +364,12 @@ __all__ = [
     "ThrustStandTare",
     "ThrustGateCheck",
     "DecoupledThrustVector",
+    # Cryogenic Metrology (Gap 4)
+    "RTDModelType",
+    "CryogenicFluid",
+    "ChilldownPhase",
+    "CallendarVanDusenConfig",
+    "CryoGateCheck",
+    "RTDTemperatureResult",
+    "ChilldownStatus",
 ]
