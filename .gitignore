@@ -49,3 +49,4 @@ data/manifests/
 data/backups/
 reports/
 data/output/
+sample_data/*.png
