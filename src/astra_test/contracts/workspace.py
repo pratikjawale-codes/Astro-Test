@@ -32,6 +32,7 @@ class WidgetCatalogType(str, Enum):
     READINESS_INSPECTOR = "READINESS_INSPECTOR"      # 15. Pre-fire terminal countdown advisory readiness inspector
     POST_FIRE_SUMMARY = "POST_FIRE_SUMMARY"          # 16. Automated post-fire hot-run performance & cutoff diagnostics
     HYDROSTATIC_INSPECTOR = "HYDROSTATIC_INSPECTOR"  # 17. Automated hydrostatic proof & burst testing inspector
+    VALVE_INSPECTOR = "VALVE_INSPECTOR"              # 18. Passive valve response signature & timing metrology inspector
 
 
 class WidgetPosition(BaseModel):

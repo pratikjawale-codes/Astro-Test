@@ -7,7 +7,7 @@
 [![UI: PySide6 6.12](https://img.shields.io/badge/GUI-PySide6%206.12%20%2F%20Qt%206.12-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20v1.10-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 476 Passed](https://img.shields.io/badge/Tests-476%20passed%2C%200%20warnings-brightgreen.svg)]()
+[![Tests: 483 Passed](https://img.shields.io/badge/Tests-483%20passed%2C%200%20warnings-brightgreen.svg)]()
 [![Hardware: NI cDAQ](https://img.shields.io/badge/Hardware-NI%20cDAQ%20%26%20C%20Series-red.svg)]()
 [![Cost: $0 Spend](https://img.shields.io/badge/Cost-%240%20(100%25%20FOSS)-brightgreen.svg)]()
 
@@ -88,7 +88,7 @@ The platform is structured into modular functional subsystems:
 | **File Interoperability** | Standard Formats | ASAM MDF4 (`.mf4`), Apache Parquet (`.parquet`), wide/tall CSV import with loss reporting. |
 | **Digital Signal Processing**| Engineering Analytics | SciPy Butterworth/Bessel filters, Welch PSD, FFT spectra, numerical calculus, moments. |
 | **Structural & Thermal** | Materials Calculations | Thin-walled vessel hoop/axial stress, linear/volumetric thermal expansion, G1–G5 gates. |
-| **Workspace & UI** | Modular Desktop Shell | 17 dockable Qt engineering widgets, versioned JSON layouts, 30 Hz real-time plots. |
+| **Workspace & UI** | Modular Desktop Shell | 18 dockable Qt engineering widgets, versioned JSON layouts, 30 Hz real-time plots. |
 | **Reporting & Workflows** | Documentation & Audits | 10-section ReportLab PDF builder, operator checklists (`NonControllingSequencer`). |
 | **Advisory Analytics** | Machine Learning | Isolation Forest, rolling Z-score, model cards, data lineage, RUL safety block. |
 
@@ -109,6 +109,7 @@ To advance AstroBase for liquid rocket engine test stands, pressure vessels, and
 | **GAP-09** | **Automated Pre-Fire Readiness & Chilldown Advisory Verification Engine** | Terminal countdown automated verification across cryo chilldown ($T \le T_{boil}$, $|dT/dt| \le 0.05\text{ K/s}$), tank pressures, acoustic stiffness ($\Delta P_{inj} \ge 15\%$), 6x6 tare, sensor calibration currency, and armed DAQ sinks. | **COMPLETED & VERIFIED (465 Tests Passing)** |
 | **GAP-10** | **Automated Post-Fire Hot-Run Performance & Cutoff Diagnostics Engine** | Numerical integration of total impulse ($I_{tot}$), action/burn times ($t_{10\%}, t_{90\%}$), delivered $I_{sp}$, characteristic velocity ($c^*, \eta_{c^*}$), thrust coefficient ($C_F$), side force vector misalignment, cutoff Joukowsky water hammer surge margin, and publication-ready ReportLab PDF scorecard. | **COMPLETED & VERIFIED (469 Tests Passing)** |
 | **GAP-11** | **Pressure Vessel Hydrostatic Proof & Burst Testing Engine** | ASME Section VIII Div 1/2 & ISO 11439 compliant: Automated pressurization rate ($dP/dt$), holding dwell with precision leak decay ($\Delta P / \Delta t$), volumetric expansion / plastic yield onset (CGA C-1), burst peak latching, stored energy ($E_{\text{comp}}$), and publication PDF inspection certificate. | **COMPLETED & VERIFIED (476 Tests Passing)** |
+| **GAP-12** | **Passive Valve Response Signature & Timing Metrology** | ISA-75.01 & ASME OM-2017 compliant: High-speed electromechanical motion extraction from passive solenoid coil current signatures (motional back-EMF inflection cusps) and LVDT displacement, dead time ($t_{\text{dead}}$), travel time ($t_{\text{travel}}$), seat impact bounce, and wear drift health advisory. | **COMPLETED & VERIFIED (483 Tests Passing)** |
 
 ---
 
