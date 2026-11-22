@@ -106,6 +106,7 @@ To advance AstroBase for liquid rocket engine test stands, pressure vessels, and
 | **GAP-06** | **Dedicated Rocket Test Stand Overview Qt Widget** | Interactive PySide6 overview screen: chamber pressure gauge with $dP/dt$ transient slope, injector $\Delta P$ margins, real-time $O/F$, $c^*$, $I_{sp}$ cards, and combustion instability indicator. | **COMPLETED & VERIFIED (439 Tests Passing)** |
 | **GAP-07** | **High-Throughput Binary Streaming Decoupling (MDF4 Direct-to-Disk)** | Streaming dynamic waveforms ($> 1\text{ kS/s}$) directly to append-only ASAM MDF4 (`.mf4`), shielding SQLite WAL from database row bloat during multi-channel hot-fires with real-time decimation envelopes. | **COMPLETED & VERIFIED (448 Tests Passing)** |
 | **GAP-08** | **Real-Time Acoustic & Vibration Spectral Waterfall (Spectrogram Widget)** | Rolling 2D time-frequency waterfall display ($0\text{--}25\text{ kHz}$) with sub-bin parabolic peak tracking, color-mapped PSD in dB, and Chug, Buzz, and Screech acoustic mode overlays. | **COMPLETED & VERIFIED (455 Tests Passing)** |
+| **GAP-09** | **Automated Pre-Fire Readiness & Chilldown Advisory Verification Engine** | Terminal countdown automated verification across cryo chilldown ($T \le T_{boil}$, $|dT/dt| \le 0.05\text{ K/s}$), tank pressures, acoustic stiffness ($\Delta P_{inj} \ge 15\%$), 6x6 tare, sensor calibration currency, and armed DAQ sinks. | **COMPLETED & VERIFIED (465 Tests Passing)** |
 
 ---
 

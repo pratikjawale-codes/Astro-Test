@@ -15,6 +15,7 @@ from astra_test.ui.widgets.scope_trigger_view import ScopeTriggerViewWidget
 from astra_test.ui.widgets.diagnostics_log import DiagnosticsLogWidget
 from astra_test.ui.widgets.rocket_overview import RocketOverviewWidget
 from astra_test.ui.widgets.spectrogram_waterfall import SpectrogramWaterfallWidget
+from astra_test.ui.widgets.readiness_inspector import ReadinessInspectorWidget
 from astra_test.ui.widgets.factory import WidgetFactory, WIDGET_REGISTRY
 
 __all__ = [
@@ -33,6 +34,7 @@ __all__ = [
     "DiagnosticsLogWidget",
     "RocketOverviewWidget",
     "SpectrogramWaterfallWidget",
+    "ReadinessInspectorWidget",
     "WidgetFactory",
     "WIDGET_REGISTRY",
 ]

@@ -29,6 +29,7 @@ class WidgetCatalogType(str, Enum):
     DIAGNOSTICS_LOG = "DIAGNOSTICS_LOG"              # 12. Durable audit log and operational event viewer
     ROCKET_OVERVIEW = "ROCKET_OVERVIEW"              # 13. Synoptic Rocket Test Stand Overview & Health Dashboard
     SPECTROGRAM_WATERFALL = "SPECTROGRAM_WATERFALL"  # 14. Real-time Acoustic & Vibration Spectral Waterfall
+    READINESS_INSPECTOR = "READINESS_INSPECTOR"      # 15. Pre-fire terminal countdown advisory readiness inspector
 
 
 class WidgetPosition(BaseModel):
