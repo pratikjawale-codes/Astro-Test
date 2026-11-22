@@ -18,6 +18,7 @@ from astra_test.ui.widgets.run_summary import RunSummaryWidget
 from astra_test.ui.widgets.calibration_inspector import CalibrationInspectorWidget
 from astra_test.ui.widgets.scope_trigger_view import ScopeTriggerViewWidget
 from astra_test.ui.widgets.diagnostics_log import DiagnosticsLogWidget
+from astra_test.ui.widgets.rocket_overview import RocketOverviewWidget
 
 
 WIDGET_REGISTRY: dict[WidgetCatalogType, Type[BaseWorkspaceWidget]] = {
@@ -33,6 +34,7 @@ WIDGET_REGISTRY: dict[WidgetCatalogType, Type[BaseWorkspaceWidget]] = {
     WidgetCatalogType.CALIBRATION_INSPECTOR: CalibrationInspectorWidget,
     WidgetCatalogType.SCOPE_TRIGGER_VIEW: ScopeTriggerViewWidget,
     WidgetCatalogType.DIAGNOSTICS_LOG: DiagnosticsLogWidget,
+    WidgetCatalogType.ROCKET_OVERVIEW: RocketOverviewWidget,
 }
 
 

@@ -1,4 +1,4 @@
-"""12-Widget Catalogue for ASTRA-TEST Workspaces (Stage 8)."""
+"""Widget Catalogue for ASTRA-TEST Workspaces."""
 
 from astra_test.ui.widgets.base_widget import BaseWorkspaceWidget
 from astra_test.ui.widgets.time_recorder import TimeRecorderWidget
@@ -13,6 +13,7 @@ from astra_test.ui.widgets.run_summary import RunSummaryWidget
 from astra_test.ui.widgets.calibration_inspector import CalibrationInspectorWidget
 from astra_test.ui.widgets.scope_trigger_view import ScopeTriggerViewWidget
 from astra_test.ui.widgets.diagnostics_log import DiagnosticsLogWidget
+from astra_test.ui.widgets.rocket_overview import RocketOverviewWidget
 from astra_test.ui.widgets.factory import WidgetFactory, WIDGET_REGISTRY
 
 __all__ = [
@@ -29,6 +30,7 @@ __all__ = [
     "CalibrationInspectorWidget",
     "ScopeTriggerViewWidget",
     "DiagnosticsLogWidget",
+    "RocketOverviewWidget",
     "WidgetFactory",
     "WIDGET_REGISTRY",
 ]

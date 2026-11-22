@@ -147,12 +147,12 @@ def test_workspace_manager_lifecycle(tmp_path: Path):
 # -----------------------------------------------------------------------------
 # 3. 12-Widget Catalogue Factory Instantiation Tests
 # -----------------------------------------------------------------------------
-def test_widget_factory_all_12_widgets(qapp: QApplication):
+def test_widget_factory_all_widgets(qapp: QApplication):
     """
-    T-UI-001: Verifies that WidgetFactory instantiates all 12 widgets from the catalogue.
+    T-UI-001: Verifies that WidgetFactory instantiates all widgets from the catalogue.
     """
-    assert len(WidgetCatalogType) == 12
-    assert len(WIDGET_REGISTRY) == 12
+    assert len(WidgetCatalogType) == 13
+    assert len(WIDGET_REGISTRY) == 13
 
     for w_type in WidgetCatalogType:
         cfg = WidgetConfig(
@@ -314,7 +314,7 @@ def test_workspace_view_interactive_controls(qapp: QApplication, tmp_path: Path)
 def test_add_widget_dialog_selection(qapp: QApplication):
     """Verifies AddWidgetDialog config generation for all 12 widgets."""
     dialog = AddWidgetDialog(available_channels=["CH-001", "CH-002", "CH-003"])
-    assert dialog.cb_type.count() == 12
+    assert dialog.cb_type.count() == 13
 
     # Select FFT Spectrum
     idx = dialog.cb_type.findData(WidgetCatalogType.FFT_SPECTRUM)
