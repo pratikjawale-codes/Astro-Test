@@ -388,9 +388,9 @@ class MainWindow(QMainWindow):
                 if hasattr(self.view_admin, "refresh_audit_table"):
                     self.view_admin.refresh_audit_table()
 
-    def _on_start_run_requested(self) -> None:
+    def _on_start_run_requested(self, run_name: str = "Live Operations Run", operator: str = "Pratik Jawale") -> None:
         try:
-            self.coordinator.start_new_run("Live Operations Run", "Pratik Jawale")
+            self.coordinator.start_new_run(run_name, operator)
         except Exception as exc:
             logger.error("Failed to start run: %s", exc)
             QMessageBox.critical(self, "Run Start Blocked", f"Could not start run:\n\n{exc}")

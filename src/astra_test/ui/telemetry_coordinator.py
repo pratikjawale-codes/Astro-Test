@@ -140,7 +140,11 @@ class TelemetryCoordinator(QObject):
 
         # Sync channel configurations from source if available (e.g. from wide/tall CSV import)
         if hasattr(self.source, "channel_configs") and self.source.channel_configs:
-            self.channels.update(self.source.channel_configs)
+            if isinstance(self.source.channel_configs, dict):
+                self.channels.update(self.source.channel_configs)
+            elif isinstance(self.source.channel_configs, list):
+                for ch in self.source.channel_configs:
+                    self.channels[ch.channel_id] = ch
 
         # SEN-04 Metrology Audit: Audit calibration validity for all active sensors
         for ch in self.channels.values():
@@ -295,7 +299,11 @@ class TelemetryCoordinator(QObject):
 
         self.source = source
         if hasattr(source, "channel_configs") and source.channel_configs:
-            self.channels.update(source.channel_configs)
+            if isinstance(source.channel_configs, dict):
+                self.channels.update(source.channel_configs)
+            elif isinstance(source.channel_configs, list):
+                for ch in source.channel_configs:
+                    self.channels[ch.channel_id] = ch
         validator = self.pipeline.validator if hasattr(self, "pipeline") else None
         self.pipeline = IngestionPipeline(source=self.source, channels=self.channels, validation_engine=validator)
         self.pipeline.set_overflow_callback(self._on_ingestion_overflow)
