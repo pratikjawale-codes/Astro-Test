@@ -1,5 +1,6 @@
 """Telemetry channel status card widget."""
 
+import math
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -31,6 +32,8 @@ class ChannelCard(QFrame):
         self.engineering_unit = engineering_unit
         self.raw_unit = raw_unit
 
+        self._min_val = float('inf')
+        self._max_val = float('-inf')
         self._is_stale = False
         self._build_ui()
 
@@ -123,6 +126,15 @@ class ChannelCard(QFrame):
         val_row.addStretch(1)
         layout.addLayout(val_row)
 
+        # Peak & Min Range row
+        peak_row = QHBoxLayout()
+        peak_row.setContentsMargins(0, 0, 0, 0)
+        self.lbl_peak_range = QLabel("Peak: — | Min: —")
+        self.lbl_peak_range.setStyleSheet("color: #64748b; font-size: 10px; font-family: 'Consolas', monospace;")
+        peak_row.addWidget(self.lbl_peak_range)
+        peak_row.addStretch(1)
+        layout.addLayout(peak_row)
+
         # Footer row: Raw voltage + rate
         footer_row = QHBoxLayout()
         footer_row.setContentsMargins(0, 0, 0, 0)
@@ -156,6 +168,13 @@ class ChannelCard(QFrame):
         if rate_hz > 0:
             self.lbl_rate.setText(f"Rate: {rate_hz:.1f} Hz")
 
+        if math.isfinite(engineering_value):
+            if engineering_value > self._max_val:
+                self._max_val = engineering_value
+            if engineering_value < self._min_val:
+                self._min_val = engineering_value
+            self.lbl_peak_range.setText(f"Peak: {self._max_val:,.1f} | Min: {self._min_val:,.1f} {self.engineering_unit}")
+
         # Update quality badge
         quality = QualityStatus(quality_status)
         if quality.is_good():
@@ -187,6 +206,9 @@ class ChannelCard(QFrame):
     def reset_display(self) -> None:
         """Resets display back to honest empty idle state."""
         self._is_stale = False
+        self._min_val = float('inf')
+        self._max_val = float('-inf')
+        self.lbl_peak_range.setText("Peak: — | Min: —")
         self.lbl_value.setStyleSheet(
             "color: #f8fafc; font-size: 26px; font-weight: 800; font-family: 'Consolas', 'Courier New', monospace;"
         )

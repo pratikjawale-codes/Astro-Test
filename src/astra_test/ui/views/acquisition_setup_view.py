@@ -209,11 +209,40 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.csv_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
         csv_layout = QVBoxLayout(self.csv_card)
         csv_layout.setContentsMargins(12, 10, 12, 10)
-        csv_layout.setSpacing(8)
+        csv_layout.setSpacing(10)
 
         csv_title = QLabel("CSV TELEMETRY REPLAY & INTEGRITY PREVIEW")
         csv_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
         csv_layout.addWidget(csv_title)
+
+        # Quick Presets Row
+        presets_box = QFrame()
+        presets_box.setStyleSheet("background-color: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 6px 10px;")
+        pb_layout = QHBoxLayout(presets_box)
+        pb_layout.setContentsMargins(4, 2, 4, 2)
+        pb_layout.setSpacing(10)
+
+        lbl_presets = QLabel("⚡ QUICK DATA PRESETS:")
+        lbl_presets.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 700;")
+        pb_layout.addWidget(lbl_presets)
+
+        self.btn_preset_hotfire = QPushButton("🚀 Nominal Hot-Fire (5.0s, 50 Hz)")
+        self.btn_preset_hotfire.setStyleSheet("background-color: #047857; color: white; padding: 5px 12px; font-weight: 700; border-radius: 4px;")
+        self.btn_preset_hotfire.clicked.connect(self._load_hotfire_preset)
+        pb_layout.addWidget(self.btn_preset_hotfire)
+
+        self.btn_preset_alarm = QPushButton("⚠️ Alarm Stress Test (10.0s, Limits Exceeded)")
+        self.btn_preset_alarm.setStyleSheet("background-color: #b45309; color: white; padding: 5px 12px; font-weight: 700; border-radius: 4px;")
+        self.btn_preset_alarm.clicked.connect(self._load_alarm_preset)
+        pb_layout.addWidget(self.btn_preset_alarm)
+
+        self.btn_preset_sim = QPushButton("🔄 Reset to Simulator")
+        self.btn_preset_sim.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; color: #94a3b8; padding: 5px 12px; font-weight: 600; border-radius: 4px;")
+        self.btn_preset_sim.clicked.connect(self._reset_to_simulator)
+        pb_layout.addWidget(self.btn_preset_sim)
+
+        pb_layout.addStretch(1)
+        csv_layout.addWidget(presets_box)
 
         csv_file_row = QHBoxLayout()
         csv_file_row.setSpacing(8)
@@ -269,6 +298,17 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.combo_tz.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
         self.combo_tz.currentIndexChanged.connect(self._on_inspect_csv)
         opts_row.addWidget(self.combo_tz)
+
+        lbl_spd = QLabel("Speed:")
+        lbl_spd.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        opts_row.addWidget(lbl_spd)
+        self.combo_speed = QComboBox()
+        self.combo_speed.addItem("1.0x Real-Time", 1.0)
+        self.combo_speed.addItem("0.5x Slow-Mo", 0.5)
+        self.combo_speed.addItem("2.0x Fast", 2.0)
+        self.combo_speed.addItem("5.0x Turbo", 5.0)
+        self.combo_speed.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
+        opts_row.addWidget(self.combo_speed)
 
         self.chk_is_synthetic = QCheckBox("Synthetic Simulation Data (Uncheck for physical/imported test data)")
         self.chk_is_synthetic.setChecked(True)
@@ -568,9 +608,10 @@ class AcquisitionSetupView(BasePlaceholderView):
             return
 
         try:
+            spd = float(self.combo_speed.currentData() or 1.0)
             csv_source = CsvReplaySource(
                 path_str,
-                playback_speed=1.0,
+                playback_speed=spd,
                 delimiter=delim,
                 encoding=enc,
                 default_timezone=tz_sel,
@@ -596,6 +637,30 @@ class AcquisitionSetupView(BasePlaceholderView):
             logger.error("Failed to activate CSV replay source: %s", exc)
             self.lbl_active_source_status.setText(f"Activation Failed: {exc}")
             self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+
+    def _load_hotfire_preset(self) -> None:
+        """Loads verified nominal hot-fire sample dataset with one click."""
+        p = Path("sample_data/hotfire_test_sample.csv")
+        if p.exists():
+            self.csv_path_input.setText(str(p.resolve()))
+            self._on_inspect_csv()
+            self._on_activate_csv_source()
+            self.lbl_active_source_status.setText("● Active: Replay Hot-Fire Nominal (5.0s, 50 Hz)")
+            self.lbl_active_source_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 700; padding-left: 8px;")
+
+    def _load_alarm_preset(self) -> None:
+        """Loads verified alarm stress test dataset with one click."""
+        p = Path("sample_data/alarm_stress_test_dataset.csv")
+        if p.exists():
+            self.csv_path_input.setText(str(p.resolve()))
+            self._on_inspect_csv()
+            self._on_activate_csv_source()
+            self.lbl_active_source_status.setText("● Active: Replay Alarm Stress Test (10.0s, Limits Exceeded)")
+            self.lbl_active_source_status.setStyleSheet("color: #f59e0b; font-size: 11px; font-weight: 700; padding-left: 8px;")
+
+    def _reset_to_simulator(self) -> None:
+        """Resets active acquisition back to continuous synthetic simulator."""
+        self.source_selector.setCurrentIndex(0)
 
     def _on_add_manual_record(self) -> None:
         """Adds an annotated ground-truth record, persists to SQLite, and registers for downstream ML."""

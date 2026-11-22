@@ -119,6 +119,8 @@ class LivePlotWidget(QFrame):
         self.plot_item.showGrid(x=True, y=True, alpha=0.25)
         self.plot_item.setLabel("bottom", "Time Offset", units="s")
         self.plot_item.setLabel("left", self.title_text, units=self.unit)
+        self.plot_item.setDownsampling(auto=True, mode="peak")
+        self.plot_item.setClipToView(True)
 
         # Main curve
         pen = pg.mkPen(color=self.curve_color, width=1.8)

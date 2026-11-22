@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from astra_test.ui.components.button_effects import install_button_click_effect
 from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
 from astra_test.ui.views import (
     AcquisitionSetupView,
@@ -35,17 +36,17 @@ logger = logging.getLogger("astra_test.ui")
 
 DARK_STYLESHEET = """
 QMainWindow {
-    background-color: #0f172a;
+    background-color: #0b0f19;
 }
 
 QWidget {
     color: #f1f5f9;
-    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     font-size: 13px;
 }
 
 #safetyBanner {
-    background-color: #1e293b;
+    background-color: #111827;
     border-bottom: 2px solid #0284c7;
     padding: 6px 16px;
 }
@@ -58,8 +59,8 @@ QWidget {
 }
 
 #sidebar {
-    background-color: #111827;
-    border-right: 1px solid #1f2937;
+    background-color: #0f172a;
+    border-right: 1px solid #1e293b;
     min-width: 240px;
     max-width: 240px;
 }
@@ -78,7 +79,37 @@ QWidget {
     font-weight: 600;
     letter-spacing: 0.5px;
     padding: 0px 16px 18px 16px;
-    border-bottom: 1px solid #1f2937;
+    border-bottom: 1px solid #1e293b;
+}
+
+QPushButton {
+    background-color: #1e293b;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    border-radius: 5px;
+    padding: 6px 14px;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+QPushButton:hover {
+    background-color: #273549;
+    border-color: #38bdf8;
+    color: #ffffff;
+}
+
+QPushButton:pressed {
+    background-color: #0284c7;
+    border-color: #0284c7;
+    color: #ffffff;
+    padding-top: 8px;
+    padding-left: 16px;
+}
+
+QPushButton:disabled {
+    background-color: #111827;
+    border-color: #1f2937;
+    color: #475569;
 }
 
 QPushButton.navButton {
@@ -90,18 +121,83 @@ QPushButton.navButton {
     text-align: left;
     font-size: 13px;
     font-weight: 500;
+    border-radius: 0px;
 }
 
 QPushButton.navButton:hover {
     background-color: #1e293b;
     color: #f8fafc;
+    border-left: 3px solid #64748b;
+}
+
+QPushButton.navButton:pressed {
+    background-color: #0b0f19;
+    color: #38bdf8;
+    padding-left: 21px;
 }
 
 QPushButton.navButton:checked {
     background-color: #1e293b;
     color: #38bdf8;
     border-left: 3px solid #38bdf8;
-    font-weight: 600;
+    font-weight: 700;
+}
+
+QScrollBar:vertical {
+    border: none;
+    background: #0f172a;
+    width: 8px;
+    margin: 0px;
+}
+
+QScrollBar::handle:vertical {
+    background: #334155;
+    min-height: 20px;
+    border-radius: 4px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #38bdf8;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+QComboBox {
+    background-color: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 5px;
+    color: #f8fafc;
+    padding: 5px 10px;
+    font-size: 12px;
+}
+
+QComboBox:hover {
+    border-color: #38bdf8;
+}
+
+QComboBox:focus {
+    border-color: #0284c7;
+}
+
+QComboBox::drop-down {
+    border: none;
+    width: 20px;
+}
+
+QLineEdit, QSpinBox, QDoubleSpinBox {
+    background-color: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 5px;
+    color: #f8fafc;
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border-color: #38bdf8;
+    background-color: #172033;
 }
 
 #placeholderCard {
@@ -148,8 +244,8 @@ QPushButton.navButton:checked {
 }
 
 QStatusBar {
-    background-color: #0b0f19;
-    border-top: 1px solid #1f2937;
+    background-color: #080d1a;
+    border-top: 1px solid #1e293b;
     color: #64748b;
     font-size: 11px;
 }
@@ -184,6 +280,7 @@ class MainWindow(QMainWindow):
 
         self.setStyleSheet(DARK_STYLESHEET)
         self._build_ui()
+        install_button_click_effect(self)
         self._connect_coordinator_signals()
         logger.info("MainWindow initialized successfully.")
 
@@ -341,6 +438,8 @@ class MainWindow(QMainWindow):
         self.view_operations.run_control.pause_requested.connect(self.coordinator.pause_run)
         self.view_operations.run_control.resume_requested.connect(self.coordinator.resume_run)
         self.view_operations.run_control.stop_requested.connect(self.coordinator.stop_run)
+        self.view_operations.navigate_to_reports_requested.connect(lambda: self.nav_button_group.button(9).animateClick())
+        self.view_operations.navigate_to_analysis_requested.connect(lambda: self.nav_button_group.button(5).animateClick())
 
         # 7. Test Runs View creation signal
         self.view_test_runs.create_run_requested.connect(self._on_create_run_custom)

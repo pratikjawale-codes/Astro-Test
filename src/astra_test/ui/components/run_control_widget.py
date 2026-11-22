@@ -74,6 +74,7 @@ class RunControlWidget(QFrame):
                 border: none;
             }
             #btnStart:hover { background-color: #10b981; }
+            #btnStart:pressed { background-color: #047857; padding-top: 10px; padding-left: 18px; }
             #btnStart:disabled { background-color: #1f2937; color: #475569; }
 
             #btnPause {
@@ -82,6 +83,7 @@ class RunControlWidget(QFrame):
                 border: none;
             }
             #btnPause:hover { background-color: #f59e0b; }
+            #btnPause:pressed { background-color: #b45309; padding-top: 10px; padding-left: 18px; }
             #btnPause:disabled { background-color: #1f2937; color: #475569; }
 
             #btnStop {
@@ -90,6 +92,7 @@ class RunControlWidget(QFrame):
                 border: none;
             }
             #btnStop:hover { background-color: #ef4444; }
+            #btnStop:pressed { background-color: #b91c1c; padding-top: 10px; padding-left: 18px; }
             #btnStop:disabled { background-color: #1f2937; color: #475569; }
         """)
 

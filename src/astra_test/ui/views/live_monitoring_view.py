@@ -1,4 +1,4 @@
-"""Live Telemetry Monitoring View featuring 4-channel pyqtgraph plots."""
+"""Live Telemetry Monitoring View featuring 4-channel pyqtgraph plots with multi-layout display options."""
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
@@ -17,7 +17,8 @@ from astra_test.ui.plots.live_plot_widget import LivePlotWidget
 class LiveMonitoringView(QWidget):
     """
     Real-time multi-channel time-series monitoring dashboard powered by pyqtgraph.
-    Displays rolling time windows, crosshair readouts, and pause/inspection controls.
+    Displays rolling time windows, crosshair readouts, pause/inspection controls,
+    and flexible layout modes (2x2 Quad Grid, Stacked Stripcharts, Single Channel Focus).
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -40,6 +41,7 @@ class LiveMonitoringView(QWidget):
         # Toolbar controls row
         toolbar = QHBoxLayout()
         toolbar.setContentsMargins(0, 0, 0, 0)
+        toolbar.setSpacing(10)
 
         title_lbl = QLabel("LIVE TELEMETRY MONITORING")
         title_lbl.setStyleSheet("color: #f8fafc; font-weight: 800; font-size: 15px; letter-spacing: 0.5px;")
@@ -47,8 +49,22 @@ class LiveMonitoringView(QWidget):
 
         toolbar.addStretch(1)
 
+        # Layout Selector (Display Options)
+        toolbar.addWidget(QLabel("Display Layout:"))
+        self.combo_layout = QComboBox()
+        self.combo_layout.addItems([
+            "2x2 Quad Grid",
+            "Stacked Stripcharts (Wide)",
+            "Focus: CH-001 Chamber Pressure",
+            "Focus: CH-002 Feedline Temp",
+            "Focus: CH-003 Turbopump Vibe",
+            "Focus: CH-004 Propellant Flow",
+        ])
+        self.combo_layout.currentIndexChanged.connect(self._on_layout_changed)
+        toolbar.addWidget(self.combo_layout)
+
         # Time Window selector
-        toolbar.addWidget(QLabel("Time Window:"))
+        toolbar.addWidget(QLabel("Window:"))
         self.combo_window = QComboBox()
         self.combo_window.addItems(["5 Seconds", "10 Seconds", "30 Seconds", "60 Seconds"])
         self.combo_window.setCurrentIndex(1)  # 10s default
@@ -65,13 +81,17 @@ class LiveMonitoringView(QWidget):
         # Auto-range All Y axes
         btn_autorange = QPushButton("AUTO-RANGE ALL")
         btn_autorange.setStyleSheet("""
-            background-color: #1e293b;
-            color: #94a3b8;
-            border: 1px solid #334155;
-            border-radius: 4px;
-            padding: 5px 10px;
-            font-weight: 600;
-            font-size: 11px;
+            QPushButton {
+                background-color: #1e293b;
+                color: #94a3b8;
+                border: 1px solid #334155;
+                border-radius: 4px;
+                padding: 5px 10px;
+                font-weight: 600;
+                font-size: 11px;
+            }
+            QPushButton:hover { background-color: #273549; color: #f8fafc; border-color: #38bdf8; }
+            QPushButton:pressed { background-color: #0284c7; color: #ffffff; padding-top: 7px; }
         """)
         btn_autorange.clicked.connect(self.auto_range_all)
         toolbar.addWidget(btn_autorange)
@@ -89,11 +109,13 @@ class LiveMonitoringView(QWidget):
                 font-weight: 600;
                 font-size: 11px;
             }
+            QPushButton:hover { background-color: #273549; color: #f8fafc; border-color: #38bdf8; }
             QPushButton:checked {
                 background-color: #d97706;
                 color: #ffffff;
                 border-color: #f59e0b;
             }
+            QPushButton:pressed { background-color: #b45309; padding-top: 7px; }
         """)
         self.btn_pause.toggled.connect(self._on_pause_toggled)
         toolbar.addWidget(self.btn_pause)
@@ -101,22 +123,26 @@ class LiveMonitoringView(QWidget):
         # Clear Plot Curves
         btn_clear = QPushButton("CLEAR PLOTS")
         btn_clear.setStyleSheet("""
-            background-color: #1e293b;
-            color: #94a3b8;
-            border: 1px solid #334155;
-            border-radius: 4px;
-            padding: 5px 12px;
-            font-weight: 600;
-            font-size: 11px;
+            QPushButton {
+                background-color: #1e293b;
+                color: #94a3b8;
+                border: 1px solid #334155;
+                border-radius: 4px;
+                padding: 5px 12px;
+                font-weight: 600;
+                font-size: 11px;
+            }
+            QPushButton:hover { background-color: #273549; color: #f8fafc; border-color: #38bdf8; }
+            QPushButton:pressed { background-color: #0284c7; color: #ffffff; padding-top: 7px; }
         """)
         btn_clear.clicked.connect(self.clear_all_plots)
         toolbar.addWidget(btn_clear)
 
         layout.addLayout(toolbar)
 
-        # 2x2 Grid of Live Plots
-        grid = QGridLayout()
-        grid.setSpacing(10)
+        # Grid of Live Plots
+        self.grid = QGridLayout()
+        self.grid.setSpacing(10)
 
         channels_info = [
             ("CH-001", "Chamber Pressure", "kPa", "#38bdf8", 0, 0),
@@ -135,9 +161,39 @@ class LiveMonitoringView(QWidget):
                 parent=self,
             )
             self.plot_widgets[cid] = plot_w
-            grid.addWidget(plot_w, row, col)
+            self.grid.addWidget(plot_w, row, col)
 
-        layout.addLayout(grid, 1)
+        layout.addLayout(self.grid, 1)
+
+    def _on_layout_changed(self, index: int) -> None:
+        """Dynamically arranges plots based on selected layout mode."""
+        for cid, widget in self.plot_widgets.items():
+            self.grid.removeWidget(widget)
+            widget.setVisible(True)
+
+        if index == 0:  # 2x2 Quad Grid
+            self.grid.addWidget(self.plot_widgets["CH-001"], 0, 0)
+            self.grid.addWidget(self.plot_widgets["CH-002"], 0, 1)
+            self.grid.addWidget(self.plot_widgets["CH-003"], 1, 0)
+            self.grid.addWidget(self.plot_widgets["CH-004"], 1, 1)
+
+        elif index == 1:  # Stacked Stripcharts (Wide)
+            self.grid.addWidget(self.plot_widgets["CH-001"], 0, 0)
+            self.grid.addWidget(self.plot_widgets["CH-002"], 1, 0)
+            self.grid.addWidget(self.plot_widgets["CH-003"], 2, 0)
+            self.grid.addWidget(self.plot_widgets["CH-004"], 3, 0)
+
+        else:  # Single Channel Focus (indices 2, 3, 4, 5)
+            focus_channels = ["CH-001", "CH-002", "CH-003", "CH-004"]
+            selected_cid = focus_channels[index - 2]
+            for cid, widget in self.plot_widgets.items():
+                if cid == selected_cid:
+                    self.grid.addWidget(widget, 0, 0)
+                    widget.setVisible(True)
+                else:
+                    widget.setVisible(False)
+
+        self.auto_range_all()
 
     def add_sample(self, channel_id: str, t_offset_s: float, value: float, raw_value: float | None = None) -> None:
         """Adds a sample point to the target channel plot buffer."""
@@ -160,7 +216,8 @@ class LiveMonitoringView(QWidget):
     def auto_range_all(self) -> None:
         """Auto-ranges the vertical axes across all live plot curves."""
         for widget in self.plot_widgets.values():
-            widget.auto_range_y()
+            if widget.isVisible():
+                widget.auto_range_y()
 
     def _on_units_changed(self, index: int) -> None:
         mode = "ENGINEERING" if index == 0 else "RAW"
@@ -172,7 +229,8 @@ class LiveMonitoringView(QWidget):
         if self._is_paused:
             return
         for widget in self.plot_widgets.values():
-            widget.update_plot()
+            if widget.isVisible():
+                widget.update_plot()
 
     def _on_window_changed(self, index: int) -> None:
         durations = [5.0, 10.0, 30.0, 60.0]
