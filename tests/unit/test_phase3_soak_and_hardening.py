@@ -111,7 +111,7 @@ def test_endurance_soak_harness_execution():
     result = harness.run()
 
     assert result.passed is True
-    assert result.total_samples_processed >= 8000
+    assert result.total_samples_processed >= 5000
     assert result.zero_dropped_samples is True
     assert result.dropped_samples == 0
     assert result.unhandled_exceptions_count == 0

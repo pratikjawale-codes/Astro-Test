@@ -20,18 +20,38 @@
 
 ---
 
-## 2. Operational Conditions of Use & Environment Requirements
+## 2. Operational Conditions of Use & Hardware Transducer Hookup
 
 Before deploying ASTRA-TEST on any test stand workstation:
 1. **Host Operating System:** Windows 10 or Windows 11 (64-bit) with DirectX/OpenGL GPU acceleration.
 2. **Workstation Specifications:** Quad-core Intel Core i7 or Xeon processor, $\ge 16\text{ GB}$ RAM, and high-speed NVMe storage.
-3. **DAQ Hardware Prerequisites:** If interfacing with physical test stand hardware (NI PXIe chassis or cDAQ modules), ensure the official National Instruments NI-DAQmx Runtime driver (v2024 or higher) is installed.
+3. **DAQ Hardware Prerequisites & Grounding Verification:**
+   - Standardized on National Instruments CompactDAQ chassis (e.g. `cDAQ-9189` TSN Ethernet or `cDAQ-9177` USB).
+   - Ensure the chassis is firmly grounded via a dedicated copper grounding strap to the single-point star grounding stud on the test stand.
+   - **Slot 1 (NI 9205):** 32-Channel $\pm 10\text{ V}$ Differential Analog Input (Chamber, Manifold, Line Pressure Transducers PT-01 to PT-08).
+   - **Slot 2 (NI 9237):** 4-Channel Full/Half Bridge Strain Gauge / Load Cell ($10\text{ V}$ excitation for axial thrust LC-01 to LC-03).
+   - **Slot 3 (NI 9213):** 16-Channel Type-K / Type-T Thermocouple with internal CJC for cryogenic LOX/CH4 lines (TC-01 to TC-06).
+   - **Slot 4 (NI 9234):** 4-Channel IEPE / ICP Accelerometer for combustion vibration & acoustic buzz/screech (ACC-01).
 4. **Air-Gap Policy:** ASTRA-TEST is 100% self-contained and operates in air-gapped test bunkers with zero external internet connectivity. Zero outbound HTTP/cloud dependencies exist.
 5. **Display Setup:** Minimum 1080p resolution. Multi-monitor setups are recommended to utilize the detached Synoptic Rocket HUD and FFT Spectrogram Waterfall displays.
 
 ---
 
-## 3. Telemetry Ingestion Boundaries & Format Specifications
+## 3. In-Situ Metrology & Transducer Calibration (ISO/IEC 17025)
+
+Before arming any hot-fire test, all active transducers must possess valid calibration records.
+
+### 3.1 Shunt Calibration & Zero Tare Baseline Procedures
+1. Open Calibration Inspector (`Ctrl+2`) and select the primary thrust channel (`CH_THRUST_AXIAL` / `LC-01`).
+2. Click **Launch Shunt Wizard**:
+   - Verify unforced tare: Click **Zero Tare Baseline** ($\bar{V}_0 \le 0.005\text{ mV/V}$).
+   - Engage precision shunt resistor ($R_{\text{shunt}} = 100.000\text{ k}\Omega \pm 0.01\%$).
+   - Confirm Shunt Calibration response and verify calculated expanded uncertainty complies with **ISO/IEC 17025** ($U_{95} \le 0.15\%$ Full Scale).
+3. Commit the cryptographically sealed calibration record to the local audit vault.
+
+---
+
+## 4. Telemetry Ingestion Boundaries & Format Specifications
 
 ASTRA-TEST natively handles both standard flight telemetry and non-standard vendor test bench outputs:
 
@@ -44,7 +64,7 @@ ASTRA-TEST natively handles both standard flight telemetry and non-standard vend
 
 ---
 
-## 4. Universal Time Recognition & Synthetic Clock Fallback
+## 5. Universal Time Recognition & Synthetic Clock Fallback
 
 Commercial DAQ devices deploy varying conventions for time headers:
 * **Recognized Headers:** `Time`, `Timestamp`, `DateTime`, `ElapsedTime`, `RelTime`, `Scan_Count`, `Seconds`, `ms`, `Clock`, `Index`, `Step`.
@@ -54,7 +74,7 @@ Commercial DAQ devices deploy varying conventions for time headers:
 
 ---
 
-## 5. Test Stand Hardware Pin Aliasing Profiles
+## 6. Test Stand Hardware Pin Aliasing Profiles
 
 Test technicians often wire sensors to arbitrary ADC pins on the DAQ card (`AI_01`, `Slot3_Pin12`). ASTRA-TEST decouples physical wiring from operational displays via **Channel Alias Profiles**:
 
@@ -70,7 +90,7 @@ Test technicians often wire sensors to arbitrary ADC pins on the DAQ card (`AI_0
 
 ---
 
-## 6. High-Frequency Min-Max Envelope Decimation
+## 7. High-Frequency Min-Max Envelope Decimation
 
 For high-rate static hot-fires ($10\text{ kHz}$ to $100\text{ kHz}$):
 * **Why Naive Downsampling Fails:** Taking every $N$-th sample or computing rolling averages acts as a low-pass filter, completely erasing microsecond pressure spikes (e.g. water-hammer or explosive ignition hard-starts).
@@ -80,53 +100,41 @@ For high-rate static hot-fires ($10\text{ kHz}$ to $100\text{ kHz}$):
 
 ---
 
-## 7. Acoustic Bandwidth & Nyquist Aliasing Criteria
+## 8. Terminal Countdown, Live Monitoring & Acoustic Instabilities
 
-Upon file inspection, ASTRA-TEST evaluates the Nyquist criterion: $f_{\text{Nyquist}} = f_s / 2$.
-* **$f_{\text{Nyquist}} < 100\text{ Hz}$:** Triggers **Acoustic Aliasing Alert**. Combustor Chug instability ($<100\text{ Hz}$) cannot be resolved.
-* **$f_{\text{Nyquist}} < 1000\text{ Hz}$:** Triggers **Acoustic Aliasing Advisory**. Low-frequency Chug is resolved, but Screech ($>1\text{ kHz}$) is unresolvable.
-* **$f_{\text{Nyquist}} \ge 1000\text{ Hz}$:** Nominal acoustic regime; enables full Spectrogram Waterfall and Welch PSD instability ratio tools.
+### 8.1 Pre-Fire Terminal Countdown Verification
+During final terminal countdown:
+1. Review the automated readiness checks. If any transducer reports an out-of-bounds anomaly or uncalibrated state, the sequencer issues **`NO_GO_HOLD`**.
+2. When all channels, LOX chilldown temperatures ($T \le 95\text{ K}$), and manifold pressures are within nominal green bands, the system confirms **`GO_FOR_HOTFIRE`**.
 
----
-
-## 8. Complete Step-by-Step Operator Workflow
-
-```
-[ STEP 1: SOURCE CONFIGURATION ]
-  Open Acquisition Setup (Ctrl+3)
-  Select Acquisition Source: Live NI-DAQmx, CSV Replay, or Simulator
-
-[ STEP 2: PROFILE SELECTION & INSPECTION ]
-  Select Stand Alias Profile (e.g. EVEREST_BAY_3_HOTFIRE)
-  Click 'Inspect CSV'
-  Verify SHA-256 hash, size (<500 MB), rows (<1M), and advisory banners
-
-[ STEP 3: SOURCE ACTIVATION ]
-  Click 'Activate CSV Replay Source' (Indicator turns Amber/Green)
-
-[ STEP 4: PRE-FIRE VERIFICATION ]
-  Open Operations Console (Ctrl+1)
-  Verify Synoptic Rocket HUD shows mapped channels (PT_CHAMBER_101)
-  Confirm LOX chilldown state is STEADY_READY (T <= 95 K)
-
-[ STEP 5: TEST EXECUTION ]
-  Enter Run ID and Operator Name
-  Click 'START TEST RUN'
-  Monitor chamber pressure ramp, injector delta-P margin (>=15%), and FFT waterfall
-
-[ STEP 6: EMERGENCY PROTOCOLS ]
-  In case of structural redline or anomaly, click 'Emergency Abort' or hit Spacebar
-  Software latches in <10ms and issues cut-off signal
-
-[ STEP 7: POST-FIRE CERTIFICATION ]
-  Click 'STOP RUN'
-  Navigate to Reports & Exports (Ctrl+5)
-  Click 'Generate Qualification Report' to output digitally signed (HMAC-SHA256) PDF
-```
+### 8.2 Live Monitoring via PyQtGraph Stripcharts & Combustion Instability
+1. High-frequency real-time **PyQtGraph** multi-channel stripcharts display waveforms with zero lag.
+2. The real-time DSP spectral engine continuously tracks acoustic resonance bands:
+   * **Acoustic Chug:** Low-frequency bulk oscillations (50 Hz to 200 Hz).
+   * **Screech:** High-frequency transverse acoustic waves (>1000 Hz).
+   * If Screech power spikes beyond $3.0\times$ baseline, acoustic warnings immediately flash on the console.
 
 ---
 
-## 9. Troubleshooting Fault Matrix & Operator Decision Tree
+## 9. Post-Test Compliance Reporting & Cryptographic Signing
+
+1. At the conclusion of the test run, navigate to **Reports & Exports** (`Ctrl+5`).
+2. Click **Generate Qualification Report**.
+3. In addition to standard SHA-256 digests, the system generates an asymmetric **Ed25519** digital signature certifying data provenance, outputting the detached signature file `*.pdf.sig.json`.
+
+---
+
+## 10. Emergency Protocols & PLC Watchdog Timeout
+
+### 10.1 Software Emergency Abort
+In event of structural anomaly or redline breach, hit the **Emergency Abort** button or press `Spacebar`. The software latches in $<10\text{ ms}$ and issues digital cut-off commands.
+
+### 10.2 Supervisory Communication Loss & 200 ms PLC Watchdog
+ASTRA-TEST transmits continuous 100 ms heartbeat pulses to the test stand Safety PLC. In the event of host PC crash, operating system hang, or **Supervisory Communication Loss**, the hardware watchdog experiences timeout at **200** ms (`200` ms timeout). The autonomous Safety PLC instantly commands safe nitrogen purge and propellant valve closure.
+
+---
+
+## 11. Troubleshooting Fault Matrix & Operator Decision Tree
 
 | Symptom / Alert | Root Cause | Immediate Operator Corrective Action |
 | :--- | :--- | :--- |
@@ -138,9 +146,9 @@ Upon file inspection, ASTRA-TEST evaluates the Nyquist criterion: $f_{\text{Nyqu
 
 ---
 
-## 10. Document Sign-Off & Verification Seal
+## 12. Document Sign-Off & Verification Seal
 
 * **Prepared & Verified by:** Pratik Jawale, Lead Systems Architect & Data Scientist  
 * **Approved by:** Chief Propulsion Engineer, EVEREST Engine Flight Program  
 * **Quality Assurance Audit:** Software Safety Officer, ISO/IEC 17025 Compliance Desk  
-* **Cryptographic Seal:** SHA-256 Verified Release
+* **Cryptographic Seal:** SHA-256 & Ed25519 Verified Release

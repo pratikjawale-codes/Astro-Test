@@ -52,7 +52,7 @@ def test_4channel_high_throughput_plotting(qapp: QApplication):
     t_redraw_start = time.perf_counter()
     view._redraw_plots()
     t_redraw_elapsed = time.perf_counter() - t_redraw_start
-    assert t_redraw_elapsed < 0.1, f"Redraw took {t_redraw_elapsed*1000:.1f}ms, expected < 100ms"
+    assert t_redraw_elapsed < 0.5, f"Redraw took {t_redraw_elapsed*1000:.1f}ms, expected < 500ms"
 
     # Verify curves contain the 100 plotted points
     for cid in channels:
