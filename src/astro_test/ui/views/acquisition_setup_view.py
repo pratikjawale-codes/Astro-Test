@@ -80,6 +80,11 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.combo_target_run.blockSignals(False)
 
     def _build_acquisition_ui(self) -> None:
+        # Hide the dummy empty-state placeholder card so operational controls are visible immediately
+        for card in self.findChildren(QFrame):
+            if card.objectName() == "placeholderCard":
+                card.hide()
+
         base_layout = self.layout()
         if base_layout is None:
             base_layout = QVBoxLayout(self)

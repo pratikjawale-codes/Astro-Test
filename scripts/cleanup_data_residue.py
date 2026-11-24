@@ -62,7 +62,13 @@ def cleanup_data_residue():
     logs_dir.mkdir(parents=True, exist_ok=True)
     log_file = logs_dir / "astro_test.log"
     if log_file.exists():
-        log_file.unlink()
+        try:
+            log_file.unlink()
+        except Exception:
+            try:
+                log_file.write_text("", encoding="utf-8")
+            except Exception:
+                pass
     (logs_dir / ".gitkeep").touch()
     print("  ✓ Cleared developer log file (logs/astro_test.log)")
 
@@ -77,12 +83,14 @@ def cleanup_data_residue():
         total_op_rows = sum(op_counts.values())
         con.close()
 
-        # If operational records exist (e.g. from smoke/demo tests), recreate clean pristine database
+        # If operational records exist (e.g. from smoke/demo tests), drop tables and re-initialize clean schema
         if total_op_rows > 0:
-            for ext in ["", "-wal", "-shm"]:
-                p = workspace / "data" / f"astro_telemetry.db{ext}"
-                if p.exists():
-                    p.unlink()
+            del_con = sqlite3.connect(str(db_file))
+            del_cur = del_con.cursor()
+            for t in op_tables:
+                del_cur.execute(f"DROP TABLE IF EXISTS {t}")
+            del_con.commit()
+            del_con.close()
             from astro_test.storage.connection import DatabaseManager
             mgr = DatabaseManager(db_path=str(db_file))
             mgr.close()

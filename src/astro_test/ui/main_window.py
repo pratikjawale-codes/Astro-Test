@@ -589,6 +589,12 @@ class MainWindow(QMainWindow):
             self.view_acq_setup._reset_to_simulator()
             self.view_operations.lbl_active_preset.setText("● Active: Continuous Physics Simulator")
             self.view_operations.lbl_active_preset.setStyleSheet("color: #00c0f0; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 11px;")
+        elif preset_key == "BROWSE_CSV":
+            self.view_acq_setup._on_browse_csv()
+            if self.view_acq_setup._active_csv_source and hasattr(self.view_acq_setup._active_csv_source, "csv_path") and self.view_acq_setup._active_csv_source.csv_path:
+                fname = self.view_acq_setup._active_csv_source.csv_path.name
+                self.view_operations.lbl_active_preset.setText(f"● Active CSV: {fname}")
+                self.view_operations.lbl_active_preset.setStyleSheet("color: #ffb829; font-weight: 700; font-size: 11px;")
 
     def _on_start_run_requested(self, run_name: str = "Live Operations Run", operator: str = "Pratik Jawale") -> None:
         try:

@@ -178,6 +178,31 @@ class OperationsOverviewView(QWidget):
         btn_load_sim.clicked.connect(lambda: self.quick_preset_requested.emit("SIM"))
         qs_layout.addWidget(btn_load_sim)
 
+        btn_browse_csv = QPushButton("📁 IMPORT CSV... +")
+        btn_browse_csv.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 184, 41, 0.12);
+                color: #ffb829;
+                border: 1px solid #ffb829;
+                border-radius: 1px;
+                font-weight: 700;
+                font-size: 11px;
+                padding: 5px 12px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #ffb829;
+                color: #000000;
+            }
+            QPushButton:pressed {
+                background-color: #d97706;
+                color: #000000;
+                padding-top: 7px;
+            }
+        """)
+        btn_browse_csv.clicked.connect(lambda: self.quick_preset_requested.emit("BROWSE_CSV"))
+        qs_layout.addWidget(btn_browse_csv)
+
         qs_layout.addStretch(1)
 
         self.lbl_active_preset = QLabel("● Active: Simulator (Continuous)")
