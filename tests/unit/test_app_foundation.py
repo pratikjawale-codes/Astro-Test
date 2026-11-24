@@ -82,14 +82,14 @@ def test_main_window_11_screen_navigation_stack(qapp: QApplication):
     # Verify exact types of the 11 formal screens
     assert isinstance(stack.widget(0), HomeDashboardView)
     assert isinstance(stack.widget(1), AcquisitionSetupView)
-    assert isinstance(stack.widget(2), TestRunsView)
-    assert isinstance(stack.widget(3), SensorRegistryView)
-    assert isinstance(stack.widget(4), MaterialRegistryView)
-    assert isinstance(stack.widget(5), RunAnalysisView)
-    assert isinstance(stack.widget(6), RunComparisonView)
-    assert isinstance(stack.widget(7), MLAdvisoryView)
-    assert isinstance(stack.widget(8), AlarmCentreView)
-    assert isinstance(stack.widget(9), ReportsView)
+    assert isinstance(stack.widget(2), AlarmCentreView)
+    assert isinstance(stack.widget(3), ReportsView)
+    assert isinstance(stack.widget(4), RunAnalysisView)
+    assert isinstance(stack.widget(5), RunComparisonView)
+    assert isinstance(stack.widget(6), TestRunsView)
+    assert isinstance(stack.widget(7), SensorRegistryView)
+    assert isinstance(stack.widget(8), MaterialRegistryView)
+    assert isinstance(stack.widget(9), MLAdvisoryView)
     assert isinstance(stack.widget(10), AdminAuditView)
 
     window.close()
@@ -100,8 +100,8 @@ def test_unimplemented_placeholder_views(qapp: QApplication):
     window = MainWindow()
     stack = window.views_stack
 
-    # Views 1 (Acquisition Setup) and 3 (Sensor Registry) retain placeholder base until subsequent phases
-    placeholder_indices = [1, 3]
+    # Views 1 (Acquisition Setup) and 7 (Sensor Registry) retain placeholder base until subsequent phases
+    placeholder_indices = [1, 7]
     for idx in placeholder_indices:
         view = stack.widget(idx)
         assert isinstance(view, BasePlaceholderView)

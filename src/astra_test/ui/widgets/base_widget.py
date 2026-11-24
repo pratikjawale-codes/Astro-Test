@@ -46,9 +46,9 @@ class BaseWorkspaceWidget(QFrame):
         self.setObjectName("workspaceWidgetFrame")
         self.setStyleSheet("""
             #workspaceWidgetFrame {
-                background-color: #0f172a;
-                border: 1px solid #334155;
-                border-radius: 6px;
+                background-color: #111111;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-radius: 1px;
             }
         """)
 
@@ -58,13 +58,13 @@ class BaseWorkspaceWidget(QFrame):
 
         # 1. Header Toolbar
         self._header = QFrame()
-        self._header.setStyleSheet("background-color: #1e293b; border-radius: 4px; padding: 2px 6px;")
+        self._header.setStyleSheet("background-color: #141414; border-bottom: 1px solid rgba(242, 242, 242, 0.12); border-radius: 1px; padding: 3px 6px;")
         header_layout = QHBoxLayout(self._header)
         header_layout.setContentsMargins(4, 2, 4, 2)
         header_layout.setSpacing(6)
 
         self.lbl_title = QLabel(self.config.title)
-        self.lbl_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;")
+        self.lbl_title.setStyleSheet("color: #ffffff; font-family: 'Geist Mono', 'Consolas', monospace; font-weight: 700; font-size: 11px; letter-spacing: 0.6px; text-transform: uppercase;")
         header_layout.addWidget(self.lbl_title)
 
         # Channel tags
@@ -73,7 +73,7 @@ class BaseWorkspaceWidget(QFrame):
             if len(self.channel_ids) > 3:
                 channels_str += f" +{len(self.channel_ids)-3}"
             self.lbl_channels = QLabel(channels_str)
-            self.lbl_channels.setStyleSheet("background-color: #0f172a; color: #38bdf8; border: 1px solid #0284c7; border-radius: 3px; padding: 1px 4px; font-size: 9px; font-weight: 600;")
+            self.lbl_channels.setStyleSheet("background-color: rgba(255, 184, 41, 0.12); color: #ffb829; border: 1px solid rgba(255, 184, 41, 0.35); border-radius: 1px; padding: 1px 5px; font-family: 'Geist Mono', monospace; font-size: 9.5px; font-weight: 700;")
             header_layout.addWidget(self.lbl_channels)
 
         header_layout.addStretch(1)
@@ -81,14 +81,14 @@ class BaseWorkspaceWidget(QFrame):
         # Reload / Refresh button
         self.btn_refresh = QPushButton("⟳")
         self.btn_refresh.setToolTip("Refresh widget data")
-        self.btn_refresh.setStyleSheet("QPushButton { background: transparent; color: #94a3b8; border: none; font-weight: 800; font-size: 12px; } QPushButton:hover { color: #38bdf8; }")
+        self.btn_refresh.setStyleSheet("QPushButton { background: transparent; color: #888888; border: none; font-weight: 800; font-size: 12px; } QPushButton:hover { color: #ffb829; }")
         self.btn_refresh.clicked.connect(self.on_refresh)
         header_layout.addWidget(self.btn_refresh)
 
         # Close button
         self.btn_close = QPushButton("✕")
         self.btn_close.setToolTip("Remove widget from workspace")
-        self.btn_close.setStyleSheet("QPushButton { background: transparent; color: #94a3b8; border: none; font-weight: 800; font-size: 11px; } QPushButton:hover { color: #ef4444; }")
+        self.btn_close.setStyleSheet("QPushButton { background: transparent; color: #888888; border: none; font-weight: 800; font-size: 11px; } QPushButton:hover { color: #ef4444; }")
         self.btn_close.clicked.connect(self._on_close_clicked)
         header_layout.addWidget(self.btn_close)
 

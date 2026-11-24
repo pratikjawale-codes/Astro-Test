@@ -64,6 +64,10 @@ class StreamSinkConfig(BaseModel):
         default=False,
         description="Whether to enable compression (uncompressed recommended for minimum latency)",
     )
+    emit_min_max_envelope_records: bool = Field(
+        default=False,
+        description="When True, emits both min and max MeasurementRecords per decimation window for twin-point envelope stripcharts",
+    )
 
     model_config = ConfigDict(frozen=True)
 

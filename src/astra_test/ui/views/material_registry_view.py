@@ -35,6 +35,7 @@ from astra_test.contracts.material import (
 )
 from astra_test.materials.calculation_engine import EngineeringCalculationEngine
 from astra_test.materials.seed_catalogue import get_seed_materials
+from astra_test.ui.dialogs.material_customize_dialog import MaterialCustomizeDialog
 
 
 class MaterialRegistryView(QWidget):
@@ -60,13 +61,36 @@ class MaterialRegistryView(QWidget):
         # Header Title
         title_row = QHBoxLayout()
         title = QLabel("MATERIAL & COMPONENT PROPERTY REGISTRY")
-        title.setStyleSheet("color: #38bdf8; font-size: 14px; font-weight: 700; letter-spacing: 0.8px;")
+        title.setStyleSheet("color: #ffffff; font-size: 14px; font-weight: 700; letter-spacing: 0.8px;")
         title_row.addWidget(title)
 
         lbl_stage = QLabel("Offline Seed Catalogue • Source Provenance • G0-G6 Gates Enforced")
-        lbl_stage.setStyleSheet("color: #64748b; font-size: 11px;")
+        lbl_stage.setStyleSheet("color: #898989; font-size: 11px;")
         title_row.addWidget(lbl_stage)
         title_row.addStretch()
+
+        btn_add = QPushButton("ADD MATERIAL +")
+        btn_add.setStyleSheet("""
+            QPushButton {
+                background-color: #ffb829; color: #020203; border: 1px solid #ffb829;
+                border-radius: 1px; padding: 5px 14px; font-weight: 700; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #e5a420; }
+        """)
+        btn_add.clicked.connect(self._on_add_material)
+        title_row.addWidget(btn_add)
+
+        btn_clone = QPushButton("CLONE / CUSTOMIZE ⧉")
+        btn_clone.setStyleSheet("""
+            QPushButton {
+                background-color: #111111; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25);
+                border-radius: 1px; padding: 5px 14px; font-weight: 700; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #1a1a1a; border-color: #ffb829; }
+        """)
+        btn_clone.clicked.connect(self._on_clone_material)
+        title_row.addWidget(btn_clone)
+
         main_layout.addLayout(title_row)
 
         # Disclaimers Banner
@@ -74,33 +98,39 @@ class MaterialRegistryView(QWidget):
             "METROLOGICAL PROVENANCE NOTICE: Generic materials sourced from verified literature (MIL-HDBK-5J / MatWeb). "
             "Astrobase references represent unverified public statements only. Never use for flight hardware or uncalibrated stress design."
         )
-        banner.setStyleSheet("background-color: #1e293b; color: #94a3b8; padding: 6px 10px; border-radius: 4px; font-size: 11px; border: 1px solid #334155;")
+        banner.setStyleSheet("background-color: rgba(255, 184, 41, 0.08); color: #ffb829; padding: 6px 10px; border-radius: 1px; font-size: 11px; border: 1px solid #ffb829;")
         main_layout.addWidget(banner)
 
         # Tabs for Categories
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet("""
             QTabWidget::pane {
-                border: 1px solid #1f2937;
-                background-color: #0f172a;
-                border-radius: 6px;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                background-color: #020203;
+                border-radius: 1px;
             }
             QTabBar::tab {
-                background-color: #111827;
-                color: #94a3b8;
-                padding: 8px 16px;
+                background-color: #0d0d0d;
+                color: #898989;
+                padding: 8px 18px;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-bottom: 2px solid transparent;
+                border-radius: 1px;
                 font-weight: 600;
-                font-size: 12px;
-                border: 1px solid #1f2937;
-                border-bottom: none;
-                border-top-left-radius: 4px;
-                border-top-right-radius: 4px;
+                font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
                 margin-right: 2px;
             }
             QTabBar::tab:selected {
-                background-color: #1e293b;
-                color: #38bdf8;
-                border-bottom: 2px solid #38bdf8;
+                background-color: #141414;
+                color: #ffb829;
+                border-bottom: 2px solid #ffb829;
+                font-weight: 700;
+            }
+            QTabBar::tab:hover:!selected {
+                background-color: #1a1a1a;
+                color: #ffffff;
             }
         """)
 
@@ -119,7 +149,7 @@ class MaterialRegistryView(QWidget):
             "HYPOTHETICAL ENGINEERING COMPARISON — Astrobase Public Statements Only. "
             "No internal materials, exact alloy chemistry, or CAD allowables are known or inferred."
         )
-        banner_astro.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 8px; border-radius: 4px; font-weight: 700; font-size: 11px;")
+        banner_astro.setStyleSheet("background-color: rgba(255, 184, 41, 0.08); color: #ffb829; padding: 8px 12px; border-radius: 1px; border: 1px solid #ffb829; font-weight: 700; font-size: 11px; font-family: 'Geist Mono', monospace;")
         ta_layout.addWidget(banner_astro)
         self.tbl_astro = self._create_material_table()
         self.tbl_astro.itemSelectionChanged.connect(self._on_astro_selection_changed)
@@ -131,12 +161,12 @@ class MaterialRegistryView(QWidget):
         td_layout = QVBoxLayout(tab_details)
 
         self.lbl_selected_mat = QLabel("Selected Material: None")
-        self.lbl_selected_mat.setStyleSheet("color: #38bdf8; font-weight: 700; font-size: 13px;")
+        self.lbl_selected_mat.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 13px; letter-spacing: 0.5px;")
         td_layout.addWidget(self.lbl_selected_mat)
 
         # Readiness summary banner
         self.lbl_readiness_banner = QLabel("Calculation Readiness: Analyzing...")
-        self.lbl_readiness_banner.setStyleSheet("background-color: #1e293b; color: #10b981; padding: 6px 10px; border-radius: 4px; font-size: 11px;")
+        self.lbl_readiness_banner.setStyleSheet("background-color: rgba(16, 185, 129, 0.10); color: #10b981; border: 1px solid #10b981; padding: 6px 10px; border-radius: 1px; font-size: 11px; font-weight: 600;")
         td_layout.addWidget(self.lbl_readiness_banner)
 
         self.tbl_properties = QTableWidget()
@@ -147,18 +177,20 @@ class MaterialRegistryView(QWidget):
         self.tbl_properties.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tbl_properties.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                color: #e2e8f0;
-                gridline-color: #1f2937;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.10);
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #111111;
+                color: #898989;
                 font-weight: 700;
                 padding: 6px;
-                border: 1px solid #1f2937;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
         td_layout.addWidget(self.tbl_properties)
@@ -171,7 +203,7 @@ class MaterialRegistryView(QWidget):
         tc_layout.setSpacing(10)
 
         calc_ctrl_card = QFrame()
-        calc_ctrl_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        calc_ctrl_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px;")
         cc_layout = QVBoxLayout(calc_ctrl_card)
 
         # Controls Row
@@ -179,18 +211,24 @@ class MaterialRegistryView(QWidget):
         ctrl_row.setSpacing(12)
 
         lbl_select_calc = QLabel("Calculation Module:")
-        lbl_select_calc.setStyleSheet("color: #e2e8f0; font-weight: 700; font-size: 12px;")
+        lbl_select_calc.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 12px;")
         ctrl_row.addWidget(lbl_select_calc)
 
         self.cb_calculation_type = QComboBox()
-        self.cb_calculation_type.setStyleSheet("background-color: #1e293b; color: #38bdf8; border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; font-weight: 600;")
+        self.cb_calculation_type.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         for ct in CalculationType:
             self.cb_calculation_type.addItem(ct.value.replace("_", " ").title(), ct.value)
         self.cb_calculation_type.currentIndexChanged.connect(self._on_calc_type_changed)
         ctrl_row.addWidget(self.cb_calculation_type, 1)
 
-        self.btn_execute_calc = QPushButton("Execute Calculation")
-        self.btn_execute_calc.setStyleSheet("background-color: #0284c7; color: #ffffff; border-radius: 4px; padding: 6px 16px; font-weight: 700;")
+        self.btn_execute_calc = QPushButton("EXECUTE CALCULATION +")
+        self.btn_execute_calc.setStyleSheet("""
+            QPushButton {
+                background-color: #ffb829; color: #020203; border: 1px solid #ffb829; border-radius: 1px; padding: 6px 16px; font-weight: 700; font-size: 11px; letter-spacing: 0.4px;
+            }
+            QPushButton:hover { background-color: #e5a420; border-color: #ffffff; }
+        """)
+        self.btn_execute_calc.clicked.connect(self._on_execute_calculation)
         self.btn_execute_calc.clicked.connect(self._on_execute_calculation)
         ctrl_row.addWidget(self.btn_execute_calc)
         cc_layout.addLayout(ctrl_row)
@@ -203,27 +241,27 @@ class MaterialRegistryView(QWidget):
         self.spin_param1.setRange(-1e9, 1e9)
         self.spin_param1.setDecimals(4)
         self.spin_param1.setValue(1.0)
-        self.spin_param1.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 3px;")
+        self.spin_param1.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 3px;")
         self.lbl_param1 = QLabel("Initial Length (m):")
-        self.lbl_param1.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        self.lbl_param1.setStyleSheet("color: #898989; font-size: 11px;")
         self.inputs_form.addRow(self.lbl_param1, self.spin_param1)
 
         self.spin_param2 = QDoubleSpinBox()
         self.spin_param2.setRange(-1e9, 1e9)
         self.spin_param2.setDecimals(4)
         self.spin_param2.setValue(50.0)
-        self.spin_param2.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 3px;")
+        self.spin_param2.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 3px;")
         self.lbl_param2 = QLabel("Delta Temperature (K):")
-        self.lbl_param2.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        self.lbl_param2.setStyleSheet("color: #898989; font-size: 11px;")
         self.inputs_form.addRow(self.lbl_param2, self.spin_param2)
 
         self.spin_param3 = QDoubleSpinBox()
         self.spin_param3.setRange(0.0, 1e9)
         self.spin_param3.setDecimals(4)
         self.spin_param3.setValue(0.01)
-        self.spin_param3.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 3px;")
+        self.spin_param3.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 3px;")
         self.lbl_param3 = QLabel("Thickness (m):")
-        self.lbl_param3.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        self.lbl_param3.setStyleSheet("color: #898989; font-size: 11px;")
         self.inputs_form.addRow(self.lbl_param3, self.spin_param3)
         self.lbl_param3.setVisible(False)
         self.spin_param3.setVisible(False)
@@ -236,10 +274,10 @@ class MaterialRegistryView(QWidget):
 
         # Left: Gate Checks Table (G0-G6)
         gate_card = QFrame()
-        gate_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 8px;")
+        gate_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 8px;")
         gc_layout = QVBoxLayout(gate_card)
         gc_title = QLabel("VERIFICATION GATES STATUS (G0-G6)")
-        gc_title.setStyleSheet("color: #f1f5f9; font-weight: 700; font-size: 11px;")
+        gc_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;")
         gc_layout.addWidget(gc_title)
 
         self.tbl_gates = QTableWidget()
@@ -249,17 +287,20 @@ class MaterialRegistryView(QWidget):
         self.tbl_gates.horizontalHeader().setStretchLastSection(True)
         self.tbl_gates.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                color: #e2e8f0;
-                gridline-color: #1f2937;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.10);
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #111111;
+                color: #898989;
                 font-weight: 700;
                 padding: 4px;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
         gc_layout.addWidget(self.tbl_gates)
@@ -267,19 +308,19 @@ class MaterialRegistryView(QWidget):
 
         # Right: Calculation Output & Assumptions
         out_card = QFrame()
-        out_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 8px;")
+        out_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 8px;")
         oc_layout = QVBoxLayout(out_card)
         oc_title = QLabel("CALCULATION RESULTS & ACTIONABLE CAVEATS")
-        oc_title.setStyleSheet("color: #f1f5f9; font-weight: 700; font-size: 11px;")
+        oc_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;")
         oc_layout.addWidget(oc_title)
 
         self.lbl_calc_status_badge = QLabel("STATUS: AWAITING EXECUTION")
-        self.lbl_calc_status_badge.setStyleSheet("background-color: #1e293b; color: #94a3b8; padding: 6px; border-radius: 4px; font-weight: 700; font-size: 11px;")
+        self.lbl_calc_status_badge.setStyleSheet("background-color: #111111; color: #898989; border: 1px solid rgba(242, 242, 242, 0.18); padding: 6px; border-radius: 1px; font-weight: 700; font-size: 11px; font-family: 'Geist Mono', monospace;")
         oc_layout.addWidget(self.lbl_calc_status_badge)
 
         self.txt_calc_output = QTextEdit()
         self.txt_calc_output.setReadOnly(True)
-        self.txt_calc_output.setStyleSheet("background-color: #0f172a; border: 1px solid #1f2937; color: #e2e8f0; font-family: monospace; font-size: 11px;")
+        self.txt_calc_output.setStyleSheet("background-color: #060709; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; color: #ededed; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         oc_layout.addWidget(self.txt_calc_output)
 
         calc_res_splitter.addWidget(out_card)
@@ -300,18 +341,20 @@ class MaterialRegistryView(QWidget):
         table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         table.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                color: #e2e8f0;
-                gridline-color: #1f2937;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.10);
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #111111;
+                color: #898989;
                 font-weight: 700;
                 padding: 6px;
-                border: 1px solid #1f2937;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
         return table
@@ -342,6 +385,22 @@ class MaterialRegistryView(QWidget):
             else:
                 status_item.setForeground(Qt.GlobalColor.cyan)
             table.setItem(row, 6, status_item)
+
+    def _on_add_material(self) -> None:
+        dlg = MaterialCustomizeDialog(self)
+        if dlg.exec():
+            self.materials = get_seed_materials()
+            self._populate_catalogue()
+            if dlg.saved_material:
+                self._inspect_material(dlg.saved_material.material_id)
+
+    def _on_clone_material(self) -> None:
+        dlg = MaterialCustomizeDialog(self, base_material=self._selected_material)
+        if dlg.exec():
+            self.materials = get_seed_materials()
+            self._populate_catalogue()
+            if dlg.saved_material:
+                self._inspect_material(dlg.saved_material.material_id)
 
     def _on_generic_selection_changed(self) -> None:
         sel = self.tbl_generic.selectedItems()
@@ -382,16 +441,16 @@ class MaterialRegistryView(QWidget):
 
         if mat.evidence_domain == EvidenceDomain.ASTROBASE_PUBLIC_EVIDENCE:
             self.lbl_readiness_banner.setText("PROPERTY STATUS: BLOCKED — No numerical properties exist for this public statement. Calculations cannot execute.")
-            self.lbl_readiness_banner.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 6px 10px; border-radius: 4px; font-weight: 700;")
+            self.lbl_readiness_banner.setStyleSheet("background-color: rgba(255, 184, 41, 0.12); color: #ffb829; border: 1px solid rgba(255, 184, 41, 0.3); border-radius: 1px; padding: 6px 10px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px; font-weight: 700;")
         elif "CS-1020" in mat.material_id:
             self.lbl_readiness_banner.setText("PROPERTY STATUS: REVIEW REQUIRED — Secondary source candidate unverified for engineering calculations. Fatigue: HARD-BLOCKED.")
-            self.lbl_readiness_banner.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 6px 10px; border-radius: 4px; font-weight: 700;")
+            self.lbl_readiness_banner.setStyleSheet("background-color: rgba(255, 184, 41, 0.12); color: #ffb829; border: 1px solid rgba(255, 184, 41, 0.3); border-radius: 1px; padding: 6px 10px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px; font-weight: 700;")
         else:
             self.lbl_readiness_banner.setText(
                 f"PROPERTY STATUS: CANDIDATE PROPERTIES AVAILABLE ({prop_summary}) — "
                 "CALCULATION ENGINE: OPERATIONAL (Gates G0-G6 enforced; preliminary estimates only). Fatigue: HARD-BLOCKED."
             )
-            self.lbl_readiness_banner.setStyleSheet("background-color: #1e293b; color: #38bdf8; padding: 6px 10px; border-radius: 4px; font-weight: 700;")
+            self.lbl_readiness_banner.setStyleSheet("background-color: rgba(0, 192, 240, 0.12); color: #00c0f0; border: 1px solid rgba(0, 192, 240, 0.3); border-radius: 1px; padding: 6px 10px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px; font-weight: 700;")
 
     def _on_calc_type_changed(self) -> None:
         calc_id = self.cb_calculation_type.currentData()
@@ -502,16 +561,16 @@ class MaterialRegistryView(QWidget):
             )
         except Exception as exc:
             self.lbl_calc_status_badge.setText(f"STATUS: EXECUTION EXCEPTION — {exc}")
-            self.lbl_calc_status_badge.setStyleSheet("background-color: #450a0a; color: #ef4444; padding: 6px; border-radius: 4px; font-weight: 700;")
+            self.lbl_calc_status_badge.setStyleSheet("background-color: rgba(239, 68, 68, 0.12); color: #ef4444; border: 1px solid #ef4444; padding: 6px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
             return
 
         # Update Badge
         if res.status == CalculationStatus.CALCULATED:
             self.lbl_calc_status_badge.setText(f"STATUS: {res.status.value} (All G0-G6 Gates Passed)")
-            self.lbl_calc_status_badge.setStyleSheet("background-color: #064e3b; color: #34d399; padding: 6px; border-radius: 4px; font-weight: 700;")
+            self.lbl_calc_status_badge.setStyleSheet("background-color: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid #10b981; padding: 6px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
         else:
             self.lbl_calc_status_badge.setText(f"STATUS: {res.status.value} (Gate Rejection / Hard-Blocked)")
-            self.lbl_calc_status_badge.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 6px; border-radius: 4px; font-weight: 700;")
+            self.lbl_calc_status_badge.setStyleSheet("background-color: rgba(255, 184, 41, 0.12); color: #ffb829; border: 1px solid #ffb829; padding: 6px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
 
         # Populate Gates Table
         self.tbl_gates.setRowCount(len(res.gate_checks))

@@ -12,32 +12,50 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
+from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig
 from astra_test.ui.widgets.base_widget import BaseWorkspaceWidget
 
 
 class EventTimelineWidget(BaseWorkspaceWidget):
     """Live advisory event and alarm timeline stream widget."""
 
+    def __init__(
+        self,
+        config: WidgetConfig | None = None,
+        coordinator=None,
+        parent: QWidget | None = None,
+    ) -> None:
+        if config is None:
+            config = WidgetConfig(
+                widget_type=WidgetCatalogType.EVENT_TIMELINE,
+                title="Alarm Annunciator & Redlines",
+            )
+        super().__init__(config=config, coordinator=coordinator, parent=parent)
+
     def setup_ui(self, layout: QVBoxLayout) -> None:
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Timestamp", "Severity", "Channel", "Rule / Code", "Description"])
         self.table.setStyleSheet("""
             QTableWidget {
-                background-color: #0b0f19;
-                color: #f8fafc;
-                gridline-color: #1e293b;
-                border: 1px solid #1e293b;
-                font-size: 11px;
+                background-color: #060709;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-size: 10px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #141414;
+                color: #898989;
                 padding: 4px;
-                border: none;
+                border: 1px solid rgba(242, 242, 242, 0.12);
+                font-family: 'Switzer', sans-serif;
                 font-weight: 700;
                 font-size: 10px;
+                text-transform: uppercase;
             }
         """)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -56,15 +74,18 @@ class EventTimelineWidget(BaseWorkspaceWidget):
         if not self.coordinator or not hasattr(self.coordinator, "alarm_engine"):
             return
 
-        engine = self.coordinator.alarm_engine
-        if hasattr(engine, "get_active_alarms"):
-            events = engine.get_active_alarms()
-        elif hasattr(engine, "active_events"):
-            events = engine.active_events
-        else:
-            events = []
-        if not events and hasattr(self.coordinator, "repository"):
-            events = self.coordinator.repository.get_all_events(limit=25)
+        try:
+            engine = self.coordinator.alarm_engine
+            if hasattr(engine, "get_active_alarms"):
+                events = engine.get_active_alarms()
+            elif hasattr(engine, "active_events"):
+                events = engine.active_events
+            else:
+                events = []
+            if not events and hasattr(self.coordinator, "repository"):
+                events = self.coordinator.repository.get_all_events(limit=25)
+        except Exception:
+            return
 
         self.table.setRowCount(len(events))
         for row_idx, ev in enumerate(events):
@@ -98,3 +119,8 @@ class EventTimelineWidget(BaseWorkspaceWidget):
 
     def on_refresh(self) -> None:
         self._refresh_events()
+
+    def closeEvent(self, event) -> None:
+        if hasattr(self, "_timer") and self._timer.isActive():
+            self._timer.stop()
+        super().closeEvent(event)

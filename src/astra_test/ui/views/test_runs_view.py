@@ -55,12 +55,12 @@ class TestRunsView(QWidget):
 
         # 1. Header & New Run Creation Form Card
         create_card = QFrame()
-        create_card.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 14px;")
+        create_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 14px;")
         card_layout = QVBoxLayout(create_card)
         card_layout.setSpacing(10)
 
         title = QLabel("CONFIGURE NEW TEST RUN")
-        title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 13px; letter-spacing: 0.5px;")
+        title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 13px; letter-spacing: 0.8px; text-transform: uppercase;")
         card_layout.addWidget(title)
 
         form_layout = QHBoxLayout()
@@ -70,7 +70,7 @@ class TestRunsView(QWidget):
         v1 = QVBoxLayout()
         v1.addWidget(QLabel("Run Label / Description:"))
         self.txt_run_name = QLineEdit("Synthetic Test Run — Nominal")
-        self.txt_run_name.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 6px; border-radius: 4px;")
+        self.txt_run_name.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25); padding: 6px; border-radius: 1px;")
         v1.addWidget(self.txt_run_name)
         form_layout.addLayout(v1, 2)
 
@@ -78,7 +78,7 @@ class TestRunsView(QWidget):
         v2 = QVBoxLayout()
         v2.addWidget(QLabel("Operator Name:"))
         self.txt_operator = QLineEdit("Pratik Jawale")
-        self.txt_operator.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 6px; border-radius: 4px;")
+        self.txt_operator.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25); padding: 6px; border-radius: 1px;")
         v2.addWidget(self.txt_operator)
         form_layout.addLayout(v2, 1)
 
@@ -88,21 +88,35 @@ class TestRunsView(QWidget):
         self.spin_seed = QSpinBox()
         self.spin_seed.setRange(1, 999999)
         self.spin_seed.setValue(42)
-        self.spin_seed.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 6px; border-radius: 4px;")
+        self.spin_seed.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25); padding: 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
         v3.addWidget(self.spin_seed)
         form_layout.addLayout(v3, 1)
 
         # Submit button
         v4 = QVBoxLayout()
         v4.addSpacing(16)
-        self.btn_submit = QPushButton("INITIALIZE RUN")
+        self.btn_submit = QPushButton("INITIALIZE RUN +")
         self.btn_submit.setStyleSheet("""
-            background-color: #0284c7;
-            color: #ffffff;
-            font-weight: 700;
-            padding: 8px 18px;
-            border-radius: 4px;
-            border: none;
+            QPushButton {
+                background-color: rgba(255, 184, 41, 0.08);
+                color: #ffb829;
+                border: 1px solid #ffb829;
+                font-weight: 700;
+                font-size: 11px;
+                padding: 8px 18px;
+                border-radius: 1px;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
+            }
+            QPushButton:hover {
+                background-color: #ffb829;
+                color: #000000;
+            }
+            QPushButton:pressed {
+                background-color: #d97706;
+                color: #000000;
+                padding-top: 10px;
+            }
         """)
         self.btn_submit.clicked.connect(self._on_submit_clicked)
         v4.addWidget(self.btn_submit)
@@ -117,13 +131,13 @@ class TestRunsView(QWidget):
 
         # 2A. Historical Test Runs Table Card
         runs_card = QFrame()
-        runs_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 6px;")
+        runs_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 6px;")
         rc_vbox = QVBoxLayout(runs_card)
         rc_vbox.setContentsMargins(6, 6, 6, 6)
         rc_vbox.setSpacing(6)
 
         table_header = QLabel("TEST RUN ARCHIVE (SQLITE PERSISTED)")
-        table_header.setStyleSheet("color: #94a3b8; font-weight: 700; font-size: 11px; letter-spacing: 0.8px;")
+        table_header.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 11px; letter-spacing: 0.8px; text-transform: uppercase;")
         rc_vbox.addWidget(table_header)
 
         self.table = QTableWidget()
@@ -136,20 +150,23 @@ class TestRunsView(QWidget):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                border-radius: 6px;
-                gridline-color: #1f2937;
-                color: #e2e8f0;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-radius: 1px;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                color: #ededed;
+                font-family: 'Geist Mono', 'Consolas', monospace;
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
-                font-weight: 600;
-                font-size: 11px;
+                background-color: #141414;
+                color: #898989;
+                font-family: 'Switzer', sans-serif;
+                font-weight: 700;
+                font-size: 10px;
                 padding: 6px;
-                border: 1px solid #1f2937;
+                border: 1px solid rgba(242, 242, 242, 0.12);
+                text-transform: uppercase;
             }
         """)
         self.table.itemSelectionChanged.connect(self._on_run_selected)
@@ -158,14 +175,14 @@ class TestRunsView(QWidget):
 
         # 2B. Annotations & Phase Markers Panel (REQ-RUN-003)
         annot_card = QFrame()
-        annot_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 6px;")
+        annot_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 6px;")
         ac_vbox = QVBoxLayout(annot_card)
         ac_vbox.setContentsMargins(6, 6, 6, 6)
         ac_vbox.setSpacing(8)
 
         ac_header = QHBoxLayout()
         self.lbl_annot_title = QLabel("RUN PHASE MARKERS & OPERATOR ANNOTATIONS (REQ-RUN-003) — SELECT A RUN ABOVE")
-        self.lbl_annot_title.setStyleSheet("color: #38bdf8; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;")
+        self.lbl_annot_title.setStyleSheet("color: #ffb829; font-weight: 700; font-size: 11px; letter-spacing: 0.8px; text-transform: uppercase;")
         ac_header.addWidget(self.lbl_annot_title)
         ac_header.addStretch(1)
         ac_vbox.addLayout(ac_header)
@@ -178,20 +195,23 @@ class TestRunsView(QWidget):
         self.tbl_annotations.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.tbl_annotations.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                border-radius: 6px;
-                gridline-color: #1f2937;
-                color: #e2e8f0;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                gridline-color: rgba(242, 242, 242, 0.08);
+                color: #ededed;
+                font-family: 'Geist Mono', 'Consolas', monospace;
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
-                font-weight: 600;
-                font-size: 11px;
+                background-color: #141414;
+                color: #898989;
+                font-family: 'Switzer', sans-serif;
+                font-weight: 700;
+                font-size: 10px;
                 padding: 4px;
-                border: 1px solid #1f2937;
+                border: 1px solid rgba(242, 242, 242, 0.12);
+                text-transform: uppercase;
             }
         """)
         ac_vbox.addWidget(self.tbl_annotations, 1)
@@ -200,7 +220,9 @@ class TestRunsView(QWidget):
         annot_input_layout = QHBoxLayout()
         annot_input_layout.setSpacing(8)
 
-        annot_input_layout.addWidget(QLabel("Phase / Type:"))
+        lbl_phase = QLabel("Phase / Type:")
+        lbl_phase.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
+        annot_input_layout.addWidget(lbl_phase)
         self.cb_annot_type = QComboBox()
         self.cb_annot_type.addItems([
             "PHASE_MARKER: Chilldown Start",
@@ -211,28 +233,40 @@ class TestRunsView(QWidget):
             "TEST_ANOMALY",
             "FACILITY_CHECK",
         ])
-        self.cb_annot_type.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px;")
+        self.cb_annot_type.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         annot_input_layout.addWidget(self.cb_annot_type)
 
-        annot_input_layout.addWidget(QLabel("Author:"))
+        lbl_auth = QLabel("Author:")
+        lbl_auth.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
+        annot_input_layout.addWidget(lbl_auth)
         self.txt_annot_author = QLineEdit("Pratik Jawale")
         self.txt_annot_author.setMaximumWidth(140)
-        self.txt_annot_author.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px;")
+        self.txt_annot_author.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         annot_input_layout.addWidget(self.txt_annot_author)
 
-        annot_input_layout.addWidget(QLabel("Note:"))
+        lbl_note = QLabel("Note:")
+        lbl_note.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
+        annot_input_layout.addWidget(lbl_note)
         self.txt_annot_note = QLineEdit()
         self.txt_annot_note.setPlaceholderText("Enter test observation or milestone details...")
-        self.txt_annot_note.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px;")
+        self.txt_annot_note.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         annot_input_layout.addWidget(self.txt_annot_note, 1)
 
-        self.btn_add_annot = QPushButton("ATTACH ANNOTATION")
+        self.btn_add_annot = QPushButton("ATTACH ANNOTATION +")
         self.btn_add_annot.setStyleSheet("""
             QPushButton {
-                background-color: #0284c7; color: white; font-weight: 700; padding: 6px 14px; border-radius: 4px; border: none; font-size: 11px;
+                background-color: #ffb829;
+                color: #000000;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-weight: 700;
+                padding: 6px 14px;
+                border-radius: 1px;
+                border: 1px solid #ffb829;
+                font-size: 11px;
+                letter-spacing: 0.5px;
             }
-            QPushButton:hover { background-color: #0369a1; }
-            QPushButton:disabled { background-color: #334155; color: #64748b; }
+            QPushButton:hover { background-color: #e5a625; }
+            QPushButton:disabled { background-color: #1a1a1a; color: #555555; border: 1px solid #333333; }
         """)
         self.btn_add_annot.setEnabled(False)
         self.btn_add_annot.clicked.connect(self._on_add_annotation_clicked)
@@ -245,9 +279,9 @@ class TestRunsView(QWidget):
         # Tabbed container housing Run Configuration & Operational Workflows
         tabs = QTabWidget()
         tabs.setStyleSheet("""
-            QTabWidget::pane { border: 1px solid #334155; background-color: #0f172a; border-radius: 6px; }
-            QTabBar::tab { background: #1e293b; color: #94a3b8; padding: 8px 16px; font-weight: 700; font-size: 11px; }
-            QTabBar::tab:selected { background: #0f172a; color: #38bdf8; border-bottom: 2px solid #38bdf8; }
+            QTabWidget::pane { border: 1px solid rgba(242, 242, 242, 0.15); background-color: #020203; border-radius: 1px; }
+            QTabBar::tab { background: #0d0d0d; color: #888888; padding: 8px 16px; font-weight: 700; font-size: 11px; border: 1px solid rgba(242, 242, 242, 0.1); border-bottom: none; margin-right: 2px; }
+            QTabBar::tab:selected { background: #111111; color: #ffb829; border-top: 2px solid #ffb829; }
         """)
 
         page_run_mgr = QWidget()
@@ -283,10 +317,13 @@ class TestRunsView(QWidget):
 
     def refresh_runs_table(self) -> None:
         """Reloads test runs from the SQLite database."""
-        if not self.repository:
+        if not self.repository or getattr(self.repository.db, "_conn", None) is None:
             return
 
-        runs = self.repository.list_runs()
+        try:
+            runs = self.repository.list_runs()
+        except Exception:
+            return
         self.table.setRowCount(len(runs))
 
         for row, r in enumerate(runs):

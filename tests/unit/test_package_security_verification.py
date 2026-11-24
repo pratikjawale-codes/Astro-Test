@@ -111,9 +111,10 @@ def test_dependency_license_compliance():
             pytest.fail(f"Package '{name}' has GPL-3.0 license expression: {lic_expr}")
         if "GNU General Public License v3" in lic_first and "Lesser" not in lic_first:
             pytest.fail(f"Package '{name}' has GPLv3 license: {lic_first}")
+        has_lgpl = any("Lesser" in c or "LGPL" in c for c in classifiers) or "LGPL" in lic_expr or "LGPL" in lic_first
         for c in classifiers:
-            if "GNU General Public License v3" in c and "Lesser" not in c:
-                pytest.fail(f"Package '{name}' has GPLv3 classifier: {c}")
+            if "GNU General Public License v3" in c and "Lesser" not in c and not has_lgpl:
+                pytest.fail(f"Package '{name}' has GPLv3 classifier without LGPL alternative: {c}")
 
 
 # =============================================================================

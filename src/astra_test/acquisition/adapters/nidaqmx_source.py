@@ -10,6 +10,7 @@ Provides:
 """
 
 import logging
+import math
 import threading
 import time
 from datetime import datetime, timezone
@@ -153,6 +154,10 @@ class NIDaqmxSource(BaseAcquisitionSource):
                         seq = self._sequence_counters.get(cid, 0)
                         self._sequence_counters[cid] = seq + 1
 
+                        val_float = float(val)
+                        is_fin = math.isfinite(val_float)
+                        q_stat = QualityStatus.GOOD if is_fin else (QualityStatus.NON_FINITE | QualityStatus.OUT_OF_RANGE)
+
                         rec = MeasurementRecord(
                             run_id=active_run_id,
                             channel_id=cid,
@@ -162,11 +167,11 @@ class NIDaqmxSource(BaseAcquisitionSource):
                             sequence_origin=SequenceOrigin.ADAPTER,
                             source_timestamp=now_utc,
                             receive_timestamp=now_utc,
-                            raw_value=float(val),
+                            raw_value=val_float,
                             raw_unit="V" if "degC" not in unit and "strain" not in unit else unit,
-                            engineering_value=float(val),
+                            engineering_value=val_float,
                             engineering_unit=unit,
-                            quality_status=QualityStatus.GOOD,
+                            quality_status=q_stat,
                             calibration_version="CAL-HARDWARE-V1",
                             acquisition_source="NI-DAQMX",
                         )

@@ -236,14 +236,15 @@ class PhysicalDaqmxBackend(BaseDaqmxBackend):
             logger.debug("Error closing DAQmx task: %s", exc)
 
     def get_diagnostics(self) -> AdapterDiagnostics:
+        has_phys_devs = len(self.enumerate_devices()) > 0
         return AdapterDiagnostics(
             adapter_id="NIDaqmxPhysicalAdapter",
-            device_identity_verified=self._driver_available,
-            connection_state=AcquisitionState.ACQUIRING if self._driver_available else AcquisitionState.DISCONNECTED,
+            device_identity_verified=has_phys_devs,
+            connection_state=AcquisitionState.ACQUIRING if (self._driver_available and has_phys_devs) else AcquisitionState.DISCONNECTED,
             read_only_capability_confirmed=True,
             driver_version=self._driver_version,
-            clock_sync_status="LOCKED" if self._driver_available else "UNAVAILABLE",
-            eligible_for_physical_acquisition=self._driver_available,
+            clock_sync_status="LOCKED" if has_phys_devs else "UNAVAILABLE",
+            eligible_for_physical_acquisition=has_phys_devs,
         )
 
 
@@ -369,12 +370,12 @@ class MockDaqmxBackend(BaseDaqmxBackend):
 
     def get_diagnostics(self) -> AdapterDiagnostics:
         return AdapterDiagnostics(
-            adapter_id="NIDaqmxMockBackend",
-            device_identity_verified=True,
+            adapter_id="NIDaqmxMockBackend (Simulated HIL)",
+            device_identity_verified=False,
             connection_state=AcquisitionState.ACQUIRING if self._is_running else AcquisitionState.DISCONNECTED,
             read_only_capability_confirmed=True,
             driver_version="NI-DAQmx 2026 Q4 (Emulated HIL)",
             firmware_version="FW-2.14.0",
-            clock_sync_status="IEEE-802.1AS-SYNCHRONIZED",
-            eligible_for_physical_acquisition=True,
+            clock_sync_status="IEEE-802.1AS-SYNCHRONIZED (Simulated)",
+            eligible_for_physical_acquisition=False,
         )

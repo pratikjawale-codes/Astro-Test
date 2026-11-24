@@ -111,19 +111,19 @@ class MLAdvisoryView(QWidget):
 
         # 1. Non-Negotiable Advisory Banner (Always Visible)
         banner = QFrame()
-        banner.setStyleSheet("background-color: #451a03; border: 1px solid #d97706; border-radius: 6px; padding: 10px;")
+        banner.setStyleSheet("background-color: #111111; border: 1px solid #ffb829; border-radius: 1px; padding: 10px;")
         b_layout = QVBoxLayout(banner)
         b_layout.setContentsMargins(8, 6, 8, 6)
         b_layout.setSpacing(2)
 
-        lbl_b_title = QLabel("ADVISORY MACHINE LEARNING ONLY — NOT A CERTIFIED SAFETY SYSTEM")
-        lbl_b_title.setStyleSheet("color: #f59e0b; font-weight: 800; font-size: 13px; letter-spacing: 0.5px;")
+        lbl_b_title = QLabel("[ + ] ADVISORY MACHINE LEARNING ONLY — NOT A CERTIFIED SAFETY SYSTEM [ + ]")
+        lbl_b_title.setStyleSheet("color: #ffb829; font-family: 'Geist Mono', monospace; font-weight: 800; font-size: 11.5px; letter-spacing: 0.8px; text-transform: uppercase;")
         b_layout.addWidget(lbl_b_title)
 
         lbl_b_text = QLabel(
             f"{MANDATORY_ML_DISCLAIMER} Deterministic calculations and metrological calibrations remain the sole source of truth."
         )
-        lbl_b_text.setStyleSheet("color: #fde68a; font-size: 11px;")
+        lbl_b_text.setStyleSheet("color: #ededed; font-size: 11px;")
         lbl_b_text.setWordWrap(True)
         b_layout.addWidget(lbl_b_text)
         main_layout.addWidget(banner)
@@ -132,25 +132,35 @@ class MLAdvisoryView(QWidget):
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet("""
             QTabWidget::pane {
-                border: 1px solid #1f2937;
-                background-color: #0b0f19;
-                border-radius: 6px;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                background-color: #020203;
+                border-radius: 1px;
             }
             QTabBar::tab {
-                background-color: #111827;
-                color: #94a3b8;
+                background-color: #0d0d0d;
+                color: #898989;
                 padding: 8px 16px;
-                border: 1px solid #1f2937;
+                border: 1px solid rgba(242, 242, 242, 0.15);
                 border-bottom: none;
-                border-top-left-radius: 4px;
-                border-top-right-radius: 4px;
+                border-radius: 1px;
+                font-family: 'Switzer', sans-serif;
                 font-weight: 600;
                 font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
+                margin-right: 2px;
+            }
+            QTabBar::tab:hover {
+                background-color: #171717;
+                color: #ffffff;
+                border-color: rgba(242, 242, 242, 0.35);
             }
             QTabBar::tab:selected {
-                background-color: #1e293b;
-                color: #38bdf8;
-                border-color: #0284c7;
+                background-color: #141414;
+                color: #ffb829;
+                border: 1px solid rgba(242, 242, 242, 0.25);
+                border-bottom: 2px solid #ffb829;
+                font-weight: 700;
             }
         """)
 
@@ -179,50 +189,61 @@ class MLAdvisoryView(QWidget):
 
         # 1. Control & Configuration Card
         ctrl_card = QFrame()
-        ctrl_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        ctrl_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px;")
         ctrl_layout = QGridLayout(ctrl_card)
         ctrl_layout.setContentsMargins(12, 8, 12, 8)
         ctrl_layout.setHorizontalSpacing(16)
         ctrl_layout.setVerticalSpacing(8)
 
         # Evaluation Run
-        ctrl_layout.addWidget(QLabel("Target Evaluation Run:"), 0, 0)
+        lbl_eval_run = QLabel("Target Evaluation Run:")
+        lbl_eval_run.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
+        ctrl_layout.addWidget(lbl_eval_run, 0, 0)
         self.cb_eval_run = QComboBox()
-        self.cb_eval_run.setStyleSheet("background-color: #1e293b; color: #f8fafc; padding: 4px; border-radius: 4px;")
+        self.cb_eval_run.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
+        self.cb_eval_run.currentIndexChanged.connect(self._on_eval_run_changed)
         ctrl_layout.addWidget(self.cb_eval_run, 0, 1)
 
         # Baseline Training Run (Held-out)
-        ctrl_layout.addWidget(QLabel("Held-Out Training Baseline:"), 0, 2)
+        lbl_base_run = QLabel("Held-Out Training Baseline:")
+        lbl_base_run.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
+        ctrl_layout.addWidget(lbl_base_run, 0, 2)
         self.cb_baseline_run = QComboBox()
-        self.cb_baseline_run.setStyleSheet("background-color: #1e293b; color: #f8fafc; padding: 4px; border-radius: 4px;")
+        self.cb_baseline_run.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         ctrl_layout.addWidget(self.cb_baseline_run, 0, 3)
 
         # Channel Selector
-        ctrl_layout.addWidget(QLabel("Target Channel:"), 1, 0)
+        lbl_chan = QLabel("Target Channel:")
+        lbl_chan.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
+        ctrl_layout.addWidget(lbl_chan, 1, 0)
         self.cb_channel = QComboBox()
         self.cb_channel.addItems(["CH-001 (Chamber Pressure)", "CH-002 (Feedline Temp)", "CH-003 (Turbopump Vib)", "CH-004 (Flow Rate)"])
-        self.cb_channel.setStyleSheet("background-color: #1e293b; color: #f8fafc; padding: 4px; border-radius: 4px;")
+        self.cb_channel.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         ctrl_layout.addWidget(self.cb_channel, 1, 1)
 
         # Algorithm
-        ctrl_layout.addWidget(QLabel("Advisory Algorithm:"), 1, 2)
+        lbl_algo = QLabel("Advisory Algorithm:")
+        lbl_algo.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
+        ctrl_layout.addWidget(lbl_algo, 1, 2)
         self.cb_algo = QComboBox()
         self.cb_algo.addItems(["Isolation Forest (scikit-learn)", "Rolling Statistical Z-Score"])
-        self.cb_algo.setStyleSheet("background-color: #1e293b; color: #f8fafc; padding: 4px; border-radius: 4px;")
+        self.cb_algo.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         ctrl_layout.addWidget(self.cb_algo, 1, 3)
 
         # Anomaly Contamination / Sensitivity
-        ctrl_layout.addWidget(QLabel("Contamination / Sensitivity:"), 2, 0)
+        lbl_contam = QLabel("Contamination / Sensitivity:")
+        lbl_contam.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
+        ctrl_layout.addWidget(lbl_contam, 2, 0)
         self.spin_contamination = QDoubleSpinBox()
         self.spin_contamination.setRange(0.001, 0.20)
         self.spin_contamination.setValue(0.05)
         self.spin_contamination.setSingleStep(0.01)
-        self.spin_contamination.setStyleSheet("background-color: #1e293b; color: #f8fafc; padding: 4px; border-radius: 4px;")
+        self.spin_contamination.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         ctrl_layout.addWidget(self.spin_contamination, 2, 1)
 
         # Action Button
-        self.btn_run_eval = QPushButton("EXECUTE ADVISORY EVALUATION")
-        self.btn_run_eval.setStyleSheet("background-color: #0284c7; color: white; font-weight: 700; padding: 6px 16px; border-radius: 4px;")
+        self.btn_run_eval = QPushButton("EXECUTE ADVISORY EVALUATION +")
+        self.btn_run_eval.setStyleSheet("background-color: #ffb829; color: #000000; font-family: 'Geist Mono', 'Consolas', monospace; font-weight: 700; padding: 6px 16px; border-radius: 1px; border: 1px solid #ffb829; letter-spacing: 0.5px;")
         self.btn_run_eval.clicked.connect(self._run_evaluation)
         ctrl_layout.addWidget(self.btn_run_eval, 2, 2, 1, 2)
 
@@ -230,18 +251,18 @@ class MLAdvisoryView(QWidget):
 
         # 2. Model Manifest & Held-Out Gate Card
         manifest_card = QFrame()
-        manifest_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        manifest_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px;")
         m_layout = QHBoxLayout(manifest_card)
         m_layout.setContentsMargins(12, 6, 12, 6)
 
         self.lbl_gate_status = QLabel("DATA LEAKAGE PREVENTION: RUN-HELD-OUT VERIFIED (Zero sample overlap)")
-        self.lbl_gate_status.setStyleSheet("color: #10b981; font-weight: 700; font-size: 11px;")
+        self.lbl_gate_status.setStyleSheet("color: #10b981; font-weight: 700; font-size: 11px; font-family: 'Geist Mono', 'Consolas', monospace;")
         m_layout.addWidget(self.lbl_gate_status)
 
         m_layout.addStretch(1)
 
         lbl_security = QLabel("MODEL SECURITY: REQ-SEC-003 ENFORCED (Safe Parameterization)")
-        lbl_security.setStyleSheet("color: #94a3b8; font-weight: 600; font-size: 11px;")
+        lbl_security.setStyleSheet("color: #888888; font-weight: 600; font-size: 11px; font-family: 'Geist Mono', 'Consolas', monospace;")
         m_layout.addWidget(lbl_security)
 
         tab_layout.addWidget(manifest_card)
@@ -263,7 +284,7 @@ class MLAdvisoryView(QWidget):
         tab_layout.addLayout(metrics_grid)
 
         self.lbl_proxy_disclaimer = QLabel("")
-        self.lbl_proxy_disclaimer.setStyleSheet("color: #fbbf24; font-size: 11px; font-weight: 500; padding: 4px 8px; background-color: #451a03; border-radius: 4px;")
+        self.lbl_proxy_disclaimer.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 600; padding: 4px 8px; background-color: rgba(255, 184, 41, 0.12); border: 1px solid rgba(255, 184, 41, 0.3); border-radius: 1px; font-family: 'Geist Mono', 'Consolas', monospace;")
         self.lbl_proxy_disclaimer.setWordWrap(True)
         self.lbl_proxy_disclaimer.setVisible(False)
         tab_layout.addWidget(self.lbl_proxy_disclaimer)
@@ -277,18 +298,21 @@ class MLAdvisoryView(QWidget):
         self.tbl_anomalies.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tbl_anomalies.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                color: #e2e8f0;
-                gridline-color: #1f2937;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.08);
+                font-family: 'Geist Mono', 'Consolas', monospace;
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #141414;
+                color: #898989;
                 font-weight: 700;
                 padding: 6px;
-                border: 1px solid #1f2937;
+                border: 1px solid rgba(242, 242, 242, 0.12);
+                text-transform: uppercase;
             }
         """)
         tab_layout.addWidget(self.tbl_anomalies)
@@ -307,17 +331,17 @@ class MLAdvisoryView(QWidget):
         # 1. Header & Actions Bar
         top_bar = QHBoxLayout()
         lbl_mc_head = QLabel("MACHINE-READABLE MODEL CARD & DATA LINEAGE")
-        lbl_mc_head.setStyleSheet("color: #38bdf8; font-weight: 800; font-size: 13px; letter-spacing: 0.5px;")
+        lbl_mc_head.setStyleSheet("color: #ffb829; font-weight: 800; font-size: 12px; letter-spacing: 0.8px; text-transform: uppercase; font-family: 'Geist Mono', monospace;")
         top_bar.addWidget(lbl_mc_head)
         top_bar.addStretch(1)
 
-        self.btn_export_model_card = QPushButton("Export Model Card (JSON)")
-        self.btn_export_model_card.setStyleSheet("background-color: #1e293b; color: #38bdf8; border: 1px solid #0284c7; padding: 4px 12px; border-radius: 4px; font-weight: 600;")
+        self.btn_export_model_card = QPushButton("Export Model Card (JSON) +")
+        self.btn_export_model_card.setStyleSheet("background-color: #111111; color: #00c0f0; border: 1px solid rgba(0, 192, 240, 0.4); padding: 5px 12px; border-radius: 1px; font-weight: 700; font-size: 11px; font-family: 'Geist Mono', 'Consolas', monospace;")
         self.btn_export_model_card.clicked.connect(self._export_model_card)
         top_bar.addWidget(self.btn_export_model_card)
 
-        self.btn_export_val_report = QPushButton("Export Validation Report (JSON)")
-        self.btn_export_val_report.setStyleSheet("background-color: #1e293b; color: #10b981; border: 1px solid #059669; padding: 4px 12px; border-radius: 4px; font-weight: 600;")
+        self.btn_export_val_report = QPushButton("Export Validation Report (JSON) +")
+        self.btn_export_val_report.setStyleSheet("background-color: #111111; color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4); padding: 5px 12px; border-radius: 1px; font-weight: 700; font-size: 11px; font-family: 'Geist Mono', 'Consolas', monospace;")
         self.btn_export_val_report.clicked.connect(self._export_validation_report)
         top_bar.addWidget(self.btn_export_val_report)
 
@@ -325,7 +349,7 @@ class MLAdvisoryView(QWidget):
 
         # 2. Model Card Governance Grid
         card_box = QFrame()
-        card_box.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        card_box.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px;")
         cb_layout = QGridLayout(card_box)
         cb_layout.setSpacing(8)
 
@@ -336,12 +360,12 @@ class MLAdvisoryView(QWidget):
 
         cb_layout.addWidget(QLabel("Architecture / Version:"), 0, 2)
         self.lbl_card_arch = QLabel("Isolation Forest v1.0.0")
-        self.lbl_card_arch.setStyleSheet("color: #38bdf8; font-weight: 600;")
+        self.lbl_card_arch.setStyleSheet("color: #00c0f0; font-weight: 600; font-family: 'Geist Mono', monospace;")
         cb_layout.addWidget(self.lbl_card_arch, 0, 3)
 
         cb_layout.addWidget(QLabel("Intended Use:"), 1, 0)
         self.lbl_card_use = QLabel("Advisory decision support and anomaly detection for propulsion test stand telemetry.")
-        self.lbl_card_use.setStyleSheet("color: #cbd5e1; font-size: 11px;")
+        self.lbl_card_use.setStyleSheet("color: #cccccc; font-size: 11px;")
         self.lbl_card_use.setWordWrap(True)
         cb_layout.addWidget(self.lbl_card_use, 1, 1, 1, 3)
 
@@ -353,59 +377,59 @@ class MLAdvisoryView(QWidget):
 
         cb_layout.addWidget(QLabel("Cryptographic Digest:"), 3, 0)
         self.lbl_card_sha = QLabel("SHA-256: [Run evaluation to generate]")
-        self.lbl_card_sha.setStyleSheet("color: #94a3b8; font-family: monospace; font-size: 10px;")
+        self.lbl_card_sha.setStyleSheet("color: #888888; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 10px;")
         cb_layout.addWidget(self.lbl_card_sha, 3, 1, 1, 3)
 
         c_layout.addWidget(card_box)
 
         # 3. Data Lineage & Zero-Leakage Split Card
         lin_box = QFrame()
-        lin_box.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        lin_box.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px;")
         lb_layout = QGridLayout(lin_box)
         lb_layout.setSpacing(8)
 
         lb_layout.addWidget(QLabel("Data Lineage ID:"), 0, 0)
         self.lbl_lin_id = QLabel("LIN-PENDING-EVAL")
-        self.lbl_lin_id.setStyleSheet("color: #f8fafc; font-family: monospace; font-weight: 700;")
+        self.lbl_lin_id.setStyleSheet("color: #f2f2f2; font-family: 'Geist Mono', 'Consolas', monospace; font-weight: 700;")
         lb_layout.addWidget(self.lbl_lin_id, 0, 1)
 
         lb_layout.addWidget(QLabel("Split Strategy:"), 0, 2)
         self.lbl_lin_split = QLabel("RUN_LEVEL_INDEPENDENT_SPLIT (Verified Zero Leakage)")
-        self.lbl_lin_split.setStyleSheet("color: #10b981; font-weight: 700;")
+        self.lbl_lin_split.setStyleSheet("color: #10b981; font-weight: 700; font-family: 'Geist Mono', monospace;")
         lb_layout.addWidget(self.lbl_lin_split, 0, 3)
 
         lb_layout.addWidget(QLabel("Training Run(s):"), 1, 0)
         self.lbl_lin_train = QLabel("—")
-        self.lbl_lin_train.setStyleSheet("color: #e2e8f0; font-family: monospace;")
+        self.lbl_lin_train.setStyleSheet("color: #cccccc; font-family: 'Geist Mono', monospace;")
         lb_layout.addWidget(self.lbl_lin_train, 1, 1)
 
         lb_layout.addWidget(QLabel("Evaluation Run(s):"), 1, 2)
         self.lbl_lin_eval = QLabel("—")
-        self.lbl_lin_eval.setStyleSheet("color: #e2e8f0; font-family: monospace;")
+        self.lbl_lin_eval.setStyleSheet("color: #cccccc; font-family: 'Geist Mono', monospace;")
         lb_layout.addWidget(self.lbl_lin_eval, 1, 3)
 
         lb_layout.addWidget(QLabel("Input Data SHA-256:"), 2, 0)
         self.lbl_lin_hash = QLabel("—")
-        self.lbl_lin_hash.setStyleSheet("color: #94a3b8; font-family: monospace; font-size: 10px;")
+        self.lbl_lin_hash.setStyleSheet("color: #888888; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 10px;")
         lb_layout.addWidget(self.lbl_lin_hash, 2, 1, 1, 3)
 
         c_layout.addWidget(lin_box)
 
         # 4. Class Imbalance Breakdown Card
         imb_box = QFrame()
-        imb_box.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        imb_box.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px;")
         ib_layout = QHBoxLayout(imb_box)
         ib_layout.setContentsMargins(12, 6, 12, 6)
 
         self.lbl_imb_stats = QLabel("CLASS IMBALANCE: [Run evaluation to calculate normal vs anomalous distribution]")
-        self.lbl_imb_stats.setStyleSheet("color: #cbd5e1; font-size: 11px; font-weight: 600;")
+        self.lbl_imb_stats.setStyleSheet("color: #cccccc; font-size: 11px; font-weight: 600; font-family: 'Geist Mono', monospace;")
         ib_layout.addWidget(self.lbl_imb_stats)
 
         c_layout.addWidget(imb_box)
 
         # 5. Operating Points Sensitivity Curve Table
         lbl_op_title = QLabel("OPERATING POINT TRADE-OFFS (Sensitivity vs False Alarms & Precision)")
-        lbl_op_title.setStyleSheet("color: #94a3b8; font-weight: 700; font-size: 11px;")
+        lbl_op_title.setStyleSheet("color: #ffb829; font-weight: 700; font-size: 11px; font-family: 'Geist Mono', monospace; text-transform: uppercase;")
         c_layout.addWidget(lbl_op_title)
 
         self.tbl_operating_points = QTableWidget()
@@ -417,19 +441,22 @@ class MLAdvisoryView(QWidget):
         self.tbl_operating_points.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tbl_operating_points.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                color: #e2e8f0;
-                gridline-color: #1f2937;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.08);
+                font-family: 'Geist Mono', 'Consolas', monospace;
                 font-size: 11px;
                 min-height: 140px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #141414;
+                color: #898989;
                 font-weight: 700;
                 padding: 4px;
-                border: 1px solid #1f2937;
+                border: 1px solid rgba(242, 242, 242, 0.12);
+                text-transform: uppercase;
             }
         """)
         c_layout.addWidget(self.tbl_operating_points)
@@ -447,34 +474,34 @@ class MLAdvisoryView(QWidget):
 
         # 1. High-Visibility Gate Status Banner
         prog_banner = QFrame()
-        prog_banner.setStyleSheet("background-color: #450a0a; border: 2px solid #ef4444; border-radius: 8px; padding: 14px;")
+        prog_banner.setStyleSheet("background-color: rgba(239, 68, 68, 0.12); border: 1px solid #ef4444; border-radius: 1px; padding: 12px;")
         pb_layout = QVBoxLayout(prog_banner)
         pb_layout.setSpacing(6)
 
         lbl_p_status = QLabel("PROGNOSTICS / REMAINING USEFUL LIFE (RUL) GATE: STATUS BLOCKED")
-        lbl_p_status.setStyleSheet("color: #f87171; font-weight: 900; font-size: 14px; letter-spacing: 0.5px;")
+        lbl_p_status.setStyleSheet("color: #ef4444; font-weight: 900; font-size: 13px; letter-spacing: 0.5px; font-family: 'Geist Mono', monospace;")
         pb_layout.addWidget(lbl_p_status)
 
         lbl_p_ref = QLabel("Governing Specification: ASTRA-MASTER-PY-DAQ-002 v2.0 Section 15 (Advisory ML & Prognostics)")
-        lbl_p_ref.setStyleSheet("color: #fca5a5; font-size: 11px; font-weight: 700;")
+        lbl_p_ref.setStyleSheet("color: #fca5a5; font-size: 11px; font-weight: 700; font-family: 'Geist Mono', monospace;")
         pb_layout.addWidget(lbl_p_ref)
 
         lbl_p_quote = QLabel(
             "\"RUL/degradation models remain blocked until sufficient representative historical failure/degradation data and validation exist.\""
         )
-        lbl_p_quote.setStyleSheet("color: #fee2e2; font-size: 12px; font-style: italic; padding: 4px 0;")
+        lbl_p_quote.setStyleSheet("color: #fee2e2; font-size: 11.5px; font-style: italic; padding: 4px 0;")
         pb_layout.addWidget(lbl_p_quote)
 
         tab_layout.addWidget(prog_banner)
 
         # 2. Detailed Technical Engineering Rationale
         info_card = QFrame()
-        info_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        info_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         ic_layout = QVBoxLayout(info_card)
         ic_layout.setSpacing(8)
 
-        lbl_ic_head = QLabel("Mandatory Safety & Metrological Justification")
-        lbl_ic_head.setStyleSheet("color: #38bdf8; font-weight: 700; font-size: 12px;")
+        lbl_ic_head = QLabel("MANDATORY SAFETY & METROLOGICAL JUSTIFICATION")
+        lbl_ic_head.setStyleSheet("color: #ffb829; font-weight: 700; font-size: 11.5px; font-family: 'Geist Mono', monospace; text-transform: uppercase;")
         ic_layout.addWidget(lbl_ic_head)
 
         lbl_ic_body = QLabel(
@@ -486,7 +513,7 @@ class MLAdvisoryView(QWidget):
             "3. Non-Controlling Safety Rule: In accordance with REQ-SAFE-001, REQ-SAFE-002, and Section 15, all prognostic "
             "endpoints are rejected at runtime with a formal PrognosticsBlockedError."
         )
-        lbl_ic_body.setStyleSheet("color: #cbd5e1; font-size: 11px; line-height: 1.4;")
+        lbl_ic_body.setStyleSheet("color: #cccccc; font-size: 11px; line-height: 1.4;")
         lbl_ic_body.setWordWrap(True)
         ic_layout.addWidget(lbl_ic_body)
 
@@ -494,8 +521,8 @@ class MLAdvisoryView(QWidget):
 
         # 3. Interactive Gate Verification Control
         action_layout = QHBoxLayout()
-        self.btn_test_rul = QPushButton("TEST PROGNOSTICS INVOCATION (NEGATIVE SAFETY VERIFICATION)")
-        self.btn_test_rul.setStyleSheet("background-color: #7f1d1d; color: #fecaca; font-weight: 700; padding: 8px 16px; border-radius: 4px; border: 1px solid #ef4444;")
+        self.btn_test_rul = QPushButton("TEST PROGNOSTICS INVOCATION (NEGATIVE SAFETY VERIFICATION) +")
+        self.btn_test_rul.setStyleSheet("background-color: #1a0808; color: #ef4444; font-family: 'Geist Mono', 'Consolas', monospace; font-weight: 700; padding: 8px 16px; border-radius: 1px; border: 1px solid #ef4444; font-size: 11px;")
         self.btn_test_rul.clicked.connect(self._test_rul_invocation)
         action_layout.addWidget(self.btn_test_rul)
         action_layout.addStretch(1)
@@ -504,26 +531,46 @@ class MLAdvisoryView(QWidget):
         # 4. Gate Verification Log Box
         self.txt_rul_log = QTextEdit()
         self.txt_rul_log.setReadOnly(True)
-        self.txt_rul_log.setStyleSheet("background-color: #0f172a; border: 1px solid #1f2937; color: #94a3b8; font-family: monospace; font-size: 11px; padding: 6px;")
+        self.txt_rul_log.setStyleSheet("background-color: #060709; border: 1px solid rgba(242, 242, 242, 0.15); color: #898989; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px; padding: 8px; border-radius: 1px;")
         self.txt_rul_log.setPlainText("Prognostics gate active. Click 'TEST PROGNOSTICS INVOCATION' to execute runtime rejection test.")
         tab_layout.addWidget(self.txt_rul_log)
 
     def _create_metric_card(self, title: str, default_val: str) -> QFrame:
         card = QFrame()
-        card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 8px;")
+        card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; padding: 8px;")
         c_layout = QVBoxLayout(card)
         c_layout.setContentsMargins(10, 6, 10, 6)
         c_layout.setSpacing(2)
 
         lbl_t = QLabel(title)
-        lbl_t.setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: 700;")
+        lbl_t.setStyleSheet("color: #888888; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;")
         c_layout.addWidget(lbl_t)
 
         lbl_v = QLabel(default_val)
-        lbl_v.setStyleSheet("color: #38bdf8; font-size: 18px; font-weight: 800;")
+        lbl_v.setStyleSheet("color: #ffb829; font-size: 18px; font-weight: 800; font-family: 'Geist Mono', monospace;")
         c_layout.addWidget(lbl_v)
         card.lbl_val = lbl_v  # type: ignore
         return card
+
+    def _on_eval_run_changed(self) -> None:
+        """Dynamically populates cb_channel with actual channels from the selected run."""
+        eval_run_id = self.cb_eval_run.currentData()
+        if not eval_run_id or not self.coordinator:
+            return
+        repo = getattr(self.coordinator, "repository", None)
+        if repo:
+            try:
+                channels = repo.get_channels(eval_run_id)
+                if channels:
+                    self.cb_channel.blockSignals(True)
+                    self.cb_channel.clear()
+                    for c in channels:
+                        label = c.label or c.channel_id
+                        self.cb_channel.addItem(f"{c.channel_id} ({label})", c.channel_id)
+                    self.cb_channel.setCurrentIndex(0)
+                    self.cb_channel.blockSignals(False)
+            except Exception as exc:
+                logger.debug("Could not query channels for %s: %s", eval_run_id, exc)
 
     def _run_evaluation(self) -> None:
         """Executes actual anomaly detection on selected run data, generates model card & lineage."""

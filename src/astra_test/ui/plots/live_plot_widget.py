@@ -27,7 +27,7 @@ class LivePlotWidget(QFrame):
         title: str,
         unit: str,
         raw_unit: str = "V",
-        curve_color: str = "#38bdf8",
+        curve_color: str = "#ffb829",
         max_buffer_points: int = 2000,
         parent: QWidget | None = None,
     ) -> None:
@@ -54,19 +54,20 @@ class LivePlotWidget(QFrame):
         self.setObjectName("plotCard")
         self.setStyleSheet("""
             #plotCard {
-                background-color: #111827;
-                border: 1px solid #1f2937;
-                border-radius: 8px;
+                background-color: #111111;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-radius: 1px;
             }
             #plotHeaderLabel {
-                color: #f8fafc;
+                color: #ffffff;
                 font-weight: 700;
-                font-size: 13px;
+                font-size: 12px;
+                letter-spacing: 0.2px;
             }
             #plotCursorLabel {
-                color: #38bdf8;
-                font-family: 'Consolas', monospace;
-                font-size: 11px;
+                color: #ffb829;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-size: 10.5px;
             }
         """)
 
@@ -84,21 +85,27 @@ class LivePlotWidget(QFrame):
 
         header.addStretch(1)
 
-        self.btn_autorange = QPushButton("AUTO")
+        self.btn_autorange = QPushButton("AUTO +")
         self.btn_autorange.setToolTip("Auto-range Y-axis to visible telemetry")
         self.btn_autorange.setStyleSheet("""
             QPushButton {
-                background-color: #1e293b;
-                color: #94a3b8;
-                border: 1px solid #334155;
-                border-radius: 3px;
-                padding: 1px 6px;
-                font-size: 10px;
+                background-color: rgba(227, 227, 227, 0.05);
+                color: #ededed;
+                border: 1px solid rgba(242, 242, 242, 0.35);
+                border-radius: 1px;
+                padding: 1px 7px;
+                font-size: 9.5px;
                 font-weight: 600;
+                text-transform: uppercase;
             }
             QPushButton:hover {
-                background-color: #334155;
-                color: #f8fafc;
+                background-color: rgba(255, 255, 255, 0.12);
+                border-color: #ffffff;
+                color: #ffffff;
+            }
+            QPushButton:pressed {
+                border-color: #ffb829;
+                color: #ffb829;
             }
         """)
         self.btn_autorange.clicked.connect(self.auto_range_y)
@@ -110,13 +117,13 @@ class LivePlotWidget(QFrame):
         layout.addLayout(header)
 
         # pyqtgraph PlotWidget setup
-        pg.setConfigOption("background", "#0f172a")
-        pg.setConfigOption("foreground", "#94a3b8")
+        pg.setConfigOption("background", "#050505")
+        pg.setConfigOption("foreground", "#898989")
         pg.setConfigOptions(antialias=True)
 
         self.plot_item = pg.PlotWidget()
         self.plot_item.setMouseEnabled(x=True, y=True)
-        self.plot_item.showGrid(x=True, y=True, alpha=0.25)
+        self.plot_item.showGrid(x=True, y=True, alpha=0.15)
         self.plot_item.setLabel("bottom", "Time Offset", units="s")
         self.plot_item.setLabel("left", self.title_text, units=self.unit)
         self.plot_item.setDownsampling(auto=True, mode="peak")
@@ -126,9 +133,9 @@ class LivePlotWidget(QFrame):
         pen = pg.mkPen(color=self.curve_color, width=1.8)
         self.curve = self.plot_item.plot(pen=pen)
 
-        # Crosshair lines
-        self.v_line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#475569", style=Qt.PenStyle.DashLine))
-        self.h_line = pg.InfiniteLine(angle=0, movable=False, pen=pg.mkPen("#475569", style=Qt.PenStyle.DashLine))
+        # Crosshair lines in AstroBase Amber
+        self.v_line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#ffb82980", style=Qt.PenStyle.DashLine))
+        self.h_line = pg.InfiniteLine(angle=0, movable=False, pen=pg.mkPen("#ffb82980", style=Qt.PenStyle.DashLine))
         self.plot_item.addItem(self.v_line, ignoreBounds=True)
         self.plot_item.addItem(self.h_line, ignoreBounds=True)
 
@@ -136,6 +143,26 @@ class LivePlotWidget(QFrame):
         self.plot_item.scene().sigMouseMoved.connect(self._on_mouse_moved)
 
         layout.addWidget(self.plot_item, 1)
+
+    def set_channel_identity(
+        self,
+        channel_id: str,
+        title: str,
+        unit: str,
+        raw_unit: str = "V",
+        curve_color: str | None = None,
+    ) -> None:
+        """Dynamically rebinds plot identity for custom or auto-routed channels."""
+        self.channel_id = channel_id
+        self.title_text = title
+        self.unit = unit
+        self.raw_unit = raw_unit
+        if curve_color:
+            self.curve_color = curve_color
+            pen = pg.mkPen(color=self.curve_color, width=1.8)
+            self.curve.setPen(pen)
+        self._update_title_label()
+        self.plot_item.setLabel("left", self.title_text, units=self.active_unit)
 
     @property
     def active_unit(self) -> str:

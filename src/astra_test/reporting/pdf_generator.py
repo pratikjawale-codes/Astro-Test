@@ -114,7 +114,14 @@ class PDFReportGenerator:
     def __init__(self, repository: TelemetryRepository) -> None:
         self.repository = repository
 
-    def generate_report(self, run_id: str, config: ReportConfig) -> ReportManifest:
+    def generate_report(
+        self,
+        run_id: str,
+        config: ReportConfig,
+        signing_private_key_hex: str | None = None,
+        signer_name: str | None = None,
+        signer_role: str | None = None,
+    ) -> ReportManifest:
         """
         Generates a comprehensive PDF report for the given run_id.
         Writes an immutable audit entry and persists the report manifest.
@@ -236,6 +243,27 @@ class PDFReportGenerator:
         sha256_hash = hashlib.sha256(file_bytes).hexdigest()
         file_size = len(file_bytes)
 
+        # Cryptographic Digital Signature (Phase 7.4)
+        sig_hex = None
+        pub_hex = None
+        signer_desc = None
+        if signing_private_key_hex:
+            from astra_test.reporting.digital_signature import DigitalSignatureService
+            sig_rec = DigitalSignatureService.sign_pdf_bytes(
+                pdf_bytes=file_bytes,
+                private_key_hex=signing_private_key_hex,
+                signer_name=signer_name or config.operator or "Lead Test Director",
+                signer_role=signer_role or "TEST_DIRECTOR",
+            )
+            sig_hex = sig_rec.signature_hex
+            pub_hex = sig_rec.public_key_hex
+            signer_desc = f"{sig_rec.signer_name} ({sig_rec.signer_role})"
+
+            # Persist sidecar signature envelope
+            sig_file = out_file.with_suffix(".pdf.sig.json")
+            with open(sig_file, "w", encoding="utf-8") as f:
+                json.dump(sig_rec.model_dump(), f, indent=2)
+
         # Extract source hashes from run if available
         source_hashes = list(getattr(run, "source_file_hashes", []) or [])
         source_path_val = getattr(run, "source_file_path", None)
@@ -269,6 +297,9 @@ class PDFReportGenerator:
             source_file_path=source_path_val,
             archived_source_path=archived_path_val,
             original_source_path=source_path_val,
+            digital_signature_hex=sig_hex,
+            digital_signature_public_key=pub_hex,
+            digital_signature_signer=signer_desc,
         )
 
         # Immutable Audit Log

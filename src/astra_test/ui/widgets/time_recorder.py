@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.ui.widgets.base_widget import BaseWorkspaceWidget
 
-CHANNEL_PALETTE = ["#38bdf8", "#34d399", "#f59e0b", "#f43f5e", "#a855f7", "#ec4899", "#06b6d4", "#84cc16"]
+CHANNEL_PALETTE = ["#ffb829", "#00c0f0", "#10b981", "#e5bca3", "#ef4444", "#a855f7", "#ec4899", "#34d399"]
 
 
 class TimeRecorderWidget(BaseWorkspaceWidget):
@@ -44,14 +44,14 @@ class TimeRecorderWidget(BaseWorkspaceWidget):
         self.cb_win.addItems(["5s", "10s", "30s", "60s"])
         curr_idx = {"5.0": 0, "10.0": 1, "30.0": 2, "60.0": 3}.get(str(self._window_sec), 1)
         self.cb_win.setCurrentIndex(curr_idx)
-        self.cb_win.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; font-size: 10px;")
+        self.cb_win.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; font-family: 'Geist Mono', monospace; font-size: 10px; padding: 2px 4px;")
         self.cb_win.currentIndexChanged.connect(self._on_win_changed)
         mini_bar.addWidget(self.cb_win)
 
         mini_bar.addStretch(1)
 
-        self.btn_auto = QPushButton("AUTO-Y")
-        self.btn_auto.setStyleSheet("background-color: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 3px; padding: 2px 6px; font-size: 10px;")
+        self.btn_auto = QPushButton("AUTO-Y +")
+        self.btn_auto.setStyleSheet("background-color: #111111; color: #ffffff; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 8px; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 10px;")
         self.btn_auto.clicked.connect(self._auto_range)
         mini_bar.addWidget(self.btn_auto)
 
@@ -59,12 +59,12 @@ class TimeRecorderWidget(BaseWorkspaceWidget):
 
         # Plot Widget
         self.plot_widget = pg.PlotWidget()
-        self.plot_widget.setBackground("#0f172a")
-        self.plot_widget.showGrid(x=True, y=True, alpha=0.25)
-        self.plot_widget.getAxis("bottom").setPen("#64748b")
-        self.plot_widget.getAxis("left").setPen("#64748b")
-        self.plot_widget.getAxis("bottom").setTextPen("#94a3b8")
-        self.plot_widget.getAxis("left").setTextPen("#94a3b8")
+        self.plot_widget.setBackground("#050505")
+        self.plot_widget.showGrid(x=True, y=True, alpha=0.18)
+        self.plot_widget.getAxis("bottom").setPen("#444444")
+        self.plot_widget.getAxis("left").setPen("#444444")
+        self.plot_widget.getAxis("bottom").setTextPen("#888888")
+        self.plot_widget.getAxis("left").setTextPen("#888888")
         self.plot_widget.setLabel("bottom", "Time", units="s")
         self.plot_widget.addLegend(offset=(10, 10))
 

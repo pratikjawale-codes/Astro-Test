@@ -38,34 +38,34 @@ class FFTSpectrumWidget(BaseWorkspaceWidget):
         mini_bar.addWidget(QLabel("Type:"))
         self.cb_mode = QComboBox()
         self.cb_mode.addItems(["FFT Amplitude", "Welch PSD"])
-        self.cb_mode.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; font-size: 10px;")
+        self.cb_mode.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; font-family: 'Geist Mono', monospace; font-size: 10px; padding: 2px 4px;")
         mini_bar.addWidget(self.cb_mode)
 
         mini_bar.addWidget(QLabel("Window:"))
         self.cb_win = QComboBox()
         self.cb_win.addItems(["hann", "hamming", "blackman", "boxcar"])
-        self.cb_win.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; font-size: 10px;")
+        self.cb_win.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; font-family: 'Geist Mono', monospace; font-size: 10px; padding: 2px 4px;")
         mini_bar.addWidget(self.cb_win)
 
         mini_bar.addStretch(1)
 
         self.lbl_peak = QLabel("Peak: --- Hz")
-        self.lbl_peak.setStyleSheet("color: #34d399; font-weight: 700; font-size: 10px;")
+        self.lbl_peak.setStyleSheet("color: #ffb829; font-weight: 700; font-family: 'Geist Mono', monospace; font-size: 10px;")
         mini_bar.addWidget(self.lbl_peak)
         layout.addLayout(mini_bar)
 
         self.plot_widget = pg.PlotWidget()
-        self.plot_widget.setBackground("#0f172a")
-        self.plot_widget.showGrid(x=True, y=True, alpha=0.25)
-        self.plot_widget.getAxis("bottom").setPen("#64748b")
-        self.plot_widget.getAxis("left").setPen("#64748b")
+        self.plot_widget.setBackground("#050505")
+        self.plot_widget.showGrid(x=True, y=True, alpha=0.18)
+        self.plot_widget.getAxis("bottom").setPen("#444444")
+        self.plot_widget.getAxis("left").setPen("#444444")
         self.plot_widget.setLabel("bottom", "Frequency", units="Hz")
         self.plot_widget.setLabel("left", "Magnitude")
 
         self.curve = self.plot_widget.plot(
-            pen=pg.mkPen("#38bdf8", width=1.5),
+            pen=pg.mkPen("#ffb829", width=1.5),
             fillLevel=0.0,
-            brush=pg.mkBrush(56, 189, 248, 50),
+            brush=pg.mkBrush(255, 184, 41, 40),
         )
         layout.addWidget(self.plot_widget, 1)
 

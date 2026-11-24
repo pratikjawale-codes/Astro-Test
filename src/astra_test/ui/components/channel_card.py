@@ -41,47 +41,51 @@ class ChannelCard(QFrame):
         self.setObjectName("channelCard")
         self.setStyleSheet("""
             #channelCard {
-                background-color: #1e293b;
-                border: 1px solid #334155;
-                border-radius: 8px;
+                background-color: #111111;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-radius: 1px;
                 padding: 12px;
             }
             #channelCard:hover {
-                border-color: #0284c7;
+                border-color: #ffb829;
             }
             #cardChannelId {
-                color: #38bdf8;
-                font-weight: 800;
-                font-size: 13px;
-                letter-spacing: 0.5px;
+                color: #ffb829;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-weight: 700;
+                font-size: 11.5px;
+                letter-spacing: 1px;
+                text-transform: uppercase;
             }
             #cardChannelLabel {
-                color: #94a3b8;
+                color: #898989;
                 font-size: 11px;
                 font-weight: 500;
             }
             #cardValue {
-                color: #f8fafc;
+                color: #ffffff;
                 font-size: 26px;
                 font-weight: 800;
-                font-family: 'Consolas', 'Courier New', monospace;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                letter-spacing: 0.5px;
             }
             #cardUnit {
-                color: #64748b;
-                font-size: 14px;
+                color: #898989;
+                font-size: 13px;
                 font-weight: 600;
                 padding-left: 4px;
             }
             #cardRawValue {
-                color: #64748b;
-                font-size: 11px;
-                font-family: 'Consolas', monospace;
+                color: #5e5e5e;
+                font-size: 10.5px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
             }
             #qualityBadge {
-                border-radius: 4px;
-                padding: 3px 8px;
+                border-radius: 1px;
+                padding: 2px 7px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
                 font-weight: 700;
-                font-size: 10px;
+                font-size: 9.5px;
                 letter-spacing: 0.5px;
             }
         """)
@@ -108,7 +112,7 @@ class ChannelCard(QFrame):
 
         self.lbl_quality = QLabel("IDLE")
         self.lbl_quality.setObjectName("qualityBadge")
-        self._set_badge_style("IDLE", "#334155", "#94a3b8")
+        self._set_badge_style("IDLE", "#1a1a1a", "#888888")
         header_row.addWidget(self.lbl_quality)
         layout.addLayout(header_row)
 
@@ -148,6 +152,24 @@ class ChannelCard(QFrame):
         self.lbl_rate.setStyleSheet("color: #64748b; font-size: 11px;")
         footer_row.addWidget(self.lbl_rate)
         layout.addLayout(footer_row)
+
+    def set_channel_identity(
+        self,
+        channel_id: str,
+        label: str,
+        engineering_unit: str,
+        raw_unit: str = "V",
+    ) -> None:
+        """Dynamically rebrands card identity for custom/auto-routed channels."""
+        self.channel_id = channel_id
+        self.label_text = label
+        self.engineering_unit = engineering_unit
+        self.raw_unit = raw_unit
+        self.lbl_id.setText(channel_id)
+        self.lbl_name.setText(label)
+        self.lbl_unit.setText(engineering_unit)
+        self.lbl_raw.setText(f"Raw: — {raw_unit}")
+        self.reset_display()
 
     def update_telemetry(
         self,
@@ -215,10 +237,10 @@ class ChannelCard(QFrame):
         self.lbl_value.setText("—")
         self.lbl_raw.setText(f"Raw: — {self.raw_unit}")
         self.lbl_rate.setText("Rate: 0.0 Hz")
-        self._set_badge_style("IDLE", "#334155", "#94a3b8")
+        self._set_badge_style("IDLE", "#1a1a1a", "#888888")
 
     def _set_badge_style(self, text: str, bg_color: str, text_color: str) -> None:
         self.lbl_quality.setText(text)
         self.lbl_quality.setStyleSheet(
-            f"background-color: {bg_color}; color: {text_color}; border-radius: 4px; padding: 3px 8px; font-weight: 700; font-size: 10px;"
+            f"background-color: {bg_color}; color: {text_color}; border: 1px solid {text_color}80; border-radius: 1px; padding: 2px 7px; font-family: 'Geist Mono', 'Consolas', monospace; font-weight: 700; font-size: 9.5px;"
         )

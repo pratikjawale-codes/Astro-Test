@@ -122,22 +122,22 @@ class RunAnalysisView(QWidget):
 
         # 1. Header Toolbar
         header_frame = QFrame()
-        header_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 8px 12px;")
+        header_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 8px 12px;")
         h_layout = QHBoxLayout(header_frame)
         h_layout.setContentsMargins(0, 0, 0, 0)
 
         title_vbox = QVBoxLayout()
         title_vbox.setSpacing(2)
         lbl_title = QLabel("SIGNAL ANALYSIS & EXPLORATORY ANOMALY DETECTION")
-        lbl_title.setStyleSheet("color: #f8fafc; font-size: 15px; font-weight: 700; letter-spacing: 0.5px;")
+        lbl_title.setStyleSheet("color: #ffffff; font-size: 14px; font-weight: 700; letter-spacing: 0.8px;")
         lbl_subtitle = QLabel("Post-run mathematical diagnostics: statistics, Welch PSD, cross-correlations, and unsupervised ML anomaly evaluation")
-        lbl_subtitle.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        lbl_subtitle.setStyleSheet("color: #898989; font-size: 11px;")
         title_vbox.addWidget(lbl_title)
         title_vbox.addWidget(lbl_subtitle)
         h_layout.addLayout(title_vbox, 1)
 
         badge_synthetic = QLabel("SYNTHETIC MONITORING • NO ACTUATION")
-        badge_synthetic.setStyleSheet("background-color: #0f172a; border: 1px solid #0284c7; color: #38bdf8; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;")
+        badge_synthetic.setStyleSheet("background-color: rgba(255, 184, 41, 0.10); border: 1px solid #ffb829; color: #ffb829; padding: 4px 8px; border-radius: 1px; font-size: 10.5px; font-weight: 600; font-family: 'Geist Mono', 'Consolas', monospace;")
         h_layout.addWidget(badge_synthetic)
         layout.addWidget(header_frame)
 
@@ -148,23 +148,23 @@ class RunAnalysisView(QWidget):
         controls_layout.addWidget(QLabel("Test Run:"))
         self.cb_run = QComboBox()
         self.cb_run.setMinimumWidth(240)
-        self.cb_run.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; font-weight: 600;")
+        self.cb_run.setStyleSheet("background-color: #0d0d0d; color: #ffffff; border: 1px solid rgba(242, 242, 242, 0.20); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         self.cb_run.currentIndexChanged.connect(self._on_run_selection_changed)
         controls_layout.addWidget(self.cb_run)
 
-        self.btn_analyze = QPushButton("COMPUTE ANALYSIS")
+        self.btn_analyze = QPushButton("COMPUTE ANALYSIS +")
         self.btn_analyze.setStyleSheet("""
             QPushButton {
-                background-color: #0284c7; color: white; border: none; border-radius: 4px; padding: 6px 14px; font-weight: 700; font-size: 11px;
+                background-color: #ffb829; color: #020203; border: 1px solid #ffb829; border-radius: 1px; padding: 6px 14px; font-weight: 700; font-size: 11px; letter-spacing: 0.4px;
             }
-            QPushButton:hover { background-color: #0369a1; }
-            QPushButton:disabled { background-color: #334155; color: #64748b; }
+            QPushButton:hover { background-color: #e5a420; border-color: #ffffff; }
+            QPushButton:disabled { background-color: rgba(255, 255, 255, 0.05); border: 1px solid rgba(242, 242, 242, 0.10); color: #5e5e5e; }
         """)
         self.btn_analyze.clicked.connect(self.run_analysis)
         controls_layout.addWidget(self.btn_analyze)
 
         self.lbl_status = QLabel("Ready")
-        self.lbl_status.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 600;")
+        self.lbl_status.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 600; font-family: 'Geist Mono', monospace;")
         controls_layout.addWidget(self.lbl_status)
 
         controls_layout.addSpacing(15)
@@ -172,20 +172,30 @@ class RunAnalysisView(QWidget):
         controls_layout.addWidget(QLabel("Channel:"))
         self.cb_channel = QComboBox()
         self.cb_channel.setMinimumWidth(120)
-        self.cb_channel.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; font-weight: 600;")
+        self.cb_channel.setStyleSheet("background-color: #0d0d0d; color: #ffffff; border: 1px solid rgba(242, 242, 242, 0.20); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         self.cb_channel.addItems(["CH-001", "CH-002", "CH-003", "CH-004"])
         self.cb_channel.currentIndexChanged.connect(self._on_channel_changed)
         controls_layout.addWidget(self.cb_channel)
 
         controls_layout.addStretch(1)
 
-        self.btn_export_csv = QPushButton("EXPORT CSV")
-        self.btn_export_csv.setStyleSheet("background-color: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 4px; padding: 6px 12px; font-weight: 600; font-size: 11px;")
+        self.btn_export_csv = QPushButton("EXPORT CSV +")
+        self.btn_export_csv.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05); color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25); border-radius: 1px; padding: 6px 12px; font-weight: 600; font-size: 11px;
+            }
+            QPushButton:hover { background-color: rgba(255, 255, 255, 0.12); border-color: #ffffff; color: #ffffff; }
+        """)
         self.btn_export_csv.clicked.connect(self._on_export_csv_clicked)
         controls_layout.addWidget(self.btn_export_csv)
 
-        self.btn_export_json = QPushButton("EXPORT JSON")
-        self.btn_export_json.setStyleSheet("background-color: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 4px; padding: 6px 12px; font-weight: 600; font-size: 11px;")
+        self.btn_export_json = QPushButton("EXPORT JSON +")
+        self.btn_export_json.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05); color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25); border-radius: 1px; padding: 6px 12px; font-weight: 600; font-size: 11px;
+            }
+            QPushButton:hover { background-color: rgba(255, 255, 255, 0.12); border-color: #ffffff; color: #ffffff; }
+        """)
         self.btn_export_json.clicked.connect(self._on_export_json_clicked)
         controls_layout.addWidget(self.btn_export_json)
 
@@ -195,22 +205,31 @@ class RunAnalysisView(QWidget):
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet("""
             QTabWidget::pane {
-                border: 1px solid #334155;
-                background-color: #0f172a;
-                border-radius: 6px;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                background-color: #020203;
+                border-radius: 1px;
             }
             QTabBar::tab {
-                background-color: #1e293b;
-                color: #94a3b8;
-                padding: 6px 16px;
-                border-top-left-radius: 4px;
-                border-top-right-radius: 4px;
-                font-weight: 700;
+                background-color: #0d0d0d;
+                color: #898989;
+                padding: 8px 18px;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-bottom: 2px solid transparent;
+                border-radius: 1px;
+                font-weight: 600;
                 font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
                 margin-right: 2px;
             }
             QTabBar::tab:selected {
-                background-color: #0284c7;
+                background-color: #141414;
+                color: #ffb829;
+                border-bottom: 2px solid #ffb829;
+                font-weight: 700;
+            }
+            QTabBar::tab:hover:!selected {
+                background-color: #1a1a1a;
                 color: #ffffff;
             }
         """)
@@ -235,7 +254,7 @@ class RunAnalysisView(QWidget):
 
         # Spectral Configuration Controls
         config_frame = QFrame()
-        config_frame.setStyleSheet("background-color: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 4px 8px;")
+        config_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px;")
         config_layout = QHBoxLayout(config_frame)
         config_layout.setContentsMargins(6, 4, 6, 4)
         config_layout.setSpacing(12)
@@ -243,44 +262,44 @@ class RunAnalysisView(QWidget):
         config_layout.addWidget(QLabel("Spectrum:"))
         self.cb_spectrum_type = QComboBox()
         self.cb_spectrum_type.addItems(["Welch PSD (Power Spectral Density)", "FFT Amplitude Spectrum"])
-        self.cb_spectrum_type.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.cb_spectrum_type.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         self.cb_spectrum_type.currentIndexChanged.connect(self._on_spectrum_type_changed)
         config_layout.addWidget(self.cb_spectrum_type)
 
         config_layout.addWidget(QLabel("Window:"))
         self.cb_window = QComboBox()
         self.cb_window.addItems(["hann", "hamming", "boxcar", "blackman", "flattop"])
-        self.cb_window.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.cb_window.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         config_layout.addWidget(self.cb_window)
 
         config_layout.addWidget(QLabel("Segment (nperseg):"))
         self.cb_nperseg = QComboBox()
         self.cb_nperseg.addItems(["64", "128", "256", "512", "1024"])
         self.cb_nperseg.setCurrentText("256")
-        self.cb_nperseg.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.cb_nperseg.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         config_layout.addWidget(self.cb_nperseg)
 
         config_layout.addWidget(QLabel("Overlap:"))
         self.cb_overlap = QComboBox()
         self.cb_overlap.addItems(["0%", "25%", "50%", "75%"])
         self.cb_overlap.setCurrentText("50%")
-        self.cb_overlap.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.cb_overlap.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         config_layout.addWidget(self.cb_overlap)
 
         self.chk_filter_invalid = QCheckBox("Filter Defective Samples")
         self.chk_filter_invalid.setChecked(True)
-        self.chk_filter_invalid.setStyleSheet("color: #38bdf8; font-weight: 600;")
+        self.chk_filter_invalid.setStyleSheet("color: #ffb829; font-weight: 600;")
         config_layout.addWidget(self.chk_filter_invalid)
 
         self.chk_canonical_si = QCheckBox("Canonical SI (Pa, K, m/s²)")
         self.chk_canonical_si.setChecked(False)
-        self.chk_canonical_si.setStyleSheet("color: #a855f7; font-weight: 600;")
+        self.chk_canonical_si.setStyleSheet("color: #00c0f0; font-weight: 600;")
         config_layout.addWidget(self.chk_canonical_si)
 
         config_layout.addWidget(QLabel("Sample Limit:"))
         self.cb_sample_limit = QComboBox()
         self.cb_sample_limit.addItems(["Full Run (Unlimited)", "10,000 max", "50,000 max"])
-        self.cb_sample_limit.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.cb_sample_limit.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         config_layout.addWidget(self.cb_sample_limit)
 
         config_layout.addStretch(1)
@@ -289,12 +308,12 @@ class RunAnalysisView(QWidget):
         # Metric Summary Cards
         cards_layout = QHBoxLayout()
         cards_layout.setSpacing(10)
-        self.card_mean = self._create_metric_card("MEAN (x_bar)", "—", "#38bdf8", "Central tendency level")
-        self.card_std = self._create_metric_card("STD DEV (s)", "—", "#a855f7", "Sample dispersion")
-        self.card_rms = self._create_metric_card("RMS (x_rms)", "—", "#ec4899", "Effective signal power")
+        self.card_mean = self._create_metric_card("MEAN (x_bar)", "—", "#00c0f0", "Central tendency level")
+        self.card_std = self._create_metric_card("STD DEV (s)", "—", "#e5bca3", "Sample dispersion")
+        self.card_rms = self._create_metric_card("RMS (x_rms)", "—", "#ffb829", "Effective signal power")
         self.card_pk_to_pk = self._create_metric_card("PEAK-TO-PEAK", "—", "#f59e0b", "Max - Min excursion")
         self.card_slope = self._create_metric_card("SLOPE (dx/dt)", "—", "#10b981", "Linear rate of change")
-        self.card_rate = self._create_metric_card("SAMPLING RATE", "—", "#64748b", "Observed frequency fs")
+        self.card_rate = self._create_metric_card("SAMPLING RATE", "—", "#898989", "Observed frequency fs")
 
         cards_layout.addWidget(self.card_mean)
         cards_layout.addWidget(self.card_std)
@@ -310,28 +329,29 @@ class RunAnalysisView(QWidget):
 
         # Time-series Plot
         ts_card = QFrame()
-        ts_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px;")
+        ts_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px;")
         ts_vbox = QVBoxLayout(ts_card)
         ts_vbox.setContentsMargins(10, 8, 10, 8)
         ts_vbox.setSpacing(6)
 
         ts_header = QHBoxLayout()
         self.lbl_ts_title = QLabel("TIME-SERIES WAVEFORM")
-        self.lbl_ts_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 12px;")
+        self.lbl_ts_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;")
         self.lbl_ts_cursor = QLabel("Cursor: —")
-        self.lbl_ts_cursor.setStyleSheet("color: #38bdf8; font-family: 'Consolas', monospace; font-size: 11px;")
+        self.lbl_ts_cursor.setStyleSheet("color: #ffb829; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         ts_header.addWidget(self.lbl_ts_title)
         ts_header.addStretch(1)
         ts_header.addWidget(self.lbl_ts_cursor)
         ts_vbox.addLayout(ts_header)
 
         self.plot_ts = pg.PlotWidget()
+        self.plot_ts.setBackground("#050505")
         self.plot_ts.showGrid(x=True, y=True, alpha=0.25)
         self.plot_ts.setLabel("bottom", "Elapsed Time", units="s")
         self.plot_ts.setLabel("left", "Engineering Value")
-        self.curve_ts = self.plot_ts.plot(pen=pg.mkPen(color="#38bdf8", width=1.8))
-        self.ts_v_line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#475569", style=Qt.PenStyle.DashLine))
-        self.ts_h_line = pg.InfiniteLine(angle=0, movable=False, pen=pg.mkPen("#475569", style=Qt.PenStyle.DashLine))
+        self.curve_ts = self.plot_ts.plot(pen=pg.mkPen(color="#ffb829", width=1.8))
+        self.ts_v_line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#ffb82980", style=Qt.PenStyle.DashLine))
+        self.ts_h_line = pg.InfiniteLine(angle=0, movable=False, pen=pg.mkPen("#ffb82980", style=Qt.PenStyle.DashLine))
         self.plot_ts.addItem(self.ts_v_line, ignoreBounds=True)
         self.plot_ts.addItem(self.ts_h_line, ignoreBounds=True)
         self.plot_ts.scene().sigMouseMoved.connect(self._on_ts_mouse_moved)
@@ -340,26 +360,27 @@ class RunAnalysisView(QWidget):
 
         # Welch PSD Spectrum Plot
         psd_card = QFrame()
-        psd_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px;")
+        psd_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px;")
         psd_vbox = QVBoxLayout(psd_card)
         psd_vbox.setContentsMargins(10, 8, 10, 8)
         psd_vbox.setSpacing(6)
 
         psd_header = QHBoxLayout()
         self.lbl_psd_title = QLabel("POWER SPECTRAL DENSITY (WELCH PSD)")
-        self.lbl_psd_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 12px;")
+        self.lbl_psd_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;")
         self.lbl_psd_dominant = QLabel("Dominant Peak: —")
-        self.lbl_psd_dominant.setStyleSheet("color: #f59e0b; font-weight: 700; font-size: 11px;")
+        self.lbl_psd_dominant.setStyleSheet("color: #00c0f0; font-weight: 700; font-size: 11px; font-family: 'Geist Mono', monospace;")
         psd_header.addWidget(self.lbl_psd_title)
         psd_header.addStretch(1)
         psd_header.addWidget(self.lbl_psd_dominant)
         psd_vbox.addLayout(psd_header)
 
         self.plot_psd = pg.PlotWidget()
+        self.plot_psd.setBackground("#050505")
         self.plot_psd.showGrid(x=True, y=True, alpha=0.25)
         self.plot_psd.setLabel("bottom", "Frequency", units="Hz")
         self.plot_psd.setLabel("left", "Spectral Density", units="unit^2/Hz")
-        self.curve_psd = self.plot_psd.plot(pen=pg.mkPen(color="#f59e0b", width=1.8))
+        self.curve_psd = self.plot_psd.plot(pen=pg.mkPen(color="#00c0f0", width=1.8))
         self.psd_peak_line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#ef4444", width=1.5, style=Qt.PenStyle.DashLine))
         self.plot_psd.addItem(self.psd_peak_line, ignoreBounds=True)
         psd_vbox.addWidget(self.plot_psd, 1)
@@ -373,12 +394,12 @@ class RunAnalysisView(QWidget):
 
         # Stats Table
         table_card = QFrame()
-        table_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 6px;")
+        table_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 6px;")
         t_vbox = QVBoxLayout(table_card)
         t_vbox.setContentsMargins(6, 6, 6, 6)
         t_vbox.setSpacing(6)
         lbl_tbl_title = QLabel("CHANNEL PARAMETERS & ROBUST METRICS")
-        lbl_tbl_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 11px;")
+        lbl_tbl_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;")
         t_vbox.addWidget(lbl_tbl_title)
 
         self.table_stats = QTableWidget()
@@ -391,10 +412,10 @@ class RunAnalysisView(QWidget):
         self.table_stats.verticalHeader().setVisible(False)
         self.table_stats.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a; color: #e2e8f0; gridline-color: #1e293b; border: 1px solid #1e293b; font-size: 11px;
+                background-color: #060709; color: #ededed; gridline-color: rgba(242, 242, 242, 0.10); border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b; color: #94a3b8; padding: 4px; border: none; font-weight: 700;
+                background-color: #111111; color: #898989; padding: 5px; border: none; border-bottom: 1px solid rgba(242, 242, 242, 0.15); font-weight: 700;
             }
         """)
         t_vbox.addWidget(self.table_stats)
@@ -402,12 +423,12 @@ class RunAnalysisView(QWidget):
 
         # Correlation Table
         corr_card = QFrame()
-        corr_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 6px;")
+        corr_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 6px;")
         c_vbox = QVBoxLayout(corr_card)
         c_vbox.setContentsMargins(6, 6, 6, 6)
         c_vbox.setSpacing(6)
         lbl_corr_title = QLabel("CROSS-CHANNEL SYNCHRONIZED CORRELATION (PEARSON)")
-        lbl_corr_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 11px;")
+        lbl_corr_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;")
         c_vbox.addWidget(lbl_corr_title)
 
         self.table_corr = QTableWidget()
@@ -417,10 +438,10 @@ class RunAnalysisView(QWidget):
         self.table_corr.verticalHeader().setVisible(False)
         self.table_corr.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a; color: #e2e8f0; gridline-color: #1e293b; border: 1px solid #1e293b; font-size: 11px;
+                background-color: #060709; color: #ededed; gridline-color: rgba(242, 242, 242, 0.10); border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b; color: #94a3b8; padding: 4px; border: none; font-weight: 700;
+                background-color: #111111; color: #898989; padding: 5px; border: none; border-bottom: 1px solid rgba(242, 242, 242, 0.15); font-weight: 700;
             }
         """)
         c_vbox.addWidget(self.table_corr)
@@ -436,19 +457,19 @@ class RunAnalysisView(QWidget):
 
         # 1. Mandatory Disclaimer Banner (REQ-ML-002)
         disclaimer_frame = QFrame()
-        disclaimer_frame.setStyleSheet("background-color: #451a03; border: 1px solid #d97706; border-radius: 6px; padding: 6px 12px;")
+        disclaimer_frame.setStyleSheet("background-color: rgba(255, 184, 41, 0.06); border: 1px solid #ffb829; border-radius: 1px; padding: 8px 12px;")
         d_layout = QVBoxLayout(disclaimer_frame)
         d_layout.setContentsMargins(0, 0, 0, 0)
         d_layout.setSpacing(2)
 
         lbl_disc_title = QLabel("ADVISORY EXPLORATORY DETECTION ONLY")
-        lbl_disc_title.setStyleSheet("color: #fef3c7; font-weight: 800; font-size: 11px; letter-spacing: 0.5px;")
+        lbl_disc_title.setStyleSheet("color: #ffb829; font-weight: 800; font-size: 11px; letter-spacing: 0.6px;")
         lbl_disc_body = QLabel(
             "Machine learning anomaly scores and predictions are exploratory decision-support indicators. "
             "They do NOT represent probability of physical component failure, structural damage, or safety shutdown authority. "
             "All decisions remain subject to deterministic rules and qualified human engineering review."
         )
-        lbl_disc_body.setStyleSheet("color: #fde68a; font-size: 10px;")
+        lbl_disc_body.setStyleSheet("color: #e5bca3; font-size: 10px; line-height: 1.4;")
         lbl_disc_body.setWordWrap(True)
         d_layout.addWidget(lbl_disc_title)
         d_layout.addWidget(lbl_disc_body)
@@ -456,7 +477,7 @@ class RunAnalysisView(QWidget):
 
         # 2. ML Parameter Controls Row
         ml_ctrl_frame = QFrame()
-        ml_ctrl_frame.setStyleSheet("background-color: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 4px 8px;")
+        ml_ctrl_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px;")
         ctrl_layout = QHBoxLayout(ml_ctrl_frame)
         ctrl_layout.setContentsMargins(6, 4, 6, 4)
         ctrl_layout.setSpacing(10)
@@ -464,26 +485,26 @@ class RunAnalysisView(QWidget):
         ctrl_layout.addWidget(QLabel("Baseline Run:"))
         self.cb_ml_baseline = QComboBox()
         self.cb_ml_baseline.setMinimumWidth(220)
-        self.cb_ml_baseline.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.cb_ml_baseline.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         self.cb_ml_baseline.addItem("(Exploratory Only) Target Run Inliers — No Held-Out Claim", "")
         self.cb_ml_baseline.currentIndexChanged.connect(self._on_ml_baseline_changed)
         ctrl_layout.addWidget(self.cb_ml_baseline)
 
         self.lbl_ml_baseline_badge = QLabel("BASELINE: (EXPLORATORY ONLY) — NO HELD-OUT CLAIM")
-        self.lbl_ml_baseline_badge.setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: 700; padding: 2px 6px; background-color: #451a03; border-radius: 4px; border: 1px solid #b45309;")
+        self.lbl_ml_baseline_badge.setStyleSheet("color: #ffb829; font-size: 10px; font-weight: 700; padding: 2px 6px; background-color: rgba(255, 184, 41, 0.12); border-radius: 1px; border: 1px solid #ffb829;")
         ctrl_layout.addWidget(self.lbl_ml_baseline_badge)
 
         ctrl_layout.addWidget(QLabel("Model:"))
         self.cb_ml_model_type = QComboBox()
         self.cb_ml_model_type.addItems(["Isolation Forest (Unsupervised)", "Statistical Rolling Z-Score"])
-        self.cb_ml_model_type.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.cb_ml_model_type.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         ctrl_layout.addWidget(self.cb_ml_model_type)
 
         ctrl_layout.addWidget(QLabel("Window (W):"))
         self.spn_ml_window = QSpinBox()
         self.spn_ml_window.setRange(3, 500)
         self.spn_ml_window.setValue(20)
-        self.spn_ml_window.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.spn_ml_window.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         ctrl_layout.addWidget(self.spn_ml_window)
 
         ctrl_layout.addWidget(QLabel("Contamination:"))
@@ -491,33 +512,33 @@ class RunAnalysisView(QWidget):
         self.spn_ml_contamination.setRange(0.01, 0.50)
         self.spn_ml_contamination.setSingleStep(0.01)
         self.spn_ml_contamination.setValue(0.05)
-        self.spn_ml_contamination.setStyleSheet("background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.spn_ml_contamination.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         ctrl_layout.addWidget(self.spn_ml_contamination)
 
-        self.btn_run_ml = QPushButton("RUN ML EVALUATION")
+        self.btn_run_ml = QPushButton("RUN ML EVALUATION +")
         self.btn_run_ml.setStyleSheet("""
             QPushButton {
-                background-color: #7c3aed; color: white; border: none; border-radius: 4px; padding: 6px 14px; font-weight: 700; font-size: 11px;
+                background-color: #ffb829; color: #020203; border: 1px solid #ffb829; border-radius: 1px; padding: 6px 14px; font-weight: 700; font-size: 11px; letter-spacing: 0.4px;
             }
-            QPushButton:hover { background-color: #6d28d9; }
-            QPushButton:disabled { background-color: #334155; color: #64748b; }
+            QPushButton:hover { background-color: #e5a420; border-color: #ffffff; }
+            QPushButton:disabled { background-color: rgba(255, 255, 255, 0.05); border: 1px solid rgba(242, 242, 242, 0.10); color: #5e5e5e; }
         """)
         self.btn_run_ml.clicked.connect(self.run_ml_evaluation)
         ctrl_layout.addWidget(self.btn_run_ml)
 
         self.lbl_ml_status = QLabel("Ready")
-        self.lbl_ml_status.setStyleSheet("color: #a78bfa; font-size: 11px; font-weight: 600;")
+        self.lbl_ml_status.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 600; font-family: 'Geist Mono', monospace;")
         ctrl_layout.addWidget(self.lbl_ml_status)
         ctrl_layout.addStretch(1)
         ml_layout.addWidget(ml_ctrl_frame)
 
         # Acceptance Gate Banner Frame
         gate_frame = QFrame()
-        gate_frame.setStyleSheet("background-color: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 4px 8px;")
+        gate_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px;")
         gate_layout = QHBoxLayout(gate_frame)
         gate_layout.setContentsMargins(6, 4, 6, 4)
         self.lbl_ml_gate_status = QLabel("HELD-OUT ACCEPTANCE GATE: AWAITING EVALUATION")
-        self.lbl_ml_gate_status.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 600; padding: 2px 6px;")
+        self.lbl_ml_gate_status.setStyleSheet("color: #898989; font-size: 11px; font-weight: 600; padding: 2px 6px; font-family: 'Geist Mono', monospace;")
         gate_layout.addWidget(self.lbl_ml_gate_status)
         gate_layout.addStretch(1)
         ml_layout.addWidget(gate_frame)
@@ -526,11 +547,11 @@ class RunAnalysisView(QWidget):
         ml_cards_layout = QHBoxLayout()
         ml_cards_layout.setSpacing(10)
         self.card_ml_precision = self._create_metric_card("PRECISION (TP / [TP+FP])", "—", "#10b981", "Fraction of predicted anomalies that are real faults")
-        self.card_ml_recall = self._create_metric_card("RECALL (TP / [TP+FN])", "—", "#38bdf8", "Fraction of ground-truth faults detected")
-        self.card_ml_f1 = self._create_metric_card("F1-SCORE", "—", "#a855f7", "Harmonic mean of precision and recall")
-        self.card_ml_delay = self._create_metric_card("DETECTION DELAY", "—", "#f59e0b", "Time elapsed from fault onset to first detection")
-        self.card_ml_far = self._create_metric_card("FALSE ALARM RATE", "—", "#ec4899", "False alarms per 1,000 normal samples")
-        self.card_ml_detections = self._create_metric_card("CONFUSION MATRIX", "—", "#94a3b8", "TP / FP / FN / TN counts")
+        self.card_ml_recall = self._create_metric_card("RECALL (TP / [TP+FN])", "—", "#00c0f0", "Fraction of ground-truth faults detected")
+        self.card_ml_f1 = self._create_metric_card("F1-SCORE", "—", "#e5bca3", "Harmonic mean of precision and recall")
+        self.card_ml_delay = self._create_metric_card("DETECTION DELAY", "—", "#ffb829", "Time elapsed from fault onset to first detection")
+        self.card_ml_far = self._create_metric_card("FALSE ALARM RATE", "—", "#f87171", "False alarms per 1,000 normal samples")
+        self.card_ml_detections = self._create_metric_card("CONFUSION MATRIX", "—", "#898989", "TP / FP / FN / TN counts")
 
         ml_cards_layout.addWidget(self.card_ml_precision)
         ml_cards_layout.addWidget(self.card_ml_recall)
@@ -546,23 +567,24 @@ class RunAnalysisView(QWidget):
 
         # 4A. Signal Waveform + Anomaly Scatter Plot
         wf_card = QFrame()
-        wf_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px;")
+        wf_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px;")
         wf_vbox = QVBoxLayout(wf_card)
         wf_vbox.setContentsMargins(10, 8, 10, 8)
         wf_vbox.setSpacing(6)
 
         wf_header = QHBoxLayout()
         self.lbl_ml_wf_title = QLabel("SIGNAL WAVEFORM & ANOMALY DETECTIONS")
-        self.lbl_ml_wf_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 12px;")
+        self.lbl_ml_wf_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;")
         wf_header.addWidget(self.lbl_ml_wf_title)
         wf_header.addStretch(1)
         wf_vbox.addLayout(wf_header)
 
         self.plot_ml_signal = pg.PlotWidget()
+        self.plot_ml_signal.setBackground("#050505")
         self.plot_ml_signal.showGrid(x=True, y=True, alpha=0.25)
         self.plot_ml_signal.setLabel("bottom", "Elapsed Time", units="s")
         self.plot_ml_signal.setLabel("left", "Engineering Value")
-        self.curve_ml_signal = self.plot_ml_signal.plot(pen=pg.mkPen(color="#38bdf8", width=1.8))
+        self.curve_ml_signal = self.plot_ml_signal.plot(pen=pg.mkPen(color="#00c0f0", width=1.8))
         self.scatter_ml_anomalies = pg.ScatterPlotItem(
             size=9, pen=pg.mkPen("#ef4444", width=1.5), brush=pg.mkBrush(239, 68, 68, 220), symbol="o"
         )
@@ -572,24 +594,25 @@ class RunAnalysisView(QWidget):
 
         # 4B. Anomaly Scores Plot
         score_card = QFrame()
-        score_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px;")
+        score_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px;")
         sc_vbox = QVBoxLayout(score_card)
         sc_vbox.setContentsMargins(10, 8, 10, 8)
         sc_vbox.setSpacing(6)
 
         sc_header = QHBoxLayout()
         self.lbl_ml_score_title = QLabel("CONTINUOUS ANOMALY SCORE [0.0 - 1.0]")
-        self.lbl_ml_score_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 12px;")
+        self.lbl_ml_score_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;")
         sc_header.addWidget(self.lbl_ml_score_title)
         sc_header.addStretch(1)
         sc_vbox.addLayout(sc_header)
 
         self.plot_ml_scores = pg.PlotWidget()
+        self.plot_ml_scores.setBackground("#050505")
         self.plot_ml_scores.showGrid(x=True, y=True, alpha=0.25)
         self.plot_ml_scores.setLabel("bottom", "Elapsed Time", units="s")
         self.plot_ml_scores.setLabel("left", "Anomaly Confidence", units="norm")
         self.plot_ml_scores.setYRange(0.0, 1.05)
-        self.curve_ml_scores = self.plot_ml_scores.plot(pen=pg.mkPen(color="#a855f7", width=1.8))
+        self.curve_ml_scores = self.plot_ml_scores.plot(pen=pg.mkPen(color="#ffb829", width=1.8))
         self.line_ml_thresh = pg.InfiniteLine(angle=0, movable=False, pen=pg.mkPen("#ef4444", style=Qt.PenStyle.DashLine, width=1.5))
         self.line_ml_thresh.setValue(0.5)
         self.plot_ml_scores.addItem(self.line_ml_thresh)
@@ -600,12 +623,12 @@ class RunAnalysisView(QWidget):
 
         # 5. History Table of ML Evaluations
         eval_tbl_card = QFrame()
-        eval_tbl_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 6px;")
+        eval_tbl_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 6px;")
         et_vbox = QVBoxLayout(eval_tbl_card)
         et_vbox.setContentsMargins(6, 6, 6, 6)
         et_vbox.setSpacing(6)
         lbl_et_title = QLabel("ARCHIVED ML EVALUATIONS FOR RUN (SQLITE REPOSITORY)")
-        lbl_et_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 11px;")
+        lbl_et_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;")
         et_vbox.addWidget(lbl_et_title)
 
         self.table_ml_evaluations = QTableWidget()
@@ -618,10 +641,10 @@ class RunAnalysisView(QWidget):
         self.table_ml_evaluations.verticalHeader().setVisible(False)
         self.table_ml_evaluations.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a; color: #e2e8f0; gridline-color: #1e293b; border: 1px solid #1e293b; font-size: 11px;
+                background-color: #060709; color: #ededed; gridline-color: rgba(242, 242, 242, 0.10); border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b; color: #94a3b8; padding: 4px; border: none; font-weight: 700;
+                background-color: #111111; color: #898989; padding: 5px; border: none; border-bottom: 1px solid rgba(242, 242, 242, 0.15); font-weight: 700;
             }
         """)
         et_vbox.addWidget(self.table_ml_evaluations)
@@ -632,10 +655,10 @@ class RunAnalysisView(QWidget):
         card.setToolTip(tooltip)
         card.setStyleSheet(f"""
             QFrame {{
-                background-color: #1e293b;
-                border: 1px solid #334155;
-                border-top: 3px solid {accent_color};
-                border-radius: 6px;
+                background-color: #111111;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-top: 2px solid {accent_color};
+                border-radius: 1px;
                 padding: 8px 10px;
             }}
         """)
@@ -644,9 +667,9 @@ class RunAnalysisView(QWidget):
         vbox.setSpacing(2)
 
         lbl_t = QLabel(title)
-        lbl_t.setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
+        lbl_t.setStyleSheet("color: #898989; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
         lbl_v = QLabel(init_val)
-        lbl_v.setStyleSheet(f"color: {accent_color}; font-size: 16px; font-weight: 800; font-family: 'Consolas', monospace;")
+        lbl_v.setStyleSheet(f"color: {accent_color}; font-size: 16px; font-weight: 800; font-family: 'Geist Mono', 'Consolas', monospace;")
         card.lbl_val = lbl_v  # Store handle for updating
         vbox.addWidget(lbl_t)
         vbox.addWidget(lbl_v)
@@ -771,6 +794,21 @@ class RunAnalysisView(QWidget):
         self._current_records = records_by_channel
         self._is_truncated = is_truncated
         self.btn_analyze.setEnabled(True)
+
+        # Dynamically refresh cb_channel with actual channels from the analyzed run
+        if records_by_channel:
+            active_channels = list(records_by_channel.keys())
+            curr_ch = self.cb_channel.currentText()
+            self.cb_channel.blockSignals(True)
+            self.cb_channel.clear()
+            self.cb_channel.addItems(active_channels)
+            if curr_ch in active_channels:
+                self.cb_channel.setCurrentText(curr_ch)
+            else:
+                self.cb_channel.setCurrentIndex(0)
+            self._selected_channel = self.cb_channel.currentText()
+            self.cb_channel.blockSignals(False)
+
         if is_truncated:
             self.lbl_status.setText("Analysis complete (Note: truncated by query limit).")
         else:
@@ -1105,7 +1143,7 @@ class RunAnalysisView(QWidget):
                 )
                 self.lbl_ml_gate_status.setText(gate_text)
                 self.lbl_ml_gate_status.setStyleSheet(
-                    "color: #10b981; font-weight: 700; font-size: 11px; padding: 4px 8px; background-color: #064e3b; border-radius: 4px; border: 1px solid #059669;"
+                    "color: #10b981; font-weight: 700; font-size: 11px; padding: 4px 8px; background-color: rgba(16, 185, 129, 0.12); border-radius: 1px; border: 1px solid #10b981;"
                 )
             else:
                 gate_text = (
@@ -1115,7 +1153,7 @@ class RunAnalysisView(QWidget):
                 )
                 self.lbl_ml_gate_status.setText(gate_text)
                 self.lbl_ml_gate_status.setStyleSheet(
-                    "color: #f59e0b; font-weight: 700; font-size: 11px; padding: 4px 8px; background-color: #451a03; border-radius: 4px; border: 1px solid #b45309;"
+                    "color: #ffb829; font-weight: 700; font-size: 11px; padding: 4px 8px; background-color: rgba(255, 184, 41, 0.12); border-radius: 1px; border: 1px solid #ffb829;"
                 )
 
         if records:

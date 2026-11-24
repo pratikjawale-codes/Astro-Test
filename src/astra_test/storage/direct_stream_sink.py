@@ -310,39 +310,84 @@ class DirectStreamSink:
                     logger.error("Error in on_decimated_summary callback: %s", exc)
 
             if self.on_decimated_record:
-                # Value choice depends on decimation method
-                if self.config.decimation_method == DecimationMethod.PEAK_PEAK:
-                    # For peak-peak, use the extremum with largest deviation or max
-                    rep_val = max_i if abs(max_i) >= abs(min_i) else min_i
-                elif self.config.decimation_method == DecimationMethod.RMS:
-                    rep_val = rms_i
-                else:
-                    rep_val = mean_i
-
                 now_utc = datetime.now(timezone.utc)
-                meas_record = MeasurementRecord(
-                    run_id=self.config.run_id,
-                    channel_id=channel_id,
-                    sensor_id=f"{channel_id}_DYNAMIC",
-                    source_id="DIRECT_STREAM_SINK",
-                    sequence_number=seq,
-                    sequence_origin=SequenceOrigin.CALCULATED,
-                    source_timestamp=now_utc,
-                    receive_timestamp=now_utc,
-                    receive_monotonic_ns=ts_i,
-                    raw_value=rep_val,
-                    raw_unit=unit,
-                    engineering_value=rep_val,
-                    engineering_unit=unit,
-                    canonical_value=rep_val,
-                    canonical_unit=unit,
-                    quality_status=QualityStatus.GOOD,
-                    acquisition_source="STREAM_DECIMATOR",
-                )
-                try:
-                    self.on_decimated_record(meas_record)
-                except Exception as exc:
-                    logger.error("Error in on_decimated_record callback: %s", exc)
+                if self.config.emit_min_max_envelope_records and self.config.decimation_method == DecimationMethod.PEAK_PEAK:
+                    # Emit twin-point peak-hold envelope (min and max)
+                    rec_min = MeasurementRecord(
+                        run_id=self.config.run_id,
+                        channel_id=channel_id,
+                        sensor_id=f"{channel_id}_DYNAMIC",
+                        source_id="DIRECT_STREAM_SINK",
+                        sequence_number=seq * 2,
+                        sequence_origin=SequenceOrigin.CALCULATED,
+                        source_timestamp=now_utc,
+                        receive_timestamp=now_utc,
+                        receive_monotonic_ns=ts_i - 1,
+                        raw_value=min_i,
+                        raw_unit=unit,
+                        engineering_value=min_i,
+                        engineering_unit=unit,
+                        canonical_value=min_i,
+                        canonical_unit=unit,
+                        quality_status=QualityStatus.GOOD,
+                        acquisition_source="STREAM_DECIMATOR_MIN",
+                    )
+                    rec_max = MeasurementRecord(
+                        run_id=self.config.run_id,
+                        channel_id=channel_id,
+                        sensor_id=f"{channel_id}_DYNAMIC",
+                        source_id="DIRECT_STREAM_SINK",
+                        sequence_number=seq * 2 + 1,
+                        sequence_origin=SequenceOrigin.CALCULATED,
+                        source_timestamp=now_utc,
+                        receive_timestamp=now_utc,
+                        receive_monotonic_ns=ts_i + 1,
+                        raw_value=max_i,
+                        raw_unit=unit,
+                        engineering_value=max_i,
+                        engineering_unit=unit,
+                        canonical_value=max_i,
+                        canonical_unit=unit,
+                        quality_status=QualityStatus.GOOD,
+                        acquisition_source="STREAM_DECIMATOR_MAX",
+                    )
+                    try:
+                        self.on_decimated_record(rec_min)
+                        self.on_decimated_record(rec_max)
+                    except Exception as exc:
+                        logger.error("Error in on_decimated_record envelope callback: %s", exc)
+                else:
+                    # Single representative record (extremum for PEAK_PEAK, RMS, or Mean)
+                    if self.config.decimation_method == DecimationMethod.PEAK_PEAK:
+                        rep_val = max_i if abs(max_i) >= abs(min_i) else min_i
+                    elif self.config.decimation_method == DecimationMethod.RMS:
+                        rep_val = rms_i
+                    else:
+                        rep_val = mean_i
+
+                    meas_record = MeasurementRecord(
+                        run_id=self.config.run_id,
+                        channel_id=channel_id,
+                        sensor_id=f"{channel_id}_DYNAMIC",
+                        source_id="DIRECT_STREAM_SINK",
+                        sequence_number=seq,
+                        sequence_origin=SequenceOrigin.CALCULATED,
+                        source_timestamp=now_utc,
+                        receive_timestamp=now_utc,
+                        receive_monotonic_ns=ts_i,
+                        raw_value=rep_val,
+                        raw_unit=unit,
+                        engineering_value=rep_val,
+                        engineering_unit=unit,
+                        canonical_value=rep_val,
+                        canonical_unit=unit,
+                        quality_status=QualityStatus.GOOD,
+                        acquisition_source="STREAM_DECIMATOR",
+                    )
+                    try:
+                        self.on_decimated_record(meas_record)
+                    except Exception as exc:
+                        logger.error("Error in on_decimated_record callback: %s", exc)
 
     def close(self) -> StreamingSessionSummary:
         """

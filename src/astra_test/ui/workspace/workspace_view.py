@@ -54,10 +54,10 @@ class AddWidgetDialog(QDialog):
         self.setWindowTitle("Add Widget to Workspace")
         self.setMinimumSize(450, 420)
         self.setStyleSheet("""
-            QDialog { background-color: #0f172a; color: #f8fafc; }
-            QLabel { color: #f8fafc; font-weight: 600; font-size: 11px; }
+            QDialog { background-color: #020203; color: #f2f2f2; }
+            QLabel { color: #f2f2f2; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 11px; }
             QLineEdit, QComboBox, QListWidget {
-                background-color: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px;
+                background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', monospace; font-size: 11px;
             }
         """)
 
@@ -150,23 +150,25 @@ class WorkspaceView(QWidget):
 
         # 1. Workspace Control Toolbar
         toolbar = QFrame()
-        toolbar.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px;")
+        toolbar.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px;")
         t_layout = QHBoxLayout(toolbar)
         t_layout.setContentsMargins(4, 2, 4, 2)
         t_layout.setSpacing(8)
 
-        t_layout.addWidget(QLabel("WORKSPACE:"))
+        lbl_ws = QLabel("WORKSPACE:")
+        lbl_ws.setStyleSheet("color: #888888; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 11px;")
+        t_layout.addWidget(lbl_ws)
         self.cb_workspaces = QComboBox()
         self.cb_workspaces.setMinimumWidth(220)
-        self.cb_workspaces.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; font-weight: 700; font-size: 11px;")
+        self.cb_workspaces.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 700; font-family: 'Geist Mono', monospace; font-size: 11px;")
         self.cb_workspaces.currentIndexChanged.connect(self._on_workspace_selected)
         t_layout.addWidget(self.cb_workspaces)
 
         btn_style = """
             QPushButton {
-                background-color: #0f172a; color: #94a3b8; border: 1px solid #334155; border-radius: 4px; padding: 5px 10px; font-weight: 700; font-size: 10px;
+                background-color: #111111; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 5px 12px; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 10px;
             }
-            QPushButton:hover { background-color: #1e293b; color: #f8fafc; border-color: #38bdf8; }
+            QPushButton:hover { background-color: #1a1a1a; color: #ffb829; border-color: #ffb829; }
         """
 
         self.btn_new = QPushButton("+ NEW")
@@ -174,7 +176,7 @@ class WorkspaceView(QWidget):
         self.btn_new.clicked.connect(self._create_new_workspace)
         t_layout.addWidget(self.btn_new)
 
-        self.btn_save = QPushButton("SAVE")
+        self.btn_save = QPushButton("SAVE +")
         self.btn_save.setStyleSheet(btn_style)
         self.btn_save.clicked.connect(self._save_current_workspace)
         t_layout.addWidget(self.btn_save)
@@ -182,21 +184,21 @@ class WorkspaceView(QWidget):
         self.btn_add_widget = QPushButton("+ ADD WIDGET")
         self.btn_add_widget.setStyleSheet("""
             QPushButton {
-                background-color: #0284c7; color: #ffffff; border: none; border-radius: 4px; padding: 5px 12px; font-weight: 700; font-size: 11px;
+                background-color: #ffb829; color: #000000; border: 1px solid #ffb829; border-radius: 1px; padding: 5px 14px; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;
             }
-            QPushButton:hover { background-color: #0369a1; }
+            QPushButton:hover { background-color: #e5a625; }
         """)
         self.btn_add_widget.clicked.connect(self._open_add_widget_dialog)
         t_layout.addWidget(self.btn_add_widget)
 
         t_layout.addStretch(1)
 
-        self.btn_export = QPushButton("EXPORT JSON")
+        self.btn_export = QPushButton("EXPORT JSON +")
         self.btn_export.setStyleSheet(btn_style)
         self.btn_export.clicked.connect(self._export_json)
         t_layout.addWidget(self.btn_export)
 
-        self.btn_import = QPushButton("IMPORT JSON")
+        self.btn_import = QPushButton("IMPORT JSON +")
         self.btn_import.setStyleSheet(btn_style)
         self.btn_import.clicked.connect(self._import_json)
         t_layout.addWidget(self.btn_import)
@@ -209,7 +211,7 @@ class WorkspaceView(QWidget):
         scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
 
         self.canvas = QWidget()
-        self.canvas.setStyleSheet("background-color: #0b0f19;")
+        self.canvas.setStyleSheet("background-color: #020203;")
         self.grid_layout = QGridLayout(self.canvas)
         self.grid_layout.setContentsMargins(6, 6, 6, 6)
         self.grid_layout.setSpacing(10)

@@ -97,6 +97,9 @@ class ReportManifest(BaseModel):
     event_rule_versions: list[str] = Field(default_factory=list, description="Active event/alarm rule versions")
     warnings: list[str] = Field(default_factory=list, description="All data gaps, quality warnings, or unverified caveats")
     reviewer_annotation: str | None = Field(default=None, description="Optional sign-off annotation or comment")
+    digital_signature_hex: str | None = Field(default=None, description="Ed25519 digital signature hex (Phase 7.4)")
+    digital_signature_public_key: str | None = Field(default=None, description="Ed25519 public key hex of signer")
+    digital_signature_signer: str | None = Field(default=None, description="Signer identity and authorization tier")
     reproducibility_mode: str = Field(
         default="CONTENT_LEVEL",
         description="CONTENT_LEVEL: tables and plots match within tolerance; BYTE_LEVEL: exact byte match"

@@ -1356,3 +1356,138 @@ def test_ml_anomaly_detection_canonical_si_mode():
     assert detected_count >= 7  # Recall >= 70%
 
 
+# ============================================================================
+# Unit Tests: Vectorization, Operational Mask & RobustScaler (Item 2)
+# ============================================================================
+
+def test_feature_extractor_vectorized_precision_and_speed():
+    """Verify FeatureExtractor vectorized implementation matches mathematical precision."""
+    t0 = datetime(2026, 11, 23, 10, 0, 0, tzinfo=timezone.utc)
+    records = []
+    np.random.seed(42)
+    vals = np.sin(np.linspace(0, 10, 200)) + np.random.normal(0, 0.05, 200)
+    for i, v in enumerate(vals):
+        records.append(
+            MeasurementRecord(
+                run_id="RUN-VEC-TEST",
+                channel_id="CH-1",
+                sensor_id="SN-1",
+                sequence_number=i,
+                source_timestamp=t0 + timedelta(milliseconds=i * 20),
+                receive_timestamp=t0 + timedelta(milliseconds=i * 20),
+                raw_value=float(v),
+                raw_unit="bar",
+                engineering_value=float(v),
+                engineering_unit="bar",
+                quality_status=QualityStatus.GOOD.value,
+            )
+        )
+
+    cfg = MLModelConfig(
+        window_size=10,
+        features=["value", "rolling_mean", "rolling_std", "rolling_rms", "rolling_slope", "rolling_pk_to_pk"],
+    )
+    X, features = FeatureExtractor.extract_features(records, cfg)
+    assert X.shape == (200, 6)
+    assert np.all(np.isfinite(X))
+
+    # Test rolling mean correctness on first few samples
+    assert abs(X[0, 1] - vals[0]) < 1e-9
+    assert abs(X[1, 1] - np.mean(vals[:2])) < 1e-9
+    assert abs(X[9, 1] - np.mean(vals[:10])) < 1e-9
+    assert abs(X[19, 1] - np.mean(vals[10:20])) < 1e-9
+
+    # Test peak-to-peak correctness
+    assert X[0, 5] == 0.0
+    assert abs(X[9, 5] - np.ptp(vals[:10])) < 1e-9
+
+
+def test_anomaly_detector_operational_state_mask_suppression():
+    """Verify operational_state_mask suppresses false alarms during ignition/shutdown transients."""
+    t0 = datetime(2026, 11, 23, 10, 0, 0, tzinfo=timezone.utc)
+    records = []
+    # 100 samples: 0-20 ambient (1 bar), 20-30 ignition transient ramp to 70 bar, 30-80 steady 70 bar, 80-100 shutdown
+    vals = np.ones(100)
+    vals[20:30] = np.linspace(1, 70, 10)  # violent ignition transient
+    vals[30:80] = 70.0 + np.random.normal(0, 0.2, 50)
+    vals[80:90] = np.linspace(70, 1, 10)  # violent cutoff transient
+
+    for i, v in enumerate(vals):
+        records.append(
+            MeasurementRecord(
+                run_id="RUN-MASK-TEST",
+                channel_id="PT-CHAMBER",
+                sensor_id="SN-PT1",
+                sequence_number=i,
+                source_timestamp=t0 + timedelta(milliseconds=i * 50),
+                receive_timestamp=t0 + timedelta(milliseconds=i * 50),
+                raw_value=float(v),
+                raw_unit="bar",
+                engineering_value=float(v),
+                engineering_unit="bar",
+                quality_status=QualityStatus.GOOD.value,
+            )
+        )
+
+    # Operational mask: False during startup (0-30) and shutdown (80-100); True only during steady burn (30-80)
+    op_mask = np.zeros(100, dtype=bool)
+    op_mask[30:80] = True
+
+    cfg = MLModelConfig(
+        model_type=MLModelType.STATISTICAL_ZSCORE,
+        window_size=10,
+        z_threshold=2.5,
+    )
+    detector = StatisticalBaselineDetector(cfg)
+
+    # Without mask: the violent slope during ignition is flagged as anomaly
+    scores_unmasked = detector.predict(records)
+    ignition_anomalies_unmasked = any(scores_unmasked[i].is_anomaly for i in range(20, 30))
+    assert ignition_anomalies_unmasked is True
+
+    # With operational mask: ignition transient is suppressed, zero false alarms during startup
+    scores_masked = detector.predict(records, operational_state_mask=op_mask)
+    ignition_anomalies_masked = any(scores_masked[i].is_anomaly for i in range(20, 30))
+    assert ignition_anomalies_masked is False
+
+
+def test_isolation_forest_robust_scaling():
+    """Verify IsolationForestDetector trains cleanly with RobustScaler enabled."""
+    t0 = datetime(2026, 11, 23, 10, 0, 0, tzinfo=timezone.utc)
+    records = []
+    # Baseline with a couple of noisy outliers
+    vals = 50.0 + np.random.normal(0, 0.5, 100)
+    vals[10] = 120.0  # Outlier spike
+    for i, v in enumerate(vals):
+        records.append(
+            MeasurementRecord(
+                run_id="RUN-ROBUST-TEST",
+                channel_id="CH-1",
+                sensor_id="SN-1",
+                sequence_number=i,
+                source_timestamp=t0 + timedelta(milliseconds=i * 20),
+                receive_timestamp=t0 + timedelta(milliseconds=i * 20),
+                raw_value=float(v),
+                raw_unit="bar",
+                engineering_value=float(v),
+                engineering_unit="bar",
+                quality_status=QualityStatus.GOOD.value,
+            )
+        )
+
+    cfg = MLModelConfig(
+        model_type=MLModelType.ISOLATION_FOREST,
+        window_size=10,
+        use_robust_scaling=True,
+        random_state=42,
+    )
+    detector = IsolationForestDetector(cfg)
+    detector.fit(records)
+    assert detector.scaler is not None
+
+    scores = detector.predict(records)
+    assert len(scores) == 100
+    assert all(0.0 <= s.normalized_score <= 1.0 for s in scores)
+
+
+

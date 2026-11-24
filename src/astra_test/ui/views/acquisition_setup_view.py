@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from astra_test.acquisition.csv_replay_source import CsvReplaySource
 from astra_test.acquisition.simulator_source import SimulatorSource
+from astra_test.analytics.channel_alias_manager import ChannelAliasManager
 from astra_test.contracts.annotation import RunAnnotation
 from astra_test.contracts.channel import get_default_synthetic_channels
 from .base_placeholder import BasePlaceholderView
@@ -52,6 +53,7 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.coordinator = None
         self._manual_records: list[dict] = []
         self._active_csv_source: CsvReplaySource | None = None
+        self._alias_mgr = ChannelAliasManager()
         self._build_acquisition_ui()
 
     def set_coordinator(self, coordinator: Any) -> None:
@@ -100,13 +102,13 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         # 1. Header Card
         header_card = QFrame()
-        header_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        header_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         hc_layout = QVBoxLayout(header_card)
         hc_layout.setContentsMargins(12, 10, 12, 10)
         hc_layout.setSpacing(8)
 
         title = QLabel("TELEMETRY CHANNEL MAPPING & SOURCE TOPOLOGY")
-        title.setStyleSheet("color: #38bdf8; font-size: 14px; font-weight: 700; letter-spacing: 0.8px;")
+        title.setStyleSheet("color: #ffffff; font-size: 13px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;")
         hc_layout.addWidget(title)
 
         desc = QLabel(
@@ -114,7 +116,7 @@ class AcquisitionSetupView(BasePlaceholderView):
             "REQ-VAL-001 (Range & Quality Validation). Configures active acquisition topology, transducer calibrations, "
             "CSV replay integrity verification, and operator-confirmed ground-truth annotations."
         )
-        desc.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        desc.setStyleSheet("color: #898989; font-size: 11px;")
         desc.setWordWrap(True)
         hc_layout.addWidget(desc)
 
@@ -122,7 +124,7 @@ class AcquisitionSetupView(BasePlaceholderView):
         src_row = QHBoxLayout()
         src_row.setSpacing(10)
         src_lbl = QLabel("Active Ingestion Source:")
-        src_lbl.setStyleSheet("color: #f1f5f9; font-weight: 600; font-size: 12px;")
+        src_lbl.setStyleSheet("color: #ededed; font-weight: 600; font-size: 11.5px;")
         src_row.addWidget(src_lbl)
 
         self.source_selector = QComboBox()
@@ -134,10 +136,10 @@ class AcquisitionSetupView(BasePlaceholderView):
         ])
         self.source_selector.setStyleSheet("""
             QComboBox {
-                background-color: #1e293b;
-                border: 1px solid #334155;
-                border-radius: 4px;
-                color: #e2e8f0;
+                background-color: #0d0d0d;
+                border: 1px solid rgba(242, 242, 242, 0.25);
+                border-radius: 1px;
+                color: #ededed;
                 padding: 4px 8px;
                 font-size: 11px;
                 min-width: 380px;
@@ -147,7 +149,7 @@ class AcquisitionSetupView(BasePlaceholderView):
         src_row.addWidget(self.source_selector)
 
         self.lbl_active_source_status = QLabel("● Active: SimulatorSource (SIM_SOURCE_01)")
-        self.lbl_active_source_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 700; padding-left: 8px;")
+        self.lbl_active_source_status.setStyleSheet("color: #10b981; font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; padding-left: 8px;")
         src_row.addWidget(self.lbl_active_source_status)
         src_row.addStretch()
         hc_layout.addLayout(src_row)
@@ -156,43 +158,107 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         # 2. CSV Import, Replay & Quick Presets Card (Promoted to Top for Operator Efficiency)
         self.csv_card = QFrame()
-        self.csv_card.setStyleSheet("background-color: #151c28; border: 1px solid #222c3d; border-radius: 8px; padding: 12px;")
+        self.csv_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         csv_layout = QVBoxLayout(self.csv_card)
         csv_layout.setContentsMargins(12, 10, 12, 10)
         csv_layout.setSpacing(10)
 
         csv_title = QLabel("CSV TELEMETRY REPLAY & INTEGRITY PREVIEW")
-        csv_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        csv_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;")
         csv_layout.addWidget(csv_title)
 
         # Quick Presets Row
         presets_box = QFrame()
-        presets_box.setStyleSheet("background-color: #0b0e14; border: 1px solid #1c2433; border-radius: 6px; padding: 6px 10px;")
+        presets_box.setStyleSheet("background-color: #060709; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; padding: 6px 10px;")
         pb_layout = QHBoxLayout(presets_box)
         pb_layout.setContentsMargins(4, 2, 4, 2)
         pb_layout.setSpacing(10)
 
         lbl_presets = QLabel("⚡ QUICK DATA PRESETS:")
-        lbl_presets.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 700;")
+        lbl_presets.setStyleSheet("color: #ffb829; font-family: 'Geist Mono', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px;")
         pb_layout.addWidget(lbl_presets)
 
-        self.btn_preset_hotfire = QPushButton("🚀 Nominal (5.0s)")
-        self.btn_preset_hotfire.setStyleSheet("background-color: #047857; color: white; padding: 5px 10px; font-weight: 700; border-radius: 4px; border: none;")
+        self.btn_preset_hotfire = QPushButton("🚀 NOMINAL (5.0s) +")
+        self.btn_preset_hotfire.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05);
+                color: #ffffff;
+                border: 1px solid rgba(242, 242, 242, 0.35);
+                border-radius: 1px;
+                padding: 5px 10px;
+                font-weight: 600;
+                font-size: 11px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: rgba(255, 255, 255, 0.12);
+                border-color: #10b981;
+                color: #10b981;
+            }
+        """)
         self.btn_preset_hotfire.clicked.connect(self._load_hotfire_preset)
         pb_layout.addWidget(self.btn_preset_hotfire)
 
-        self.btn_preset_7phase = QPushButton("🔥 7-Phase Multi-Regime (21.0s, 7 Phases)")
-        self.btn_preset_7phase.setStyleSheet("background-color: #7c3aed; color: white; padding: 5px 12px; font-weight: 700; border-radius: 4px; border: none;")
+        self.btn_preset_7phase = QPushButton("🔥 7-PHASE MULTI-REGIME +")
+        self.btn_preset_7phase.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05);
+                color: #ffffff;
+                border: 1px solid rgba(242, 242, 242, 0.35);
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-weight: 600;
+                font-size: 11px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: rgba(255, 255, 255, 0.12);
+                border-color: #ffb829;
+                color: #ffb829;
+            }
+        """)
         self.btn_preset_7phase.clicked.connect(self._load_7phase_preset)
         pb_layout.addWidget(self.btn_preset_7phase)
 
-        self.btn_preset_alarm = QPushButton("⚠️ Alarm Stress (10.0s)")
-        self.btn_preset_alarm.setStyleSheet("background-color: #b45309; color: white; padding: 5px 10px; font-weight: 700; border-radius: 4px; border: none;")
+        self.btn_preset_alarm = QPushButton("⚠️ ALARM STRESS +")
+        self.btn_preset_alarm.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05);
+                color: #ffffff;
+                border: 1px solid rgba(242, 242, 242, 0.35);
+                border-radius: 1px;
+                padding: 5px 10px;
+                font-weight: 600;
+                font-size: 11px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: rgba(255, 255, 255, 0.12);
+                border-color: #f59e0b;
+                color: #f59e0b;
+            }
+        """)
         self.btn_preset_alarm.clicked.connect(self._load_alarm_preset)
         pb_layout.addWidget(self.btn_preset_alarm)
 
-        self.btn_preset_sim = QPushButton("🔄 Reset to Simulator")
-        self.btn_preset_sim.setStyleSheet("background-color: #18202e; border: 1px solid #2b374c; color: #94a3b8; padding: 5px 12px; font-weight: 600; border-radius: 4px;")
+        self.btn_preset_sim = QPushButton("🔄 RESET TO SIMULATOR +")
+        self.btn_preset_sim.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05);
+                color: #898989;
+                border: 1px solid rgba(242, 242, 242, 0.25);
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-weight: 600;
+                font-size: 11px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: rgba(255, 255, 255, 0.12);
+                border-color: #ffffff;
+                color: #ffffff;
+            }
+        """)
         self.btn_preset_sim.clicked.connect(self._reset_to_simulator)
         pb_layout.addWidget(self.btn_preset_sim)
 
@@ -203,21 +269,67 @@ class AcquisitionSetupView(BasePlaceholderView):
         csv_file_row.setSpacing(8)
         self.csv_path_input = QLineEdit()
         self.csv_path_input.setPlaceholderText("Select CSV telemetry file path for replay...")
-        self.csv_path_input.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #e2e8f0; padding: 4px;")
+        self.csv_path_input.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.25); border-radius: 1px; color: #ededed; padding: 5px;")
         csv_file_row.addWidget(self.csv_path_input, 1)
 
-        self.btn_browse_csv = QPushButton("Browse CSV...")
-        self.btn_browse_csv.setStyleSheet("background-color: #2563eb; color: #ffffff; border-radius: 4px; padding: 4px 10px; font-weight: 600;")
+        self.btn_browse_csv = QPushButton("BROWSE CSV... +")
+        self.btn_browse_csv.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05);
+                color: #ffffff;
+                border: 1px solid rgba(242, 242, 242, 0.35);
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-weight: 600;
+                font-size: 11px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: rgba(255, 255, 255, 0.12);
+                border-color: #ffffff;
+            }
+        """)
         self.btn_browse_csv.clicked.connect(self._on_browse_csv)
         csv_file_row.addWidget(self.btn_browse_csv)
 
-        self.btn_inspect_csv = QPushButton("Validate & Preview")
-        self.btn_inspect_csv.setStyleSheet("background-color: #059669; color: #ffffff; border-radius: 4px; padding: 4px 10px; font-weight: 600;")
+        self.btn_inspect_csv = QPushButton("VALIDATE & PREVIEW +")
+        self.btn_inspect_csv.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05);
+                color: #10b981;
+                border: 1px solid #10b981;
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-weight: 600;
+                font-size: 11px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #10b981;
+                color: #000000;
+                font-weight: 700;
+            }
+        """)
         self.btn_inspect_csv.clicked.connect(self._on_inspect_csv)
         csv_file_row.addWidget(self.btn_inspect_csv)
 
-        self.btn_activate_csv = QPushButton("Activate CSV for Runs")
-        self.btn_activate_csv.setStyleSheet("background-color: #0284c7; color: #ffffff; border-radius: 4px; padding: 4px 12px; font-weight: 700;")
+        self.btn_activate_csv = QPushButton("ACTIVATE CSV SOURCE +")
+        self.btn_activate_csv.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 184, 41, 0.08);
+                color: #ffb829;
+                border: 1px solid #ffb829;
+                border-radius: 1px;
+                padding: 5px 14px;
+                font-weight: 700;
+                font-size: 11px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #ffb829;
+                color: #000000;
+            }
+        """)
         self.btn_activate_csv.clicked.connect(self._on_activate_csv_source)
         csv_file_row.addWidget(self.btn_activate_csv)
 
@@ -234,40 +346,49 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.combo_delimiter.addItem("Comma (,)", ",")
         self.combo_delimiter.addItem("Semicolon (;)", ";")
         self.combo_delimiter.addItem("Tab (\\t)", "\t")
-        self.combo_delimiter.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
+        self.combo_delimiter.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px; font-size: 11px;")
         opts_row.addWidget(self.combo_delimiter)
 
         lbl_enc = QLabel("Encoding:")
-        lbl_enc.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        lbl_enc.setStyleSheet("color: #898989; font-size: 11px;")
         opts_row.addWidget(lbl_enc)
         self.combo_encoding = QComboBox()
         self.combo_encoding.addItems(["utf-8", "utf-8-sig", "iso-8859-1", "ascii"])
-        self.combo_encoding.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
+        self.combo_encoding.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px; font-size: 11px;")
         opts_row.addWidget(self.combo_encoding)
 
         lbl_tz_opt = QLabel("Timezone:")
-        lbl_tz_opt.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        lbl_tz_opt.setStyleSheet("color: #898989; font-size: 11px;")
         opts_row.addWidget(lbl_tz_opt)
         self.combo_tz = QComboBox()
         self.combo_tz.addItems(["UTC", "Local"])
-        self.combo_tz.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
+        self.combo_tz.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px; font-size: 11px;")
         self.combo_tz.currentIndexChanged.connect(self._on_inspect_csv)
         opts_row.addWidget(self.combo_tz)
 
         lbl_spd = QLabel("Speed:")
-        lbl_spd.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        lbl_spd.setStyleSheet("color: #898989; font-size: 11px;")
         opts_row.addWidget(lbl_spd)
         self.combo_speed = QComboBox()
         self.combo_speed.addItem("1.0x Real-Time", 1.0)
         self.combo_speed.addItem("0.5x Slow-Mo", 0.5)
         self.combo_speed.addItem("2.0x Fast", 2.0)
         self.combo_speed.addItem("5.0x Turbo", 5.0)
-        self.combo_speed.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
+        self.combo_speed.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px; font-size: 11px;")
         opts_row.addWidget(self.combo_speed)
+
+        lbl_alias = QLabel("Alias Profile:")
+        lbl_alias.setStyleSheet("color: #898989; font-size: 11px;")
+        opts_row.addWidget(lbl_alias)
+        self.combo_alias_profile = QComboBox()
+        self.combo_alias_profile.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px; font-size: 11px;")
+        self._populate_alias_profiles()
+        self.combo_alias_profile.currentIndexChanged.connect(self._on_inspect_csv)
+        opts_row.addWidget(self.combo_alias_profile)
 
         self.chk_is_synthetic = QCheckBox("Synthetic Simulation Data (Uncheck for physical/imported test data)")
         self.chk_is_synthetic.setChecked(True)
-        self.chk_is_synthetic.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 600;")
+        self.chk_is_synthetic.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 600;")
         opts_row.addWidget(self.chk_is_synthetic)
 
         opts_row.addStretch()
@@ -277,23 +398,33 @@ class AcquisitionSetupView(BasePlaceholderView):
         badges_row = QHBoxLayout()
         badges_row.setSpacing(12)
         self.lbl_hash = QLabel("SHA-256: Not calculated")
-        self.lbl_hash.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #38bdf8; padding: 4px 8px; font-family: monospace; font-size: 11px;")
+        self.lbl_hash.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; color: #ffb829; padding: 4px 8px; font-family: 'Geist Mono', monospace; font-size: 11px;")
         badges_row.addWidget(self.lbl_hash)
 
-        self.lbl_size = QLabel("File Size: — (Limit: 100 MB)")
-        self.lbl_size.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #94a3b8; padding: 4px 8px; font-size: 11px;")
+        self.lbl_size = QLabel("File Size: — (Limit: 500 MB)")
+        self.lbl_size.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; color: #898989; padding: 4px 8px; font-size: 11px;")
         badges_row.addWidget(self.lbl_size)
 
-        self.lbl_rows = QLabel("Rows: — (Limit: 500k)")
-        self.lbl_rows.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #94a3b8; padding: 4px 8px; font-size: 11px;")
+        self.lbl_rows = QLabel("Rows: — (Limit: 1,000,000)")
+        self.lbl_rows.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; color: #898989; padding: 4px 8px; font-size: 11px;")
         badges_row.addWidget(self.lbl_rows)
 
         self.lbl_tz = QLabel("Timezone: Confirmed UTC")
-        self.lbl_tz.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #10b981; padding: 4px 8px; font-size: 11px;")
+        self.lbl_tz.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; color: #10b981; padding: 4px 8px; font-size: 11px;")
         badges_row.addWidget(self.lbl_tz)
 
         badges_row.addStretch()
         csv_layout.addLayout(badges_row)
+
+        # Validation / Nyquist / Synthetic Warnings Banner
+        self.lbl_csv_warnings = QLabel("")
+        self.lbl_csv_warnings.setWordWrap(True)
+        self.lbl_csv_warnings.setStyleSheet(
+            "background-color: #272115; border: 1px solid #d97706; border-radius: 2px; "
+            "color: #fde68a; padding: 6px 10px; font-size: 11px; margin-top: 4px; margin-bottom: 4px;"
+        )
+        self.lbl_csv_warnings.setVisible(False)
+        csv_layout.addWidget(self.lbl_csv_warnings)
 
         # CSV Preview Table
         self.csv_preview_table = QTableWidget()
@@ -304,20 +435,21 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.csv_preview_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.csv_preview_table.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                border-radius: 6px;
-                gridline-color: #1f2937;
-                color: #e2e8f0;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                color: #ededed;
                 font-size: 11px;
                 max-height: 120px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #111111;
+                color: #898989;
                 font-weight: 700;
                 padding: 4px;
-                border: 1px solid #1f2937;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
         csv_layout.addWidget(self.csv_preview_table)
@@ -325,13 +457,13 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         # 3. Channel Configuration Table Card (Secondary Metrology Schema)
         self.table_card = QFrame()
-        self.table_card.setStyleSheet("background-color: #151c28; border: 1px solid #222c3d; border-radius: 8px; padding: 12px;")
+        self.table_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         tc_layout = QVBoxLayout(self.table_card)
         tc_layout.setContentsMargins(12, 10, 12, 10)
         tc_layout.setSpacing(8)
 
         tbl_title = QLabel("CONFIGURED TELEMETRY CHANNELS & CALIBRATION METROLOGY")
-        tbl_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        tbl_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;")
         tc_layout.addWidget(tbl_title)
 
         self.table = QTableWidget()
@@ -342,19 +474,20 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setStyleSheet("""
             QTableWidget {
-                background-color: #0b0e14;
-                border: 1px solid #1c2433;
-                border-radius: 6px;
-                gridline-color: #1c2433;
-                color: #e2e8f0;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                color: #ededed;
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #18202e;
-                color: #94a3b8;
+                background-color: #111111;
+                color: #898989;
                 font-weight: 700;
                 padding: 6px;
-                border: 1px solid #1c2433;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
 
@@ -375,13 +508,13 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         # 4. Manual Ground-Truth Labelled Data Entry Card
         self.manual_card = QFrame()
-        self.manual_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        self.manual_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         mc_layout = QVBoxLayout(self.manual_card)
         mc_layout.setContentsMargins(12, 10, 12, 10)
         mc_layout.setSpacing(8)
 
         mc_title = QLabel("MANUAL LABELLED TELEMETRY ENTRY & GROUND-TRUTH ANNOTATION")
-        mc_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        mc_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;")
         mc_layout.addWidget(mc_title)
 
         form_row = QHBoxLayout()
@@ -390,41 +523,46 @@ class AcquisitionSetupView(BasePlaceholderView):
         # Target Run Selector for ground truth persistence
         self.combo_target_run = QComboBox()
         self.combo_target_run.addItem("(Benchmark Baseline Run)", "RUN-MANUAL-BENCHMARK")
-        self.combo_target_run.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px; min-width: 180px;")
+        self.combo_target_run.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px; min-width: 180px;")
         form_row.addWidget(self.combo_target_run)
 
         self.input_channel = QComboBox()
         self.input_channel.addItems(["CH-001 (Pressure)", "CH-002 (Temperature)", "CH-003 (Vibration)", "CH-004 (Flow)"])
-        self.input_channel.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.input_channel.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         form_row.addWidget(self.input_channel)
 
         self.input_seq = QSpinBox()
         self.input_seq.setRange(0, 1000000)
         self.input_seq.setPrefix("Seq: ")
-        self.input_seq.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.input_seq.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         form_row.addWidget(self.input_seq)
 
         self.input_value = QDoubleSpinBox()
         self.input_value.setRange(-100000.0, 100000.0)
         self.input_value.setValue(100.0)
         self.input_value.setPrefix("Val: ")
-        self.input_value.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.input_value.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         form_row.addWidget(self.input_value)
 
         self.input_label = QComboBox()
         self.input_label.addItems(["NORMAL", "SPIKE", "STEP_OFFSET", "DRIFT", "NOISE_BURST", "FLATLINE", "OUT_OF_RANGE"])
-        self.input_label.setStyleSheet("background-color: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;")
+        self.input_label.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         form_row.addWidget(self.input_label)
 
-        self.btn_add_manual = QPushButton("Add & Persist Ground-Truth")
-        self.btn_add_manual.setStyleSheet("background-color: #7c3aed; color: #ffffff; border-radius: 4px; padding: 4px 10px; font-weight: 600;")
+        self.btn_add_manual = QPushButton("ADD & PERSIST GROUND-TRUTH +")
+        self.btn_add_manual.setStyleSheet("""
+            QPushButton {
+                background-color: #ffb829; color: #020203; border: 1px solid #ffb829; border-radius: 1px; padding: 4px 12px; font-weight: 700; font-size: 11px; letter-spacing: 0.4px;
+            }
+            QPushButton:hover { background-color: #e5a420; border-color: #ffffff; }
+        """)
         self.btn_add_manual.clicked.connect(self._on_add_manual_record)
         form_row.addWidget(self.btn_add_manual)
 
         mc_layout.addLayout(form_row)
 
         self.lbl_manual_status = QLabel("Ready to record verified ground-truth annotations.")
-        self.lbl_manual_status.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        self.lbl_manual_status.setStyleSheet("color: #898989; font-size: 11px;")
         mc_layout.addWidget(self.lbl_manual_status)
 
         self.manual_table = QTableWidget()
@@ -435,20 +573,21 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.manual_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.manual_table.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                border-radius: 6px;
-                gridline-color: #1f2937;
-                color: #e2e8f0;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                color: #ededed;
                 font-size: 11px;
                 max-height: 120px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #111111;
+                color: #898989;
                 font-weight: 700;
                 padding: 4px;
-                border: 1px solid #1f2937;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
         mc_layout.addWidget(self.manual_table)
@@ -456,13 +595,13 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         # 5. Fault Injection & Source Architecture Card
         fault_card = QFrame()
-        fault_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        fault_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         fc_layout = QVBoxLayout(fault_card)
         fc_layout.setContentsMargins(12, 10, 12, 10)
         fc_layout.setSpacing(6)
 
         fc_title = QLabel("DETERMINISTIC SIMULATION CAPABILITIES (REQ-SIM-002)")
-        fc_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        fc_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;")
         fc_layout.addWidget(fc_title)
 
         fc_desc = QLabel(
@@ -471,7 +610,7 @@ class AcquisitionSetupView(BasePlaceholderView):
             "• Rate Synchronization: Thread-safe queue delivery with independent sampling rates (100 Hz / 10 Hz).\n"
             "• Passive Safety Boundary: Complete software and process isolation from test-stand hardware actuators."
         )
-        fc_desc.setStyleSheet("color: #94a3b8; font-size: 11px; line-height: 1.5;")
+        fc_desc.setStyleSheet("color: #898989; font-size: 11px; line-height: 1.5;")
         fc_layout.addWidget(fc_desc)
         c_layout.addWidget(fault_card)
 
@@ -510,12 +649,30 @@ class AcquisitionSetupView(BasePlaceholderView):
                 daqmx_source = NIDaqmxSource()
                 if self.coordinator:
                     self.coordinator.set_acquisition_source(daqmx_source)
-                self.lbl_active_source_status.setText("● Active: NIDaqmxSource (cDAQ-9189 TSN Ethernet)")
-                self.lbl_active_source_status.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 700; padding-left: 8px;")
+                diag = daqmx_source.adapter.diagnostics()
+                if diag.eligible_for_physical_acquisition:
+                    self.lbl_active_source_status.setText("● Active: NI cDAQ Physical Hardware (Online)")
+                    self.lbl_active_source_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 700; padding-left: 8px;")
+                else:
+                    self.lbl_active_source_status.setText("● Active: NI cDAQ HIL Emulation (No Physical Chassis Connected)")
+                    self.lbl_active_source_status.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 700; padding-left: 8px;")
             except Exception as exc:
                 logger.error("Failed to switch to NIDaqmxSource: %s", exc)
                 self.lbl_active_source_status.setText(f"○ NI-DAQmx Error: {exc}")
                 self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700; padding-left: 8px;")
+
+    def _populate_alias_profiles(self) -> None:
+        if not hasattr(self, "combo_alias_profile"):
+            return
+        self.combo_alias_profile.clear()
+        self.combo_alias_profile.addItem("None (Raw Headers)", None)
+        try:
+            profiles = self._alias_mgr.list_profiles()
+            for prof in profiles:
+                label = f"{prof.profile_id} ({prof.stand_id})"
+                self.combo_alias_profile.addItem(label, prof.aliases)
+        except Exception as exc:
+            logger.warning("Failed to populate channel alias profiles: %s", exc)
 
     def _on_browse_csv(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
@@ -537,6 +694,7 @@ class AcquisitionSetupView(BasePlaceholderView):
         enc = self.combo_encoding.currentText()
         tz_choice = self.combo_tz.currentText()
         tz_sel = datetime.now().astimezone().tzinfo if tz_choice == "Local" else timezone.utc
+        alias_map = self.combo_alias_profile.currentData() if hasattr(self, "combo_alias_profile") else None
 
         info = CsvReplaySource.inspect_csv(
             path_str,
@@ -544,17 +702,20 @@ class AcquisitionSetupView(BasePlaceholderView):
             delimiter=delim,
             encoding=enc,
             default_timezone=tz_sel,
+            column_mapping=alias_map,
         )
         if not info.get("valid"):
             err = info.get("error", "Unknown error")
             self.lbl_hash.setText(f"Validation Error: {err}")
             self.lbl_hash.setStyleSheet("background-color: #450a0a; border: 1px solid #ef4444; border-radius: 4px; color: #fca5a5; padding: 4px 8px; font-size: 11px;")
             self.csv_preview_table.setRowCount(0)
+            if hasattr(self, "lbl_csv_warnings"):
+                self.lbl_csv_warnings.setVisible(False)
             return
 
         h = info["file_hash"]
         self.lbl_hash.setText(f"SHA-256: {h[:12]}...{h[-8:]}")
-        self.lbl_hash.setStyleSheet("background-color: #1e293b; border: 1px solid #10b981; border-radius: 4px; color: #10b981; padding: 4px 8px; font-family: monospace; font-size: 11px;")
+        self.lbl_hash.setStyleSheet("background-color: #0d0d0d; border: 1px solid #10b981; border-radius: 1px; color: #10b981; padding: 4px 8px; font-family: 'Geist Mono', monospace; font-size: 11px;")
 
         size_kb = info["file_size_bytes"] / 1024.0
         self.lbl_size.setText(f"File Size: {size_kb:.1f} KB (Pass)")
@@ -562,6 +723,17 @@ class AcquisitionSetupView(BasePlaceholderView):
         tot = info["total_rows"]
         self.lbl_rows.setText(f"Rows: {tot:,} (Pass - All Rows Validated)")
         self.lbl_tz.setText(f"Timezone: Confirmed {tz_choice}")
+
+        # Render warnings (synthetic clock, Nyquist acoustic limits, preamble lines)
+        warnings = info.get("validation_warnings", [])
+        if hasattr(self, "lbl_csv_warnings"):
+            if warnings:
+                warn_text = "<b>Telemetry Replay Advisory Warnings:</b><br>• " + "<br>• ".join(warnings)
+                self.lbl_csv_warnings.setText(warn_text)
+                self.lbl_csv_warnings.setVisible(True)
+            else:
+                self.lbl_csv_warnings.setText("")
+                self.lbl_csv_warnings.setVisible(False)
 
         preview = info.get("preview_rows", [])
         if info.get("is_wide"):
@@ -599,6 +771,7 @@ class AcquisitionSetupView(BasePlaceholderView):
         tz_choice = self.combo_tz.currentText()
         tz_sel = datetime.now().astimezone().tzinfo if tz_choice == "Local" else timezone.utc
         is_syn = self.chk_is_synthetic.isChecked()
+        alias_map = self.combo_alias_profile.currentData() if hasattr(self, "combo_alias_profile") else None
 
         info = CsvReplaySource.inspect_csv(
             path_str,
@@ -606,6 +779,7 @@ class AcquisitionSetupView(BasePlaceholderView):
             delimiter=delim,
             encoding=enc,
             default_timezone=tz_sel,
+            column_mapping=alias_map,
         )
         if not info.get("valid"):
             self.lbl_active_source_status.setText(f"Error: {info.get('error', 'CSV file failed integrity check')}")
@@ -620,6 +794,7 @@ class AcquisitionSetupView(BasePlaceholderView):
                 delimiter=delim,
                 encoding=enc,
                 default_timezone=tz_sel,
+                column_mapping=alias_map,
                 is_synthetic=is_syn,
             )
             if not csv_source.connect():
@@ -632,7 +807,7 @@ class AcquisitionSetupView(BasePlaceholderView):
                 file_name = Path(path_str).name
                 syn_label = "Synthetic" if is_syn else "Physical/Imported"
                 self.lbl_active_source_status.setText(f"● Active: CsvReplaySource ({file_name} • {syn_label})")
-                self.lbl_active_source_status.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: 700; padding-left: 8px;")
+                self.lbl_active_source_status.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 700; padding-left: 8px;")
                 # Switch dropdown selection to CSV
                 self.source_selector.blockSignals(True)
                 self.source_selector.setCurrentIndex(1)

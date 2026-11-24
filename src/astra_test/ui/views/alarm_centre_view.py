@@ -126,22 +126,22 @@ class AlarmCentreView(QWidget):
 
         # 1. Header & Safety Reminder
         header_frame = QFrame()
-        header_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 10px 14px;")
+        header_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px 14px;")
         h_layout = QHBoxLayout(header_frame)
         h_layout.setContentsMargins(0, 0, 0, 0)
 
         title_vbox = QVBoxLayout()
         title_vbox.setSpacing(2)
         lbl_title = QLabel("ADVISORY ALARM & EVENT MANAGEMENT CENTRE")
-        lbl_title.setStyleSheet("color: #f8fafc; font-size: 15px; font-weight: 700; letter-spacing: 0.5px;")
+        lbl_title.setStyleSheet("color: #ffffff; font-size: 13px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;")
         lbl_subtitle = QLabel("Deterministic limit, rate-of-change, and signal dropout alarms • Auditable SQLite history")
-        lbl_subtitle.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        lbl_subtitle.setStyleSheet("color: #898989; font-size: 11px;")
         title_vbox.addWidget(lbl_title)
         title_vbox.addWidget(lbl_subtitle)
         h_layout.addLayout(title_vbox, 1)
 
-        badge_synthetic = QLabel("SYNTHETIC MONITORING • NO ACTUATION")
-        badge_synthetic.setStyleSheet("background-color: #0f172a; border: 1px solid #0284c7; color: #38bdf8; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;")
+        badge_synthetic = QLabel("ADVISORY MONITORING • NO ACTUATION")
+        badge_synthetic.setStyleSheet("background-color: #141414; border: 1px solid #ffb829; color: #ffb829; padding: 4px 10px; border-radius: 1px; font-family: 'Geist Mono', monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
         h_layout.addWidget(badge_synthetic)
         layout.addWidget(header_frame)
 
@@ -151,8 +151,8 @@ class AlarmCentreView(QWidget):
 
         self.card_active = self._create_metric_card("ACTIVE ALARMS", "0", "#ef4444", "Unresolved advisory conditions")
         self.card_crit = self._create_metric_card("CRITICAL", "0", "#f43f5e", "Priority limit violations")
-        self.card_warn = self._create_metric_card("WARNING", "0", "#f59e0b", "Advisory threshold warnings")
-        self.card_acked = self._create_metric_card("ACKNOWLEDGED", "0", "#38bdf8", "Operator noted awareness")
+        self.card_warn = self._create_metric_card("WARNING", "0", "#ffb829", "Advisory threshold warnings")
+        self.card_acked = self._create_metric_card("ACKNOWLEDGED", "0", "#00c0f0", "Operator noted awareness")
         self.card_cleared = self._create_metric_card("CLEARED", "0", "#10b981", "Normalized / ready for review")
 
         cards_layout.addWidget(self.card_active)
@@ -164,7 +164,7 @@ class AlarmCentreView(QWidget):
 
         # 3. Filter & Action Toolbar
         toolbar_frame = QFrame()
-        toolbar_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 6px 10px;")
+        toolbar_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 6px 10px;")
         tb_layout = QHBoxLayout(toolbar_frame)
         tb_layout.setContentsMargins(0, 0, 0, 0)
         tb_layout.setSpacing(8)
@@ -173,7 +173,7 @@ class AlarmCentreView(QWidget):
         tb_layout.addWidget(QLabel("Run:"))
         self.cb_run = QComboBox()
         self.cb_run.addItem("ALL RUNS")
-        self.cb_run.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.cb_run.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); padding: 4px 8px; border-radius: 1px; font-weight: 600;")
         self.cb_run.currentTextChanged.connect(self._on_run_filter_changed)
         tb_layout.addWidget(self.cb_run)
 
@@ -181,7 +181,7 @@ class AlarmCentreView(QWidget):
         tb_layout.addWidget(QLabel("Severity:"))
         self.cb_severity = QComboBox()
         self.cb_severity.addItems(["ALL", "CRITICAL", "WARNING", "INFO"])
-        self.cb_severity.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.cb_severity.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); padding: 4px 8px; border-radius: 1px; font-weight: 600;")
         self.cb_severity.currentTextChanged.connect(self._apply_filters)
         tb_layout.addWidget(self.cb_severity)
 
@@ -189,7 +189,7 @@ class AlarmCentreView(QWidget):
         tb_layout.addWidget(QLabel("Status:"))
         self.cb_status = QComboBox()
         self.cb_status.addItems(["ALL", "ACTIVE", "ACKNOWLEDGED", "CLEARED", "REVIEWED"])
-        self.cb_status.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.cb_status.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); padding: 4px 8px; border-radius: 1px; font-weight: 600;")
         self.cb_status.currentTextChanged.connect(self._apply_filters)
         tb_layout.addWidget(self.cb_status)
 
@@ -197,7 +197,7 @@ class AlarmCentreView(QWidget):
         tb_layout.addWidget(QLabel("Channel:"))
         self.cb_channel = QComboBox()
         self.cb_channel.addItems(["ALL", "CH-001", "CH-002", "CH-003", "CH-004"])
-        self.cb_channel.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.cb_channel.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); padding: 4px 8px; border-radius: 1px; font-weight: 600;")
         self.cb_channel.currentTextChanged.connect(self._apply_filters)
         tb_layout.addWidget(self.cb_channel)
 
@@ -205,28 +205,48 @@ class AlarmCentreView(QWidget):
         tb_layout.addWidget(QLabel("Search:"))
         self.txt_search = QLineEdit()
         self.txt_search.setPlaceholderText("Filter ID, rule, actor...")
-        self.txt_search.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px;")
+        self.txt_search.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); padding: 4px 8px; border-radius: 1px;")
         self.txt_search.textChanged.connect(self._apply_filters)
         tb_layout.addWidget(self.txt_search, 1)
 
         # Action Buttons
-        self.btn_ack_all = QPushButton("✓ Acknowledge All Active")
-        self.btn_ack_all.setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: 700; padding: 5px 14px; border-radius: 4px; border: none;")
+        self.btn_ack_all = QPushButton("✓ ACKNOWLEDGE ALL ACTIVE +")
+        self.btn_ack_all.setStyleSheet("""
+            QPushButton {
+                background-color: #ffb829; color: #020203; font-weight: 700; padding: 5px 14px; border: 1px solid #ffb829; border-radius: 1px; font-size: 11px; letter-spacing: 0.4px;
+            }
+            QPushButton:hover { background-color: #e5a420; border-color: #ffffff; }
+        """)
         self.btn_ack_all.clicked.connect(self._on_acknowledge_all_clicked)
         tb_layout.addWidget(self.btn_ack_all)
 
-        self.btn_ack = QPushButton("Acknowledge Selected")
-        self.btn_ack.setStyleSheet("background-color: #18202e; border: 1px solid #2b374c; color: #f8fafc; font-weight: 600; padding: 5px 12px; border-radius: 4px;")
+        self.btn_ack = QPushButton("ACKNOWLEDGE SELECTED +")
+        self.btn_ack.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05); border: 1px solid rgba(242, 242, 242, 0.25); color: #ededed; font-weight: 600; padding: 5px 12px; border-radius: 1px; font-size: 11px;
+            }
+            QPushButton:hover { background-color: rgba(255, 255, 255, 0.12); border-color: #ffffff; color: #ffffff; }
+        """)
         self.btn_ack.clicked.connect(self._on_acknowledge_clicked)
         tb_layout.addWidget(self.btn_ack)
 
-        self.btn_review = QPushButton("Add Review Note")
-        self.btn_review.setStyleSheet("background-color: #059669; color: #ffffff; font-weight: 600; padding: 5px 12px; border-radius: 4px; border: none;")
+        self.btn_review = QPushButton("ADD REVIEW NOTE +")
+        self.btn_review.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(16, 185, 129, 0.12); border: 1px solid #10b981; color: #10b981; font-weight: 700; padding: 5px 12px; border-radius: 1px; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #10b981; color: #020203; }
+        """)
         self.btn_review.clicked.connect(self._on_review_clicked)
         tb_layout.addWidget(self.btn_review)
 
-        self.btn_export = QPushButton("Export CSV")
-        self.btn_export.setStyleSheet("background-color: #334155; color: #f8fafc; font-weight: 600; padding: 5px 12px; border-radius: 4px; border: 1px solid #475569;")
+        self.btn_export = QPushButton("EXPORT CSV +")
+        self.btn_export.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05); color: #ededed; font-weight: 600; padding: 5px 12px; border: 1px solid rgba(242, 242, 242, 0.25); border-radius: 1px; font-size: 11px;
+            }
+            QPushButton:hover { background-color: rgba(255, 255, 255, 0.12); border-color: #ffffff; color: #ffffff; }
+        """)
         self.btn_export.clicked.connect(self._on_export_clicked)
         tb_layout.addWidget(self.btn_export)
 
@@ -258,22 +278,24 @@ class AlarmCentreView(QWidget):
         self.table.setStyleSheet(
             """
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #334155;
-                gridline-color: #1e293b;
-                color: #f8fafc;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                color: #ededed;
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
-                font-weight: 600;
+                background-color: #111111;
+                color: #898989;
+                font-weight: 700;
                 padding: 6px;
-                border: 1px solid #334155;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
             QTableWidget::item:selected {
-                background-color: #0369a1;
-                color: #ffffff;
+                background-color: rgba(255, 184, 41, 0.20);
+                color: #ffb829;
             }
             """
         )
@@ -282,19 +304,19 @@ class AlarmCentreView(QWidget):
 
         # 5. Detail & Audit Trail Panel
         detail_frame = QFrame()
-        detail_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 8px 12px;")
+        detail_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 8px 12px;")
         d_layout = QVBoxLayout(detail_frame)
         d_layout.setContentsMargins(0, 0, 0, 0)
         d_layout.setSpacing(4)
 
         d_title = QLabel("EVENT AUDIT TRAIL & REMARKS DETAIL")
-        d_title.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 700;")
+        d_title.setStyleSheet("color: #ffffff; font-size: 11px; font-weight: 700; letter-spacing: 0.5px;")
         d_layout.addWidget(d_title)
 
         self.txt_detail = QTextEdit()
         self.txt_detail.setReadOnly(True)
         self.txt_detail.setMaximumHeight(85)
-        self.txt_detail.setStyleSheet("background-color: #0f172a; border: 1px solid #334155; color: #cbd5e1; font-family: monospace; font-size: 11px;")
+        self.txt_detail.setStyleSheet("background-color: #060709; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; color: #ededed; font-family: 'Geist Mono', monospace; font-size: 11px;")
         self.txt_detail.setPlaceholderText("Select an event row to inspect full lifecycle history, operator acknowledgement, and analytical review remarks.")
         d_layout.addWidget(self.txt_detail)
 
@@ -302,21 +324,21 @@ class AlarmCentreView(QWidget):
 
     def _create_metric_card(self, title: str, value: str, color: str, desc: str) -> QFrame:
         card = QFrame()
-        card.setStyleSheet(f"background-color: #1e293b; border: 1px solid #334155; border-top: 3px solid {color}; border-radius: 6px; padding: 8px 12px;")
+        card.setStyleSheet(f"background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-top: 2px solid {color}; border-radius: 1px; padding: 8px 12px;")
         c_layout = QVBoxLayout(card)
         c_layout.setContentsMargins(0, 0, 0, 0)
         c_layout.setSpacing(2)
 
         lbl_title = QLabel(title)
-        lbl_title.setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
+        lbl_title.setStyleSheet("color: #898989; font-size: 9px; font-weight: 700; letter-spacing: 0.8px; font-family: 'Geist Mono', monospace; text-transform: uppercase;")
         c_layout.addWidget(lbl_title)
 
         lbl_val = QLabel(value)
-        lbl_val.setStyleSheet(f"color: {color}; font-size: 20px; font-weight: 800; font-family: monospace;")
+        lbl_val.setStyleSheet(f"color: {color}; font-size: 20px; font-weight: 800; font-family: 'Geist Mono', monospace;")
         c_layout.addWidget(lbl_val)
 
         lbl_desc = QLabel(desc)
-        lbl_desc.setStyleSheet("color: #64748b; font-size: 9px;")
+        lbl_desc.setStyleSheet("color: #5e5e5e; font-size: 9px;")
         c_layout.addWidget(lbl_desc)
 
         card.lbl_val = lbl_val  # Store reference for live updates

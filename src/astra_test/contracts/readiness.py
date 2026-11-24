@@ -21,6 +21,8 @@ class ReadinessSubsystem(str, Enum):
     METROLOGY_INTEGRITY = "METROLOGY_INTEGRITY"    # Sensor calibration validity, quality flags, frame continuity
     STREAMING_STORAGE = "STREAMING_STORAGE"        # Direct MDF4/Parquet sink status & storage volume capacity
     ACOUSTIC_BASELINE = "ACOUSTIC_BASELINE"        # Dynamic pressure quiescent background noise level
+    HARDWARE_SYNC = "HARDWARE_SYNC"                # DAQ chassis online & TSN clock synchronization jitter (< 1 us)
+    SAFETY_WATCHDOG = "SAFETY_WATCHDOG"            # Hardware safety watchdog heartbeat acknowledged by external PLC
 
 
 class CheckStatus(str, Enum):
@@ -78,8 +80,9 @@ class ReadinessEvaluationConfig(BaseModel):
     excitation_tolerance_v: float = Field(default=0.2, gt=0.0, description="Allowable bridge excitation voltage deviation [V]")
 
     # 4. Storage & DAQ
-    min_disk_space_gb: float = Field(default=5.0, gt=0.0, description="Minimum free storage disk capacity [GB]")
+    min_disk_space_gb: float = Field(default=50.0, gt=0.0, description="Minimum free storage disk capacity [GB]")
     max_prefire_acoustic_psd_db: float = Field(default=-15.0, description="Maximum allowable quiescent acoustic PSD [dB]")
+    max_tsn_jitter_us: float = Field(default=1.0, gt=0.0, description="Maximum allowable TSN sync clock jitter [us]")
 
     model_config = ConfigDict(frozen=True)
 

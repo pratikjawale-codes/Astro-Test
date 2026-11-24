@@ -35,13 +35,13 @@ class BarThermometerWidget(BaseWorkspaceWidget):
         # Header readout
         h_row = QHBoxLayout()
         self.lbl_readout = QLabel(f"0.00 {self.parameters.get('unit', '')}")
-        self.lbl_readout.setStyleSheet("color: #f8fafc; font-size: 16px; font-weight: 700; font-family: 'Consolas', monospace;")
+        self.lbl_readout.setStyleSheet("color: #ffb829; font-size: 16px; font-weight: 700; font-family: 'Geist Mono', 'Consolas', monospace;")
         h_row.addWidget(self.lbl_readout)
 
         h_row.addStretch(1)
 
         self.lbl_pct = QLabel("0%")
-        self.lbl_pct.setStyleSheet("color: #94a3b8; font-size: 12px; font-weight: 600;")
+        self.lbl_pct.setStyleSheet("color: #888888; font-size: 12px; font-weight: 700; font-family: 'Geist Mono', monospace;")
         h_row.addWidget(self.lbl_pct)
         vbox.addLayout(h_row)
 
@@ -53,13 +53,13 @@ class BarThermometerWidget(BaseWorkspaceWidget):
         self.bar.setFixedHeight(24)
         self.bar.setStyleSheet("""
             QProgressBar {
-                background-color: #1e293b;
-                border: 1px solid #334155;
-                border-radius: 4px;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
             }
             QProgressBar::chunk {
                 background-color: #10b981;
-                border-radius: 3px;
+                border-radius: 1px;
             }
         """)
         vbox.addWidget(self.bar)
@@ -67,19 +67,19 @@ class BarThermometerWidget(BaseWorkspaceWidget):
         # Scale limits footer
         scale_row = QHBoxLayout()
         lbl_min = QLabel(f"{self._min_val:.0f}")
-        lbl_min.setStyleSheet("color: #64748b; font-size: 9px;")
+        lbl_min.setStyleSheet("color: #666666; font-size: 9px; font-family: 'Geist Mono', monospace;")
         scale_row.addWidget(lbl_min)
 
         scale_row.addStretch(1)
 
         lbl_warn = QLabel(f"WARN: {self._warn_val:.0f}")
-        lbl_warn.setStyleSheet("color: #f59e0b; font-size: 9px; font-weight: 600;")
+        lbl_warn.setStyleSheet("color: #ffb829; font-size: 9px; font-weight: 700; font-family: 'Geist Mono', monospace;")
         scale_row.addWidget(lbl_warn)
 
         scale_row.addStretch(1)
 
         lbl_max = QLabel(f"{self._max_val:.0f}")
-        lbl_max.setStyleSheet("color: #ef4444; font-size: 9px; font-weight: 600;")
+        lbl_max.setStyleSheet("color: #ef4444; font-size: 9px; font-weight: 700; font-family: 'Geist Mono', monospace;")
         scale_row.addWidget(lbl_max)
         vbox.addLayout(scale_row)
 
@@ -102,16 +102,16 @@ class BarThermometerWidget(BaseWorkspaceWidget):
         # Color zone updates
         if val >= self._crit_val:
             self.bar.setStyleSheet("""
-                QProgressBar { background-color: #1e293b; border: 1px solid #ef4444; border-radius: 4px; }
-                QProgressBar::chunk { background-color: #ef4444; border-radius: 3px; }
+                QProgressBar { background-color: #060709; border: 1px solid #ef4444; border-radius: 1px; }
+                QProgressBar::chunk { background-color: #ef4444; border-radius: 1px; }
             """)
         elif val >= self._warn_val:
             self.bar.setStyleSheet("""
-                QProgressBar { background-color: #1e293b; border: 1px solid #f59e0b; border-radius: 4px; }
-                QProgressBar::chunk { background-color: #f59e0b; border-radius: 3px; }
+                QProgressBar { background-color: #060709; border: 1px solid #ffb829; border-radius: 1px; }
+                QProgressBar::chunk { background-color: #ffb829; border-radius: 1px; }
             """)
         else:
             self.bar.setStyleSheet("""
-                QProgressBar { background-color: #1e293b; border: 1px solid #334155; border-radius: 4px; }
-                QProgressBar::chunk { background-color: #10b981; border-radius: 3px; }
+                QProgressBar { background-color: #060709; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; }
+                QProgressBar::chunk { background-color: #10b981; border-radius: 1px; }
             """)

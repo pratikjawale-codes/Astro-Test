@@ -72,6 +72,11 @@ class PreFireReadinessEngine:
         available_disk_space_gb: Optional[float] = None,
         # 6. Acoustic Baseline
         prefire_acoustic_psd_db: Optional[float] = None,
+        # 7. Hardware Sync & Safety Watchdog (Phase 7.2)
+        daq_chassis_online: Optional[bool] = None,
+        tsn_jitter_us: Optional[float] = None,
+        active_alarms_count: Optional[int] = None,
+        plc_heartbeat_acknowledged: Optional[bool] = None,
     ) -> ReadinessEvaluationReport:
         """
         Executes a comprehensive, deterministic pre-fire readiness audit.
@@ -453,6 +458,105 @@ class PreFireReadinessEngine:
                     measured_value=f"{prefire_acoustic_psd_db:.1f}",
                     allowable_range=f"<= {self.config.max_prefire_acoustic_psd_db:.1f}",
                     unit="dB",
+                    detail=detail,
+                )
+            )
+
+        # ---------------------------------------------------------------------
+        # 7. Hardware Synchronization & Safety Watchdog Subsystem (Phase 7.2)
+        # ---------------------------------------------------------------------
+        if daq_chassis_online is not None:
+            daq_ok = bool(daq_chassis_online)
+            status = CheckStatus.PASS if daq_ok else CheckStatus.FAIL
+            detail = (
+                "Hardware DAQ chassis online and communicating over TSN bus"
+                if daq_ok
+                else "Hardware DAQ chassis offline or unreachable; test hold recommended"
+            )
+            if not daq_ok:
+                hold_reasons.append(detail)
+            items.append(
+                ReadinessCheckItem(
+                    check_id="CHK-DAQ-01",
+                    subsystem=ReadinessSubsystem.HARDWARE_SYNC,
+                    name="DAQ Chassis Online & Communicating",
+                    status=status,
+                    is_critical=True,
+                    measured_value="ONLINE" if daq_ok else "OFFLINE",
+                    allowable_range="ONLINE",
+                    unit="",
+                    detail=detail,
+                )
+            )
+
+        if tsn_jitter_us is not None:
+            tsn_ok = tsn_jitter_us <= self.config.max_tsn_jitter_us
+            status = CheckStatus.PASS if tsn_ok else CheckStatus.FAIL
+            detail = (
+                f"TSN clock synchronization jitter nominal ({tsn_jitter_us:.3f} us <= {self.config.max_tsn_jitter_us:.1f} us)"
+                if tsn_ok
+                else f"Excessive TSN clock synchronization jitter ({tsn_jitter_us:.3f} us > {self.config.max_tsn_jitter_us:.1f} us); packet timing unstable"
+            )
+            if not tsn_ok:
+                hold_reasons.append(detail)
+            items.append(
+                ReadinessCheckItem(
+                    check_id="CHK-TSN-01",
+                    subsystem=ReadinessSubsystem.HARDWARE_SYNC,
+                    name="TSN Synchronization Clock Jitter",
+                    status=status,
+                    is_critical=True,
+                    measured_value=f"{tsn_jitter_us:.3f}",
+                    allowable_range=f"<= {self.config.max_tsn_jitter_us:.1f}",
+                    unit="us",
+                    detail=detail,
+                )
+            )
+
+        if active_alarms_count is not None:
+            alarm_ok = active_alarms_count == 0
+            status = CheckStatus.PASS if alarm_ok else CheckStatus.FAIL
+            detail = (
+                "Zero active unacknowledged redline alarms across all channels"
+                if alarm_ok
+                else f"{active_alarms_count} active redline alarm(s) unacknowledged; resolve before countdown"
+            )
+            if not alarm_ok:
+                hold_reasons.append(detail)
+            items.append(
+                ReadinessCheckItem(
+                    check_id="CHK-ALARM-01",
+                    subsystem=ReadinessSubsystem.METROLOGY_INTEGRITY,
+                    name="Zero Active Redline Alarms",
+                    status=status,
+                    is_critical=True,
+                    measured_value=str(active_alarms_count),
+                    allowable_range="0",
+                    unit="alarms",
+                    detail=detail,
+                )
+            )
+
+        if plc_heartbeat_acknowledged is not None:
+            plc_ok = bool(plc_heartbeat_acknowledged)
+            status = CheckStatus.PASS if plc_ok else CheckStatus.FAIL
+            detail = (
+                "Hardware safety watchdog PLC heartbeat acknowledged by external safety PLC"
+                if plc_ok
+                else "Hardware safety watchdog PLC heartbeat not acknowledged or timed out (> 200 ms); abort loop active"
+            )
+            if not plc_ok:
+                hold_reasons.append(detail)
+            items.append(
+                ReadinessCheckItem(
+                    check_id="CHK-PLC-01",
+                    subsystem=ReadinessSubsystem.SAFETY_WATCHDOG,
+                    name="External PLC Watchdog Heartbeat Acknowledgment",
+                    status=status,
+                    is_critical=True,
+                    measured_value="ACKNOWLEDGED" if plc_ok else "TIMED_OUT",
+                    allowable_range="ACKNOWLEDGED",
+                    unit="",
                     detail=detail,
                 )
             )

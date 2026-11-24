@@ -13,7 +13,9 @@ import logging
 from datetime import datetime
 from typing import Any
 import numpy as np
+import pandas as pd
 from sklearn.ensemble import IsolationForest
+from sklearn.preprocessing import RobustScaler
 
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.ml import (
@@ -61,45 +63,53 @@ class FeatureExtractor:
         n = len(values)
         w = max(3, min(config.window_size, n))
 
-        # 1. Rolling statistics calculation
+        # 1. Rolling statistics calculation (Fully Vectorized O(n) via pandas and numpy)
         feature_dict: dict[str, np.ndarray] = {}
 
         if "value" in config.features:
             feature_dict["value"] = values
 
-        if "rolling_mean" in config.features or "rolling_std" in config.features or "rolling_rms" in config.features or "rolling_pk_to_pk" in config.features:
-            rolling_means = np.zeros(n, dtype=np.float64)
-            rolling_stds = np.zeros(n, dtype=np.float64)
-            rolling_rmss = np.zeros(n, dtype=np.float64)
-            rolling_pk_to_pks = np.zeros(n, dtype=np.float64)
-
-            for i in range(n):
-                start_idx = max(0, i - w + 1)
-                window_slice = values[start_idx : i + 1]
-                m = float(np.mean(window_slice))
-                rolling_means[i] = m
-                rolling_stds[i] = float(np.std(window_slice, ddof=1)) if len(window_slice) > 1 else 0.0
-                rolling_rmss[i] = float(np.sqrt(np.mean(window_slice**2)))
-                rolling_pk_to_pks[i] = float(np.ptp(window_slice)) if len(window_slice) > 1 else 0.0
+        needs_rolling = any(
+            f in config.features
+            for f in ("rolling_mean", "rolling_std", "rolling_rms", "rolling_pk_to_pk")
+        )
+        if needs_rolling:
+            series = pd.Series(values)
+            roll = series.rolling(window=w, min_periods=1)
 
             if "rolling_mean" in config.features:
-                feature_dict["rolling_mean"] = rolling_means
+                feature_dict["rolling_mean"] = roll.mean().to_numpy(dtype=np.float64)
+
             if "rolling_std" in config.features:
-                feature_dict["rolling_std"] = rolling_stds
+                feature_dict["rolling_std"] = (
+                    series.rolling(window=w, min_periods=2)
+                    .std(ddof=1)
+                    .fillna(0.0)
+                    .to_numpy(dtype=np.float64)
+                )
+
             if "rolling_rms" in config.features:
-                feature_dict["rolling_rms"] = rolling_rmss
+                sq_series = pd.Series(values**2)
+                feature_dict["rolling_rms"] = np.sqrt(
+                    sq_series.rolling(window=w, min_periods=1)
+                    .mean()
+                    .to_numpy(dtype=np.float64)
+                )
+
             if "rolling_pk_to_pk" in config.features:
-                feature_dict["rolling_pk_to_pk"] = rolling_pk_to_pks
+                feature_dict["rolling_pk_to_pk"] = (
+                    roll.max() - roll.min()
+                ).to_numpy(dtype=np.float64)
 
         if "rolling_slope" in config.features:
+            idx = np.arange(n)
+            start_idx = np.maximum(0, idx - w + 1)
+            valid = (idx - start_idx) >= 1
+            dt = timestamps_s - timestamps_s[start_idx]
+            dv = values - values[start_idx]
             slopes = np.zeros(n, dtype=np.float64)
-            for i in range(n):
-                start_idx = max(0, i - w + 1)
-                if i - start_idx >= 1:
-                    dt = timestamps_s[i] - timestamps_s[start_idx]
-                    slopes[i] = (values[i] - values[start_idx]) / dt if dt > 1e-9 else 0.0
-                else:
-                    slopes[i] = 0.0
+            mask = valid & (dt > 1e-9)
+            slopes[mask] = dv[mask] / dt[mask]
             feature_dict["rolling_slope"] = slopes
 
         # Assemble requested feature columns
@@ -144,13 +154,16 @@ class StatisticalBaselineDetector:
         if self.baseline_std < 1e-6:
             self.baseline_std = 1.0  # Prevent division by near-zero
 
-    def predict(self, evaluation_records: list[MeasurementRecord]) -> list[AnomalyScoreRecord]:
+    def predict(
+        self,
+        evaluation_records: list[MeasurementRecord],
+        operational_state_mask: np.ndarray | list[bool] | None = None,
+    ) -> list[AnomalyScoreRecord]:
         """Calculates point anomaly scores and flags deviations exceeding threshold."""
         if not evaluation_records:
             return []
 
         use_si = getattr(self.config, "use_canonical_si", False)
-        results: list[AnomalyScoreRecord] = []
         vals = np.array(
             [
                 (r.canonical_value if use_si and getattr(r, "canonical_value", None) is not None else r.engineering_value)
@@ -161,36 +174,39 @@ class StatisticalBaselineDetector:
         n = len(vals)
         w = max(3, min(self.config.window_size, n))
 
-        # Use fitted baseline if available, otherwise sliding window
+        # Use fitted baseline if available, otherwise sliding window (vectorized)
         use_fixed = self.baseline_mean is not None and self.baseline_std is not None
+        if use_fixed:
+            mu = self.baseline_mean
+            sigma = self.baseline_std if self.baseline_std >= 1e-6 else 1.0
+            z_scores = np.abs(vals - mu) / sigma
+        else:
+            s = pd.Series(vals)
+            mu = s.rolling(window=w, min_periods=1).mean().to_numpy(dtype=np.float64)
+            sigma = s.rolling(window=w, min_periods=2).std(ddof=1).fillna(1.0).to_numpy(dtype=np.float64)
+            sigma = np.where(sigma < 1e-6, 1.0, sigma)
+            z_scores = np.abs(vals - mu) / sigma
 
+        norm_scores = np.minimum(1.0, z_scores / (2.0 * self.config.z_threshold))
+        is_anomalies = z_scores >= self.config.z_threshold
+
+        if operational_state_mask is not None:
+            op_mask = np.asarray(operational_state_mask, dtype=bool)
+            if len(op_mask) == n:
+                is_anomalies = is_anomalies & op_mask
+                norm_scores = np.where(op_mask, norm_scores, np.minimum(norm_scores, 0.05))
+
+        results: list[AnomalyScoreRecord] = []
         for i, rec in enumerate(evaluation_records):
-            if use_fixed:
-                mu = self.baseline_mean
-                sigma = self.baseline_std
-            else:
-                start_idx = max(0, i - w + 1)
-                window = vals[start_idx : i + 1]
-                mu = float(np.mean(window))
-                sigma = float(np.std(window, ddof=1)) if len(window) > 1 else 1.0
-                if sigma < 1e-6:
-                    sigma = 1.0
-
-            rec_val = rec.canonical_value if use_si and getattr(rec, "canonical_value", None) is not None else rec.engineering_value
-            z_score = abs(rec_val - mu) / sigma
-            # Standardize normalized score to [0.0, 1.0] where 1.0 is highest anomaly confidence
-            norm_score = float(min(1.0, z_score / (2.0 * self.config.z_threshold)))
-            is_anomaly = bool(z_score >= self.config.z_threshold)
-
             results.append(
                 AnomalyScoreRecord(
                     run_id=rec.run_id,
                     channel_id=rec.channel_id,
                     sequence_number=rec.sequence_number,
                     timestamp=rec.source_timestamp,
-                    raw_score=float(z_score),
-                    normalized_score=norm_score,
-                    is_anomaly=is_anomaly,
+                    raw_score=float(z_scores[i]),
+                    normalized_score=float(norm_scores[i]),
+                    is_anomaly=bool(is_anomalies[i]),
                     model_name=self.config.model_name,
                     model_version=self.config.model_version,
                 )
@@ -211,6 +227,7 @@ class IsolationForestDetector:
             model_name="IsolationForest",
         )
         self.model: IsolationForest | None = None
+        self.scaler: RobustScaler | None = None
         self.feature_names: list[str] = []
         self._score_mean: float = 0.0
         self._score_std: float = 1.0
@@ -223,6 +240,12 @@ class IsolationForestDetector:
         X_train, self.feature_names = FeatureExtractor.extract_features(baseline_records, self.config)
         if len(X_train) < 5:
             raise ValueError(f"Insufficient baseline samples ({len(X_train)}) to fit Isolation Forest.")
+
+        if getattr(self.config, "use_robust_scaling", False):
+            self.scaler = RobustScaler()
+            X_train = self.scaler.fit_transform(X_train)
+        else:
+            self.scaler = None
 
         self.model = IsolationForest(
             n_estimators=self.config.n_estimators,
@@ -237,7 +260,11 @@ class IsolationForestDetector:
         self._score_mean = float(np.mean(scores))
         self._score_std = float(np.std(scores)) if len(scores) > 1 and np.std(scores) > 1e-6 else 1.0
 
-    def predict(self, evaluation_records: list[MeasurementRecord]) -> list[AnomalyScoreRecord]:
+    def predict(
+        self,
+        evaluation_records: list[MeasurementRecord],
+        operational_state_mask: np.ndarray | list[bool] | None = None,
+    ) -> list[AnomalyScoreRecord]:
         """Inferences on evaluation run and outputs anomaly scores and detection flags."""
         if not evaluation_records:
             return []
@@ -245,28 +272,33 @@ class IsolationForestDetector:
             raise RuntimeError("IsolationForestDetector must be fitted on baseline records before calling predict().")
 
         X_eval, _ = FeatureExtractor.extract_features(evaluation_records, self.config)
+        if self.scaler is not None:
+            X_eval = self.scaler.transform(X_eval)
+
         # scikit-learn: decision_function < 0 is anomaly, > 0 is inlier
         raw_decisions = self.model.decision_function(X_eval)
         preds = self.model.predict(X_eval)  # -1 = anomaly, 1 = normal
 
+        norm_scores = 1.0 / (1.0 + np.exp(10.0 * raw_decisions))
+        is_anomalies = (preds == -1)
+
+        if operational_state_mask is not None:
+            op_mask = np.asarray(operational_state_mask, dtype=bool)
+            if len(op_mask) == len(evaluation_records):
+                is_anomalies = is_anomalies & op_mask
+                norm_scores = np.where(op_mask, norm_scores, np.minimum(norm_scores, 0.05))
+
         results: list[AnomalyScoreRecord] = []
         for i, rec in enumerate(evaluation_records):
-            dec_score = float(raw_decisions[i])
-            # Sigmoid normalization mapping negative decisions to high anomaly scores [0, 1]
-            # When dec_score == 0 (boundary), norm_score = 0.5
-            # When dec_score < 0 (outlier), norm_score -> 1.0
-            norm_score = float(1.0 / (1.0 + np.exp(10.0 * dec_score)))
-            is_anomaly = bool(preds[i] == -1)
-
             results.append(
                 AnomalyScoreRecord(
                     run_id=rec.run_id,
                     channel_id=rec.channel_id,
                     sequence_number=rec.sequence_number,
                     timestamp=rec.source_timestamp,
-                    raw_score=dec_score,
-                    normalized_score=norm_score,
-                    is_anomaly=is_anomaly,
+                    raw_score=float(raw_decisions[i]),
+                    normalized_score=float(norm_scores[i]),
+                    is_anomaly=bool(is_anomalies[i]),
                     model_name=self.config.model_name,
                     model_version=self.config.model_version,
                 )

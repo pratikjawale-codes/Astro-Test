@@ -6,9 +6,11 @@ readme = "README.md"
 authors = [
     { name = "Pratik Jawale", email = "psjawale79@gmail.com" }
 ]
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
-    "pyside6>=6.8.0",
+    "pyside6>=6.8.0,<6.9.0",
+    "cryptography>=42.0.0",
     "pyqtgraph>=0.13.0",
     "pydantic>=2.7.0",
     "pint>=0.24.0",
@@ -20,7 +22,7 @@ dependencies = [
     "pytest>=8.0.0",
     "pytest-qt>=4.4.0",
     "scikit-learn>=1.4.0",
-    "pyarrow>=18.0.0,<20.0.0",
+    "pyarrow>=23.0.0",
     "asammdf>=8.8.0",
     "nidaqmx>=1.7.0",
 ]

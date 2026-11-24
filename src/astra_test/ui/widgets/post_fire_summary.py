@@ -45,28 +45,28 @@ class PostFireSummaryWidget(BaseWorkspaceWidget):
         top_bar.setSpacing(6)
 
         self.lbl_status = QLabel("HOT-FIRE COMPLETED // POST-TEST REDUCTION READY")
-        self.lbl_status.setStyleSheet("color: #38bdf8; font-size: 10px; font-weight: 800; letter-spacing: 0.5px;")
+        self.lbl_status.setStyleSheet("color: #ffb829; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; font-family: 'Geist Mono', monospace;")
         top_bar.addWidget(self.lbl_status)
         top_bar.addStretch(1)
 
-        self.btn_reanalyze = QPushButton("⟳ Analyze Run")
+        self.btn_reanalyze = QPushButton("⟳ Analyze Run +")
         self.btn_reanalyze.setStyleSheet("""
             QPushButton {
-                background-color: #1e293b; color: #f8fafc; border: 1px solid #475569;
-                border-radius: 4px; padding: 2px 8px; font-weight: 700; font-size: 10px;
+                background-color: #111111; color: #ffffff; border: 1px solid rgba(242, 242, 242, 0.18);
+                border-radius: 1px; padding: 2px 8px; font-weight: 700; font-size: 10px; font-family: 'Geist Mono', monospace;
             }
-            QPushButton:hover { background-color: #334155; color: #38bdf8; }
+            QPushButton:hover { background-color: #1a1a1a; color: #ffb829; border-color: #ffb829; }
         """)
         self.btn_reanalyze.clicked.connect(self.run_synthetic_analysis)
         top_bar.addWidget(self.btn_reanalyze)
 
-        self.btn_pdf = QPushButton("📄 Export PDF")
+        self.btn_pdf = QPushButton("📄 Export PDF +")
         self.btn_pdf.setStyleSheet("""
             QPushButton {
-                background-color: #0284c7; color: #ffffff; border: 1px solid #0369a1;
-                border-radius: 4px; padding: 2px 8px; font-weight: 700; font-size: 10px;
+                background-color: #ffb829; color: #000000; border: 1px solid #ffb829;
+                border-radius: 1px; padding: 2px 8px; font-weight: 700; font-size: 10px; font-family: 'Geist Mono', monospace;
             }
-            QPushButton:hover { background-color: #0369a1; }
+            QPushButton:hover { background-color: #e5a625; }
         """)
         self.btn_pdf.clicked.connect(self.export_pdf_report)
         top_bar.addWidget(self.btn_pdf)
@@ -75,25 +75,25 @@ class PostFireSummaryWidget(BaseWorkspaceWidget):
 
         # 2. Main KPI Grid
         container = QFrame()
-        container.setStyleSheet("background-color: #0b0f19; border: 1px solid #1e293b; border-radius: 6px; padding: 8px;")
+        container.setStyleSheet("background-color: #060709; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; padding: 8px;")
         grid = QGridLayout(container)
         grid.setSpacing(8)
 
-        grid.addWidget(self._make_card("TOTAL IMPULSE (I_tot)", "lbl_impulse", "0.0 kN·s", "#38bdf8"), 0, 0)
-        grid.addWidget(self._make_card("DELIVERED I_sp", "lbl_isp", "0.0 s", "#34d399"), 0, 1)
-        grid.addWidget(self._make_card("CHAR EXHAUST VEL (c*)", "lbl_cstar", "0.0 m/s", "#a78bfa"), 0, 2)
-        grid.addWidget(self._make_card("c* EFFICIENCY (η_c*)", "lbl_cstar_eff", "0.0 %", "#f59e0b"), 0, 3)
+        grid.addWidget(self._make_card("TOTAL IMPULSE (I_tot)", "lbl_impulse", "0.0 kN·s", "#00c0f0"), 0, 0)
+        grid.addWidget(self._make_card("DELIVERED I_sp", "lbl_isp", "0.0 s", "#10b981"), 0, 1)
+        grid.addWidget(self._make_card("CHAR EXHAUST VEL (c*)", "lbl_cstar", "0.0 m/s", "#e5bca3"), 0, 2)
+        grid.addWidget(self._make_card("c* EFFICIENCY (η_c*)", "lbl_cstar_eff", "0.0 %", "#ffb829"), 0, 3)
 
-        grid.addWidget(self._make_card("MEAN THRUST (F_z)", "lbl_thrust", "0.0 kN", "#38bdf8"), 1, 0)
-        grid.addWidget(self._make_card("THRUST COEFF (C_F)", "lbl_cf", "0.000", "#34d399"), 1, 1)
-        grid.addWidget(self._make_card("BURN / ACTION TIME", "lbl_time", "0.00 / 0.00 s", "#f8fafc"), 1, 2)
-        grid.addWidget(self._make_card("WATER HAMMER SURGE", "lbl_hammer", "+0.0 bar", "#f43f5e"), 1, 3)
+        grid.addWidget(self._make_card("MEAN THRUST (F_z)", "lbl_thrust", "0.0 kN", "#00c0f0"), 1, 0)
+        grid.addWidget(self._make_card("THRUST COEFF (C_F)", "lbl_cf", "0.000", "#10b981"), 1, 1)
+        grid.addWidget(self._make_card("BURN / ACTION TIME", "lbl_time", "0.00 / 0.00 s", "#f2f2f2"), 1, 2)
+        grid.addWidget(self._make_card("WATER HAMMER SURGE", "lbl_hammer", "+0.0 bar", "#ef4444"), 1, 3)
 
         layout.addWidget(container, 1)
 
         # 3. Footer Audit Strip
         self.footer_strip = QLabel("Ready. Certified numerical data reduction compliant with AIAA SP-016 & REQ-SAFE-001/002.")
-        self.footer_strip.setStyleSheet("color: #64748b; font-size: 9px; padding: 2px;")
+        self.footer_strip.setStyleSheet("color: #888888; font-size: 9px; padding: 2px; font-family: 'Geist Mono', monospace;")
         layout.addWidget(self.footer_strip)
 
         # Initial run
@@ -101,17 +101,17 @@ class PostFireSummaryWidget(BaseWorkspaceWidget):
 
     def _make_card(self, title: str, attr_name: str, init_val: str, color: str) -> QFrame:
         card = QFrame()
-        card.setStyleSheet("background-color: #0f172a; border: 1px solid #334155; border-radius: 4px; padding: 6px 8px;")
+        card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; padding: 6px 8px;")
         vbox = QVBoxLayout(card)
         vbox.setContentsMargins(0, 0, 0, 0)
         vbox.setSpacing(2)
 
         lbl_t = QLabel(title)
-        lbl_t.setStyleSheet("color: #64748b; font-size: 8px; font-weight: 700; letter-spacing: 0.5px;")
+        lbl_t.setStyleSheet("color: #888888; font-size: 8px; font-weight: 700; letter-spacing: 0.5px; font-family: 'Geist Mono', monospace;")
         vbox.addWidget(lbl_t)
 
         lbl_v = QLabel(init_val)
-        lbl_v.setStyleSheet(f"color: {color}; font-size: 13px; font-weight: 800; font-family: 'Consolas', monospace;")
+        lbl_v.setStyleSheet(f"color: {color}; font-size: 13px; font-weight: 800; font-family: 'Geist Mono', monospace;")
         setattr(self, attr_name, lbl_v)
         vbox.addWidget(lbl_v)
         return card

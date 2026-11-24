@@ -53,20 +53,20 @@ class SensorRegistryView(BasePlaceholderView):
 
         # 1. Header Card
         header_card = QFrame()
-        header_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        header_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         hc_layout = QVBoxLayout(header_card)
         hc_layout.setContentsMargins(12, 10, 12, 10)
         hc_layout.setSpacing(6)
 
         title = QLabel("SENSOR & CALIBRATION METROLOGY LEDGER")
-        title.setStyleSheet("color: #38bdf8; font-size: 14px; font-weight: 700; letter-spacing: 0.8px;")
+        title.setStyleSheet("color: #ffffff; font-size: 14px; font-weight: 700; letter-spacing: 0.8px;")
         hc_layout.addWidget(title)
 
         desc = QLabel(
             "Governing Requirements: REQ-VAL-002 (Calibration Traceability), REQ-DB-001 (SQLite Metrology Schema). "
             "Raw transducer voltages are preserved prior to engineering unit transformation."
         )
-        desc.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        desc.setStyleSheet("color: #898989; font-size: 11px;")
         desc.setWordWrap(True)
         hc_layout.addWidget(desc)
 
@@ -76,20 +76,20 @@ class SensorRegistryView(BasePlaceholderView):
             "and calibration certificates are synthetic mock fixtures for algorithmic testing. "
             "No physical NIST/ISO-17025 certification or factory calibration is asserted."
         )
-        synthetic_notice.setStyleSheet("background-color: #1e293b; color: #fbbf24; border: 1px solid #78350f; border-radius: 4px; padding: 6px 10px; font-size: 11px; font-weight: 600;")
+        synthetic_notice.setStyleSheet("background-color: rgba(255, 184, 41, 0.10); color: #ffb829; border: 1px solid #ffb829; border-radius: 1px; padding: 6px 10px; font-size: 11px; font-weight: 600; font-family: 'Geist Mono', monospace;")
         synthetic_notice.setWordWrap(True)
         hc_layout.addWidget(synthetic_notice)
         base_layout.addWidget(header_card)
 
         # 2. Registered Sensors Table
         table_card = QFrame()
-        table_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        table_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         tc_layout = QVBoxLayout(table_card)
         tc_layout.setContentsMargins(12, 10, 12, 10)
         tc_layout.setSpacing(8)
 
         tbl_title = QLabel("ACTIVE TRANSDUCERS & CALIBRATION POLYNOMIALS (BACKED BY SQLITE)")
-        tbl_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        tbl_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;")
         tc_layout.addWidget(tbl_title)
 
         self.table = QTableWidget()
@@ -100,19 +100,20 @@ class SensorRegistryView(BasePlaceholderView):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                border-radius: 6px;
-                gridline-color: #1f2937;
-                color: #e2e8f0;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                color: #ededed;
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #111111;
+                color: #898989;
                 font-weight: 700;
                 padding: 6px;
-                border: 1px solid #1f2937;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
 
@@ -121,13 +122,13 @@ class SensorRegistryView(BasePlaceholderView):
 
         # 3. Metrological Integrity Notice Card
         notice_card = QFrame()
-        notice_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        notice_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         nc_layout = QVBoxLayout(notice_card)
         nc_layout.setContentsMargins(12, 10, 12, 10)
         nc_layout.setSpacing(6)
 
         nc_title = QLabel("CALIBRATION IMMUTABILITY & AUDIT PROVENANCE (REQ-VAL-002)")
-        nc_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        nc_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;")
         nc_layout.addWidget(nc_title)
 
         nc_desc = QLabel(
@@ -135,7 +136,7 @@ class SensorRegistryView(BasePlaceholderView):
             "• Dual-Field Storage: Raw ADC voltage (V) and derived physical values are stored side-by-side in SQLite measurements_raw.\n"
             "• Illustrative Fixtures: All calibration records shown are deterministic synthetic fixtures. Physical hardware integration requires verified NIST/ISO-17025 certificates."
         )
-        nc_desc.setStyleSheet("color: #94a3b8; font-size: 11px; line-height: 1.5;")
+        nc_desc.setStyleSheet("color: #898989; font-size: 11px; line-height: 1.5;")
         nc_layout.addWidget(nc_desc)
         base_layout.addWidget(notice_card)
 

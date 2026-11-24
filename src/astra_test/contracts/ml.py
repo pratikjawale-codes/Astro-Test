@@ -84,6 +84,7 @@ class MLModelConfig(BaseModel):
     n_estimators: int = Field(default=100, ge=10, le=500, description="Number of isolation trees")
     random_state: int = Field(default=42, description="Deterministic seed for reproducibility")
     use_canonical_si: bool = Field(default=False, description="Whether to extract and evaluate on canonical SI values")
+    use_robust_scaling: bool = Field(default=False, description="Whether to scale features with RobustScaler prior to model fitting")
 
 
 class AnomalyScoreRecord(BaseModel):

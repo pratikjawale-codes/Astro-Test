@@ -260,6 +260,7 @@ def test_main_window_status_bar_alarm_summary(qapp: QApplication, tmp_path: Path
 
     # Initial nominal state
     coordinator._emit_alarm_summary()
+    qapp.processEvents()
     assert "0 ACTIVE (NOMINAL)" in window.lbl_alarms.text()
 
     # Trigger a warning alarm
@@ -279,6 +280,7 @@ def test_main_window_status_bar_alarm_summary(qapp: QApplication, tmp_path: Path
     )
     coordinator.alarm_engine._events_by_id[e_warn.event_id] = e_warn
     coordinator._emit_alarm_summary()
+    qapp.processEvents()
 
     assert "1 ACTIVE (0 CRIT, 1 WARN)" in window.lbl_alarms.text()
 
@@ -298,6 +300,7 @@ def test_main_window_status_bar_alarm_summary(qapp: QApplication, tmp_path: Path
     )
     coordinator.alarm_engine._events_by_id[e_crit.event_id] = e_crit
     coordinator._emit_alarm_summary()
+    qapp.processEvents()
 
     assert "2 ACTIVE (1 CRIT, 1 WARN)" in window.lbl_alarms.text()
 

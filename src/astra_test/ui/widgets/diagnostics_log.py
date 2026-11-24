@@ -32,7 +32,7 @@ class DiagnosticsLogWidget(BaseWorkspaceWidget):
         search_bar.addWidget(QLabel("Filter:"))
         self.txt_filter = QLineEdit()
         self.txt_filter.setPlaceholderText("Filter by action or actor...")
-        self.txt_filter.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; padding: 2px 6px; font-size: 10px;")
+        self.txt_filter.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25); border-radius: 1px; padding: 2px 6px; font-size: 10px;")
         self.txt_filter.textChanged.connect(self._refresh_logs)
         search_bar.addWidget(self.txt_filter)
         layout.addLayout(search_bar)
@@ -41,20 +41,22 @@ class DiagnosticsLogWidget(BaseWorkspaceWidget):
         self.table.setHorizontalHeaderLabels(["Timestamp (UTC)", "Action", "Actor", "Object ID"])
         self.table.setStyleSheet("""
             QTableWidget {
-                background-color: #0b0f19;
-                color: #f8fafc;
-                gridline-color: #1e293b;
-                border: 1px solid #1e293b;
+                background-color: #060709;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                border: 1px solid rgba(242, 242, 242, 0.18);
                 font-size: 10px;
-                font-family: 'Consolas', monospace;
+                font-family: 'Geist Mono', 'Consolas', monospace;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #141414;
+                color: #898989;
                 padding: 4px;
-                border: none;
+                border: 1px solid rgba(242, 242, 242, 0.12);
+                font-family: 'Switzer', sans-serif;
                 font-weight: 700;
-                font-size: 9px;
+                font-size: 9.5px;
+                text-transform: uppercase;
             }
         """)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -72,7 +74,11 @@ class DiagnosticsLogWidget(BaseWorkspaceWidget):
         if not self.coordinator or not hasattr(self.coordinator, "repository"):
             return
 
-        logs = self.coordinator.repository.get_audit_logs(limit=50)
+        try:
+            logs = self.coordinator.repository.get_audit_logs(limit=50)
+        except Exception:
+            return
+
         search = self.txt_filter.text().lower().strip()
 
         filtered = [
@@ -99,3 +105,8 @@ class DiagnosticsLogWidget(BaseWorkspaceWidget):
 
     def on_refresh(self) -> None:
         self._refresh_logs()
+
+    def closeEvent(self, event) -> None:
+        if hasattr(self, "_timer") and self._timer.isActive():
+            self._timer.stop()
+        super().closeEvent(event)

@@ -41,59 +41,100 @@ class RunControlWidget(QFrame):
         self.setObjectName("runControlCard")
         self.setStyleSheet("""
             #runControlCard {
-                background-color: #111827;
-                border: 1px solid #1f2937;
-                border-radius: 8px;
+                background-color: #111111;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-radius: 1px;
                 padding: 10px 16px;
             }
             #runTitle {
-                color: #f8fafc;
+                color: #ffffff;
                 font-size: 16px;
                 font-weight: 700;
+                letter-spacing: -0.2px;
             }
             #runIdLabel {
-                color: #64748b;
+                color: #898989;
                 font-size: 11px;
-                font-family: 'Consolas', monospace;
+                font-family: 'Geist Mono', 'Consolas', monospace;
             }
             #missionTimer {
-                color: #38bdf8;
-                font-size: 24px;
+                color: #ffb829;
+                font-size: 26px;
                 font-weight: 800;
-                font-family: 'Consolas', monospace;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                letter-spacing: 1px;
             }
             QPushButton.controlBtn {
-                border-radius: 6px;
-                padding: 8px 16px;
-                font-weight: 700;
-                font-size: 12px;
+                border-radius: 1px;
+                padding: 7px 16px;
+                font-weight: 600;
+                font-size: 11.5px;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
             }
             #btnStart {
-                background-color: #059669;
-                color: #ffffff;
-                border: none;
+                background-color: rgba(255, 184, 41, 0.10);
+                color: #ffb829;
+                border: 1px solid #ffb829;
             }
-            #btnStart:hover { background-color: #10b981; }
-            #btnStart:pressed { background-color: #047857; padding-top: 10px; padding-left: 18px; }
-            #btnStart:disabled { background-color: #1f2937; color: #475569; }
+            #btnStart:hover {
+                background-color: #ffb829;
+                color: #000000;
+                font-weight: 700;
+            }
+            #btnStart:pressed {
+                background-color: #d97706;
+                color: #000000;
+                padding-top: 8px;
+            }
+            #btnStart:disabled {
+                background-color: rgba(255, 255, 255, 0.02);
+                border: 1px solid rgba(242, 242, 242, 0.10);
+                color: #5e5e5e;
+            }
 
             #btnPause {
-                background-color: #d97706;
-                color: #ffffff;
-                border: none;
+                background-color: rgba(227, 227, 227, 0.05);
+                color: #ededed;
+                border: 1px solid rgba(242, 242, 242, 0.35);
             }
-            #btnPause:hover { background-color: #f59e0b; }
-            #btnPause:pressed { background-color: #b45309; padding-top: 10px; padding-left: 18px; }
-            #btnPause:disabled { background-color: #1f2937; color: #475569; }
+            #btnPause:hover {
+                background-color: rgba(255, 255, 255, 0.12);
+                border-color: #ffffff;
+                color: #ffffff;
+            }
+            #btnPause:pressed {
+                background-color: rgba(255, 184, 41, 0.15);
+                border-color: #ffb829;
+                color: #ffb829;
+                padding-top: 8px;
+            }
+            #btnPause:disabled {
+                background-color: rgba(255, 255, 255, 0.02);
+                border: 1px solid rgba(242, 242, 242, 0.10);
+                color: #5e5e5e;
+            }
 
             #btnStop {
+                background-color: rgba(220, 38, 38, 0.08);
+                color: #f87171;
+                border: 1px solid #dc2626;
+            }
+            #btnStop:hover {
                 background-color: #dc2626;
                 color: #ffffff;
-                border: none;
+                font-weight: 700;
             }
-            #btnStop:hover { background-color: #ef4444; }
-            #btnStop:pressed { background-color: #b91c1c; padding-top: 10px; padding-left: 18px; }
-            #btnStop:disabled { background-color: #1f2937; color: #475569; }
+            #btnStop:pressed {
+                background-color: #991b1b;
+                color: #ffffff;
+                padding-top: 8px;
+            }
+            #btnStop:disabled {
+                background-color: rgba(255, 255, 255, 0.02);
+                border: 1px solid rgba(242, 242, 242, 0.10);
+                color: #5e5e5e;
+            }
         """)
 
         layout = QHBoxLayout(self)
@@ -121,7 +162,7 @@ class RunControlWidget(QFrame):
         self.lbl_timer.setObjectName("missionTimer")
         self.lbl_status_badge = QLabel("CONFIGURED")
         self.lbl_status_badge.setStyleSheet(
-            "background-color: #334155; color: #94a3b8; border-radius: 3px; padding: 2px 6px; font-weight: 700; font-size: 10px;"
+            "border: 1px solid rgba(242, 242, 242, 0.25); color: #898989; background-color: #141414; border-radius: 1px; padding: 2px 8px; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 10px;"
         )
         self.lbl_status_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         timer_layout.addWidget(self.lbl_timer)
@@ -134,9 +175,9 @@ class RunControlWidget(QFrame):
         stats_layout = QVBoxLayout()
         stats_layout.setSpacing(2)
         self.lbl_samples_count = QLabel("Samples: 0")
-        self.lbl_samples_count.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        self.lbl_samples_count.setStyleSheet("color: #ededed; font-family: 'Geist Mono', monospace; font-size: 11px;")
         self.lbl_defects_count = QLabel("Defects / Missing: 0")
-        self.lbl_defects_count.setStyleSheet("color: #64748b; font-size: 11px;")
+        self.lbl_defects_count.setStyleSheet("color: #888888; font-family: 'Geist Mono', monospace; font-size: 11px;")
         stats_layout.addWidget(self.lbl_samples_count)
         stats_layout.addWidget(self.lbl_defects_count)
         layout.addLayout(stats_layout)
@@ -147,7 +188,7 @@ class RunControlWidget(QFrame):
         btn_layout = QHBoxLayout()
         btn_layout.setSpacing(8)
 
-        self.btn_start = QPushButton("START RECORDING")
+        self.btn_start = QPushButton("START RECORDING +")
         self.btn_start.setObjectName("btnStart")
         self.btn_start.setProperty("class", "controlBtn")
         self.btn_start.clicked.connect(self._on_start_clicked)
@@ -160,7 +201,7 @@ class RunControlWidget(QFrame):
         self.btn_pause.clicked.connect(self._on_pause_clicked)
         btn_layout.addWidget(self.btn_pause)
 
-        self.btn_stop = QPushButton("STOP RUN")
+        self.btn_stop = QPushButton("STOP RUN +")
         self.btn_stop.setObjectName("btnStop")
         self.btn_stop.setProperty("class", "controlBtn")
         self.btn_stop.setEnabled(False)
@@ -181,7 +222,7 @@ class RunControlWidget(QFrame):
 
         if new_state == RunState.RUNNING:
             self.lbl_status_badge.setStyleSheet(
-                "background-color: #064e3b; color: #34d399; border-radius: 3px; padding: 2px 6px; font-weight: 700; font-size: 10px;"
+                "border: 1px solid #10b981; color: #10b981; background-color: rgba(16, 185, 129, 0.12); border-radius: 1px; padding: 2px 8px; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 10px;"
             )
             self.btn_start.setEnabled(False)
             self.btn_pause.setEnabled(True)
@@ -193,17 +234,17 @@ class RunControlWidget(QFrame):
 
         elif new_state == RunState.PAUSED:
             self.lbl_status_badge.setStyleSheet(
-                "background-color: #78350f; color: #fbbf24; border-radius: 3px; padding: 2px 6px; font-weight: 700; font-size: 10px;"
+                "border: 1px solid #ffb829; color: #ffb829; background-color: rgba(255, 184, 41, 0.12); border-radius: 1px; padding: 2px 8px; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 10px;"
             )
             self.btn_pause.setText("RESUME")
             self.btn_pause.setEnabled(True)
 
         elif new_state in (RunState.COMPLETED, RunState.ABORTED):
             self.lbl_status_badge.setStyleSheet(
-                "background-color: #1e293b; color: #94a3b8; border-radius: 3px; padding: 2px 6px; font-weight: 700; font-size: 10px;"
+                "border: 1px solid rgba(242, 242, 242, 0.25); color: #898989; background-color: #141414; border-radius: 1px; padding: 2px 8px; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 10px;"
             )
             self.btn_start.setEnabled(True)
-            self.btn_start.setText("NEW RUN")
+            self.btn_start.setText("NEW RUN +")
             self.btn_pause.setEnabled(False)
             self.btn_stop.setEnabled(False)
             self._timer.stop()

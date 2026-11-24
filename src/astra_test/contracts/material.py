@@ -28,6 +28,8 @@ class MaterialFamily(str, Enum):
     COPPER_ALLOY = "COPPER_ALLOY"
     NICKEL_ALLOY = "NICKEL_ALLOY"
     TITANIUM_ALLOY = "TITANIUM_ALLOY"
+    REFRACTORY_METAL = "REFRACTORY_METAL"
+    PROPELLANT_FLUID = "PROPELLANT_FLUID"
     POLYMER = "POLYMER"
     CERAMIC = "CERAMIC"
     COMPOSITE = "COMPOSITE"
@@ -65,6 +67,11 @@ class MaterialPropertyType(str, Enum):
     THERMAL_CONDUCTIVITY = "thermal_conductivity"
     SPECIFIC_HEAT = "specific_heat"
     ELECTRICAL_CONDUCTIVITY = "electrical_conductivity"
+    MELTING_POINT = "melting_point"
+    BOILING_POINT = "boiling_point"
+    THERMAL_DIFFUSIVITY = "thermal_diffusivity"
+    EMISSIVITY = "emissivity"
+    FRACTURE_TOUGHNESS = "fracture_toughness"
 
 
 class MaterialPropertyRecord(BaseModel):

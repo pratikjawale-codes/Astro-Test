@@ -69,7 +69,7 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
         channels = self.channel_ids or ["PC_DYNAMIC", "INJ_OX_DYN", "ACCEL_AXIAL", "ACOUSTIC_MIC"]
         self.cb_channel.addItems(channels)
         self.cb_channel.setCurrentText(self.target_channel)
-        self.cb_channel.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; font-size: 10px; padding: 2px 4px;")
+        self.cb_channel.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; font-family: 'Geist Mono', monospace; font-size: 10px; padding: 2px 4px;")
         self.cb_channel.currentTextChanged.connect(self._on_channel_changed)
         ctrl_bar.addWidget(self.cb_channel)
 
@@ -78,7 +78,7 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
         self.cb_nfft = QComboBox()
         self.cb_nfft.addItems(["512", "1024", "2048"])
         self.cb_nfft.setCurrentText(str(self._nfft))
-        self.cb_nfft.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; font-size: 10px; padding: 2px 4px;")
+        self.cb_nfft.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; font-family: 'Geist Mono', monospace; font-size: 10px; padding: 2px 4px;")
         self.cb_nfft.currentTextChanged.connect(self._on_nfft_changed)
         ctrl_bar.addWidget(self.cb_nfft)
 
@@ -87,14 +87,14 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
         self.cb_lut = QComboBox()
         self.cb_lut.addItems(["inferno", "viridis", "magma", "plasma"])
         self.cb_lut.setCurrentText(self._colormap_name)
-        self.cb_lut.setStyleSheet("background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; font-size: 10px; padding: 2px 4px;")
+        self.cb_lut.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; font-family: 'Geist Mono', monospace; font-size: 10px; padding: 2px 4px;")
         self.cb_lut.currentTextChanged.connect(self._on_lut_changed)
         ctrl_bar.addWidget(self.cb_lut)
 
         # Instability Overlay Toggle
         self.chk_overlay = QCheckBox("Bands")
         self.chk_overlay.setChecked(True)
-        self.chk_overlay.setStyleSheet("color: #94a3b8; font-size: 10px;")
+        self.chk_overlay.setStyleSheet("color: #888888; font-size: 10px; font-family: 'Geist Mono', monospace;")
         self.chk_overlay.toggled.connect(self._on_overlay_toggled)
         ctrl_bar.addWidget(self.chk_overlay)
 
@@ -102,13 +102,13 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
 
         # Live Peak KPI readout
         self.lbl_peak_kpi = QLabel("Peak: --- Hz (--- dB)")
-        self.lbl_peak_kpi.setStyleSheet("color: #38bdf8; font-weight: 700; font-size: 10px;")
+        self.lbl_peak_kpi.setStyleSheet("color: #ffb829; font-weight: 700; font-size: 10px; font-family: 'Geist Mono', monospace;")
         ctrl_bar.addWidget(self.lbl_peak_kpi)
 
         # Regime Badge
         self.lbl_regime_badge = QLabel("STABLE")
         self.lbl_regime_badge.setStyleSheet(
-            "background-color: #064e3b; color: #34d399; font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 3px;"
+            "background-color: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;"
         )
         ctrl_bar.addWidget(self.lbl_regime_badge)
 
@@ -116,14 +116,14 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
 
         # 2. Main Plot Splitter: Waterfall (Left 80%) + Live Slice (Right 20%)
         splitter = QSplitter(Qt.Horizontal)
-        splitter.setStyleSheet("QSplitter::handle { background-color: #334155; }")
+        splitter.setStyleSheet("QSplitter::handle { background-color: rgba(242, 242, 242, 0.15); }")
 
         # Left: Spectrogram Waterfall PlotWidget
         self.waterfall_plot = pg.PlotWidget()
-        self.waterfall_plot.setBackground("#0b0f19")
-        self.waterfall_plot.showGrid(x=True, y=True, alpha=0.2)
-        self.waterfall_plot.getAxis("bottom").setPen("#64748b")
-        self.waterfall_plot.getAxis("left").setPen("#64748b")
+        self.waterfall_plot.setBackground("#050505")
+        self.waterfall_plot.showGrid(x=True, y=True, alpha=0.18)
+        self.waterfall_plot.getAxis("bottom").setPen("#444444")
+        self.waterfall_plot.getAxis("left").setPen("#444444")
         self.waterfall_plot.setLabel("bottom", "Time Window", units="s")
         self.waterfall_plot.setLabel("left", "Frequency", units="kHz")
 
@@ -135,16 +135,16 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
         self.line_chug = pg.InfiniteLine(
             pos=0.15,
             angle=0,
-            pen=pg.mkPen("#f59e0b", width=1.2, style=Qt.DashLine),
+            pen=pg.mkPen("#ffb829", width=1.2, style=Qt.DashLine),
             label="Chug (150 Hz)",
-            labelOpts={"position": 0.05, "color": "#f59e0b", "fill": (15, 23, 42, 180)},
+            labelOpts={"position": 0.05, "color": "#ffb829", "fill": (15, 23, 42, 180)},
         )
         self.line_buzz = pg.InfiniteLine(
             pos=1.0,
             angle=0,
-            pen=pg.mkPen("#ea580c", width=1.2, style=Qt.DashLine),
+            pen=pg.mkPen("#f97316", width=1.2, style=Qt.DashLine),
             label="Buzz (1 kHz)",
-            labelOpts={"position": 0.05, "color": "#ea580c", "fill": (15, 23, 42, 180)},
+            labelOpts={"position": 0.05, "color": "#f97316", "fill": (15, 23, 42, 180)},
         )
         self.waterfall_plot.addItem(self.line_chug)
         self.waterfall_plot.addItem(self.line_buzz)
@@ -153,19 +153,19 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
 
         # Right: Instantaneous Slice PSD Profile
         self.slice_plot = pg.PlotWidget()
-        self.slice_plot.setBackground("#0f172a")
-        self.slice_plot.showGrid(x=True, y=True, alpha=0.2)
-        self.slice_plot.getAxis("bottom").setPen("#64748b")
-        self.slice_plot.getAxis("left").setPen("#64748b")
+        self.slice_plot.setBackground("#050505")
+        self.slice_plot.showGrid(x=True, y=True, alpha=0.18)
+        self.slice_plot.getAxis("bottom").setPen("#444444")
+        self.slice_plot.getAxis("left").setPen("#444444")
         self.slice_plot.setLabel("bottom", "PSD", units="dB")
         self.slice_plot.setLabel("left", "Freq", units="kHz")
         self.slice_plot.setXRange(self._db_min, self._db_max)
         self.slice_plot.setYRange(0.0, self._freq_max_hz / 1000.0)
 
         self.curve_slice = self.slice_plot.plot(
-            pen=pg.mkPen("#38bdf8", width=1.5),
+            pen=pg.mkPen("#ffb829", width=1.5),
             fillLevel=self._db_min,
-            brush=pg.mkBrush(56, 189, 248, 40),
+            brush=pg.mkBrush(255, 184, 41, 40),
         )
         splitter.addWidget(self.slice_plot)
         splitter.setStretchFactor(0, 4)
@@ -258,13 +258,13 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
             regime = latest.dominant_regime
             self.lbl_regime_badge.setText(regime)
             if regime == "CHUGGING":
-                self.lbl_regime_badge.setStyleSheet("background-color: #78350f; color: #fbbf24; font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 3px;")
+                self.lbl_regime_badge.setStyleSheet("background-color: rgba(255, 184, 41, 0.12); color: #ffb829; border: 1px solid rgba(255, 184, 41, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
             elif regime == "BUZZING":
-                self.lbl_regime_badge.setStyleSheet("background-color: #7c2d12; color: #fb923c; font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 3px;")
+                self.lbl_regime_badge.setStyleSheet("background-color: rgba(249, 115, 22, 0.12); color: #f97316; border: 1px solid rgba(249, 115, 22, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
             elif regime == "SCREECH":
-                self.lbl_regime_badge.setStyleSheet("background-color: #7f1d1d; color: #f87171; font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 3px;")
+                self.lbl_regime_badge.setStyleSheet("background-color: rgba(239, 68, 68, 0.12); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
             else:
-                self.lbl_regime_badge.setStyleSheet("background-color: #064e3b; color: #34d399; font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 3px;")
+                self.lbl_regime_badge.setStyleSheet("background-color: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
 
     def _on_channel_changed(self, new_channel: str) -> None:
         if new_channel and new_channel != self.target_channel:

@@ -27,14 +27,14 @@ class ScopeTriggerViewWidget(BaseWorkspaceWidget):
         meta_bar = QHBoxLayout()
         meta_bar.setContentsMargins(0, 0, 0, 2)
         self.lbl_meta = QLabel("TRIGGER: RISING_EDGE • THRESHOLD: 4500.0 • PRE: 200 • POST: 300")
-        self.lbl_meta.setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: 700;")
+        self.lbl_meta.setStyleSheet("color: #ffb829; font-size: 10px; font-weight: 700; font-family: 'Geist Mono', monospace;")
         meta_bar.addWidget(self.lbl_meta)
         meta_bar.addStretch(1)
         layout.addLayout(meta_bar)
 
         self.plot_widget = pg.PlotWidget()
-        self.plot_widget.setBackground("#0f172a")
-        self.plot_widget.showGrid(x=True, y=True, alpha=0.25)
+        self.plot_widget.setBackground("#050505")
+        self.plot_widget.showGrid(x=True, y=True, alpha=0.18)
         self.plot_widget.setLabel("bottom", "Sample Index Relative to Trigger", units="samples")
         self.plot_widget.setLabel("left", "Signal Value")
 
@@ -43,10 +43,10 @@ class ScopeTriggerViewWidget(BaseWorkspaceWidget):
         self.plot_widget.addItem(self.v_line)
 
         # Trigger Threshold horizontal line
-        self.h_line = pg.InfiniteLine(pos=4500.0, angle=0, pen=pg.mkPen("#f59e0b", width=1.0, style=pg.QtCore.Qt.DotLine))
+        self.h_line = pg.InfiniteLine(pos=4500.0, angle=0, pen=pg.mkPen("#ffb829", width=1.0, style=pg.QtCore.Qt.DotLine))
         self.plot_widget.addItem(self.h_line)
 
-        self.curve = self.plot_widget.plot(pen=pg.mkPen("#38bdf8", width=1.5))
+        self.curve = self.plot_widget.plot(pen=pg.mkPen("#ffb829", width=1.5))
         layout.addWidget(self.plot_widget, 1)
 
         self._render_sample_trigger()

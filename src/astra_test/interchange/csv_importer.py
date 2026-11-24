@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import logging
+import math
 from pathlib import Path
 import re
 from typing import Any
@@ -22,11 +23,12 @@ from astra_test.contracts.channel import ChannelConfig
 from astra_test.contracts.interchange import InterchangeLossReport
 from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
 from astra_test.contracts.quality_status import QualityFlag, QualityStatus
+from astra_test.analytics.channel_router import ChannelRole, ChannelRouter
 
 logger = logging.getLogger("astra_test.interchange.csv_importer")
 
-MAX_CSV_FILE_SIZE_BYTES: int = 100 * 1024 * 1024  # 100 MB safety limit
-MAX_CSV_ROW_COUNT: int = 500_000                  # 500,000 rows
+MAX_CSV_FILE_SIZE_BYTES: int = 500 * 1024 * 1024  # 500 MB safety limit
+MAX_CSV_ROW_COUNT: int = 1_000_000                # 1,000,000 rows (10 lakh rows)
 
 
 class CsvFormatProfile(BaseModel):
@@ -46,6 +48,9 @@ class CsvFormatProfile(BaseModel):
     channel_units: dict[str, str] = Field(default_factory=dict, description="Detected or parsed engineering units per channel")
     estimated_sample_rate_hz: float | None = Field(None, description="Estimated sampling rate derived from timestamp diffs")
     header_row_index: int = Field(default=0, description="0-based row index containing column headers")
+    preamble_lines: list[str] = Field(default_factory=list, description="Extracted metadata preamble or comment lines")
+    nyquist_warning: str | None = Field(None, description="Nyquist acoustic bandwidth advisory")
+    is_synthetic_timestamp: bool = Field(default=False, description="True if timestamp is synthetically reconstructed")
 
 
 class CsvImportPreview(BaseModel):
@@ -82,12 +87,34 @@ class CsvImporter:
         re.compile(r"^timestamp.*", re.IGNORECASE),
         re.compile(r"^datetime.*", re.IGNORECASE),
         re.compile(r"^t_?s.*", re.IGNORECASE),
+        re.compile(r"^t_?sec.*", re.IGNORECASE),
+        re.compile(r"^t_?ms.*", re.IGNORECASE),
         re.compile(r"^date.*", re.IGNORECASE),
         re.compile(r"^epoch.*", re.IGNORECASE),
         re.compile(r"^t$", re.IGNORECASE),
+        re.compile(r"^elapsed.*", re.IGNORECASE),
+        re.compile(r"^rel.*time.*", re.IGNORECASE),
+        re.compile(r"^seconds?.*", re.IGNORECASE),
+        re.compile(r"^sec.*", re.IGNORECASE),
+        re.compile(r"^ms$", re.IGNORECASE),
+        re.compile(r"^millisec.*", re.IGNORECASE),
+        re.compile(r"^scan.*", re.IGNORECASE),
+        re.compile(r"^sample.*", re.IGNORECASE),
+        re.compile(r"^index$", re.IGNORECASE),
+        re.compile(r"^clock.*", re.IGNORECASE),
+        re.compile(r"^tick.*", re.IGNORECASE),
+        re.compile(r"^step$", re.IGNORECASE),
     ]
 
     UNIT_EXTRACTION_PATTERN = re.compile(r"[\[\(\/\_]([a-zA-Z0-9\/\^\-\.\%°]+)[\]\)]?$")
+
+    KNOWN_ENGINEERING_UNITS = {
+        "bar", "mbar", "kpa", "mpa", "pa", "psi", "atm", "torr",
+        "c", "k", "f", "degc", "degf", "°c", "°f",
+        "g", "m/s2", "m/s^2", "m/s²", "mm/s",
+        "kn", "n", "lbf", "kg/s", "g/s", "l/min", "l/s", "gpm",
+        "v", "mv", "ma", "a", "hz", "khz", "rpm", "%", "rad/s"
+    }
 
     @staticmethod
     def compute_file_sha256(path: Path | str) -> str:
@@ -99,10 +126,15 @@ class CsvImporter:
         return hasher.hexdigest()
 
     @classmethod
-    def detect_format(cls, file_path: Path | str) -> CsvFormatProfile:
+    def detect_format(
+        cls,
+        file_path: Path | str,
+        alias_map: dict[str, str] | None = None,
+    ) -> CsvFormatProfile:
         """
         Inspects file headers and initial rows to determine delimiter,
-        encoding, wide vs tall layout, timestamp column, and channel headers.
+        encoding, wide vs tall layout, timestamp column, channel headers,
+        and applies optional hardware alias mapping.
         """
         path = Path(file_path)
         if not path.exists():
@@ -116,7 +148,7 @@ class CsvImporter:
         encoding = "utf-8"
         raw_sample = b""
         with open(path, "rb") as f:
-            raw_sample = f.read(8192)
+            raw_sample = f.read(65536)
 
         if raw_sample.startswith(b"\xef\xbb\xbf"):
             encoding = "utf-8-sig"
@@ -127,24 +159,64 @@ class CsvImporter:
             except UnicodeDecodeError:
                 encoding = "latin-1"
 
-        # 2. Decode text sample and detect delimiter
+        # 2. Decode text sample, detect preamble lines, header row index, and delimiter
         sample_text = raw_sample.decode(encoding, errors="replace")
-        lines = [line.strip() for line in sample_text.splitlines() if line.strip()]
-        if not lines:
+        all_raw_lines = sample_text.splitlines()
+        if not all_raw_lines or not any(l.strip() for l in all_raw_lines):
             raise ValueError(f"CSV file is empty: {path.name}")
 
-        first_line = lines[0]
         delimiters = [",", ";", "\t", "|"]
+        preamble_lines: list[str] = []
+        header_row_index = 0
         delimiter = ","
-        max_col_count = 0
-        for d in delimiters:
-            cols = [c.strip() for c in first_line.split(d)]
-            if len(cols) > max_col_count:
-                max_col_count = len(cols)
-                delimiter = d
+        best_col_count = 1
 
-        # 3. Parse headers and disambiguate
-        reader = csv.reader(io.StringIO(sample_text), delimiter=delimiter)
+        # Multi-line inspection to separate preamble comments/metadata from tabular data
+        for line_idx, raw_line in enumerate(all_raw_lines[:100]):
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            if stripped.startswith(("#", "//", "--", "/*")):
+                preamble_lines.append(stripped)
+                continue
+
+            # Test delimiter splitting on this line
+            line_best_d = ","
+            line_max_cols = 1
+            for d in delimiters:
+                parts = [c.strip() for c in stripped.split(d)]
+                if len(parts) > line_max_cols:
+                    line_max_cols = len(parts)
+                    line_best_d = d
+
+            if line_max_cols >= 2:
+                # Delimited tabular line found
+                header_row_index = line_idx
+                delimiter = line_best_d
+                best_col_count = line_max_cols
+                break
+            else:
+                # 1 column: check if later lines contain multiple columns (indicating this is title metadata)
+                has_multi_later = False
+                for future_line in all_raw_lines[line_idx + 1: line_idx + 25]:
+                    f_str = future_line.strip()
+                    if f_str and not f_str.startswith(("#", "//", "--", "/*")):
+                        if any(len(f_str.split(d)) >= 2 for d in delimiters):
+                            has_multi_later = True
+                            break
+                if has_multi_later:
+                    preamble_lines.append(stripped)
+                    continue
+                else:
+                    # File is truly single-column
+                    header_row_index = line_idx
+                    delimiter = ","
+                    best_col_count = 1
+                    break
+
+        # 3. Parse headers from header_row_index and disambiguate
+        header_line = all_raw_lines[header_row_index] if header_row_index < len(all_raw_lines) else ""
+        reader = csv.reader([header_line], delimiter=delimiter)
         raw_headers = next(reader, [])
         if not raw_headers:
             raise ValueError(f"Unable to parse CSV headers in {path.name}")
@@ -164,6 +236,11 @@ class CsvImporter:
             base_key = base_key.replace(" ", "_")
             if not base_key:
                 base_key = f"channel_{idx + 1}"
+
+            # Apply alias mapping if provided
+            if alias_map:
+                from astra_test.analytics.channel_alias_manager import ChannelAliasManager
+                base_key = ChannelAliasManager.resolve_channel(base_key, alias_map)
 
             if base_key in header_counts:
                 header_counts[base_key] += 1
@@ -205,33 +282,68 @@ class CsvImporter:
                 channel_cols.append(h)
                 channel_indices.append(idx)
 
-                # Extract unit from header if present e.g. "Chamber Pressure [bar]"
-                unit_match = cls.UNIT_EXTRACTION_PATTERN.search(raw_h)
-                if unit_match:
-                    unit_str = unit_match.group(1).strip()
-                    unit_str = unit_str.replace("degC", "°C").replace("deg_C", "°C")
+                # Extract unit from header if present e.g. "Chamber Pressure [bar]" or "P_bar"
+                unit_str = None
+                bracket_match = re.search(r"[\[\(]([a-zA-Z0-9\/\^\-\.\%°\s]+)[\]\)]", raw_h)
+                if bracket_match:
+                    candidate = bracket_match.group(1).strip()
+                    if any(c.isalpha() or c in ("%", "°") for c in candidate):
+                        unit_str = candidate.replace("degC", "°C").replace("deg_C", "°C")
+                else:
+                    suffix_match = re.search(r"[\/\_]([a-zA-Z0-9\/\^\-\.\%°]+)$", raw_h)
+                    if suffix_match:
+                        candidate = suffix_match.group(1).strip().lower()
+                        if candidate in cls.KNOWN_ENGINEERING_UNITS:
+                            unit_str = candidate.replace("degc", "°C")
+
+                if unit_str:
                     channel_units[h] = unit_str
                 else:
-                    channel_units[h] = "V"
+                    # Smart physical unit inference based on aerospace channel role
+                    role = ChannelRouter.classify_channel(h)
+                    if role == ChannelRole.PRESSURE:
+                        channel_units[h] = "bar"
+                    elif role == ChannelRole.TEMPERATURE:
+                        channel_units[h] = "°C"
+                    elif role == ChannelRole.VIBRATION:
+                        channel_units[h] = "g"
+                    elif role == ChannelRole.THRUST_FLOW:
+                        lower_h = h.lower()
+                        channel_units[h] = "kN" if ("thrust" in lower_h or "force" in lower_h or "fz" in lower_h) else "kg/s"
+                    else:
+                        channel_units[h] = "V"
 
-            # If no timestamp column matched by name, assume first column is timestamp
+            # If no timestamp column matched by name, check whether first column is an explicit physical channel
+            is_synthetic = False
             if timestamp_col is None and cleaned_headers:
-                timestamp_col = cleaned_headers[0]
-                timestamp_idx = 0
-                channel_cols = cleaned_headers[1:]
-                channel_indices = list(range(1, len(cleaned_headers)))
+                first_header = cleaned_headers[0]
+                first_role = ChannelRouter.classify_channel(first_header)
+                if first_role in (ChannelRole.PRESSURE, ChannelRole.TEMPERATURE, ChannelRole.VIBRATION, ChannelRole.THRUST_FLOW):
+                    is_synthetic = True
+                    timestamp_col = "SYNTHETIC_TIME"
+                    timestamp_idx = -1
+                    channel_cols = list(cleaned_headers)
+                    channel_indices = list(range(len(cleaned_headers)))
+                else:
+                    timestamp_col = cleaned_headers[0]
+                    timestamp_idx = 0
+                    channel_cols = cleaned_headers[1:]
+                    channel_indices = list(range(1, len(cleaned_headers)))
         else:
+            is_synthetic = False
             timestamp_col = "source_timestamp"
             timestamp_idx = 0
 
-        # 6. Estimate sample rate from first few rows if possible
-        est_rate = None
-        if is_wide and timestamp_col and len(lines) > 2:
+        # 6. Estimate sample rate and evaluate Nyquist acoustic bandwidth
+        est_rate = 100.0 if is_synthetic else None
+        data_sample_lines = all_raw_lines[header_row_index + 1 : header_row_index + 20]
+        if is_wide and not is_synthetic and timestamp_col and data_sample_lines and timestamp_idx >= 0:
             try:
-                reader = csv.reader(io.StringIO(sample_text), delimiter=delimiter)
-                next(reader)  # skip header
+                reader = csv.reader(data_sample_lines, delimiter=delimiter)
                 t_vals = []
                 for row in reader:
+                    if not row or row[0].strip().startswith(("#", "//", "--")):
+                        continue
                     if timestamp_idx < len(row):
                         raw_val = row[timestamp_idx].strip()
                         if raw_val:
@@ -243,7 +355,7 @@ class CsvImporter:
                                     t_vals.append(dt.timestamp())
                                 except Exception:
                                     pass
-                    if len(t_vals) >= 5:
+                    if len(t_vals) >= 8:
                         break
 
                 if len(t_vals) >= 2:
@@ -254,6 +366,26 @@ class CsvImporter:
                             est_rate = round(1.0 / mean_dt, 2)
             except Exception as e:
                 logger.debug("Could not estimate sample rate: %s", e)
+
+        # 7. Physical Aliasing Loss / Nyquist limit calculation
+        nyquist_warning = None
+        if is_synthetic:
+            nyquist_warning = (
+                f"Synthetic Clock Active: File lacked an explicit timestamp column; "
+                f"reconstructed relative time vector at {est_rate:.1f} Hz (SYNTHETIC_ORIGIN)."
+            )
+        elif est_rate is not None and est_rate > 0:
+            f_nyquist = est_rate / 2.0
+            if f_nyquist < 100.0:
+                nyquist_warning = (
+                    f"Acoustic Aliasing Alert: Sampling rate {est_rate} Hz (Nyquist {f_nyquist:.1f} Hz) "
+                    f"is insufficient to resolve rocket combustor Chug instability (< 100 Hz). High risk of acoustic aliasing."
+                )
+            elif f_nyquist < 1000.0:
+                nyquist_warning = (
+                    f"Acoustic Aliasing Advisory: Sampling rate {est_rate} Hz (Nyquist {f_nyquist:.1f} Hz) "
+                    f"resolves Chug (< 100 Hz) but cannot resolve high-frequency Screech/Squeal (> 1000 Hz)."
+                )
 
         return CsvFormatProfile(
             is_wide=is_wide,
@@ -268,7 +400,10 @@ class CsvImporter:
             disambiguated_headers=disambiguated,
             channel_units=channel_units,
             estimated_sample_rate_hz=est_rate,
-            header_row_index=0,
+            header_row_index=header_row_index,
+            preamble_lines=preamble_lines,
+            nyquist_warning=nyquist_warning,
+            is_synthetic_timestamp=is_synthetic,
         )
 
     @classmethod
@@ -277,6 +412,7 @@ class CsvImporter:
         file_path: Path | str,
         profile: CsvFormatProfile | None = None,
         max_rows: int = 5,
+        alias_map: dict[str, str] | None = None,
     ) -> CsvImportPreview:
         """
         Generates a non-destructive preview of an imported CSV file with format profile,
@@ -284,16 +420,23 @@ class CsvImporter:
         """
         path = Path(file_path)
         if profile is None:
-            profile = cls.detect_format(path)
+            profile = cls.detect_format(path, alias_map=alias_map)
 
         file_sha256 = cls.compute_file_sha256(path)
         file_size = path.stat().st_size
         warnings: list[str] = []
 
+        if profile.nyquist_warning:
+            warnings.append(profile.nyquist_warning)
+        if profile.preamble_lines:
+            warnings.append(f"Ignored {len(profile.preamble_lines)} metadata/preamble line(s).")
+
         preview_rows: list[dict[str, Any]] = []
         total_rows = 0
 
         with open(path, "r", encoding=profile.encoding, newline="") as f:
+            for _ in range(profile.header_row_index):
+                f.readline()
             reader = csv.reader(f, delimiter=profile.delimiter)
             raw_headers = next(reader, None)
             if not raw_headers:
@@ -311,7 +454,12 @@ class CsvImporter:
 
             cleaned_fieldnames = profile.cleaned_headers
 
-            for row_idx, row in enumerate(reader, start=1):
+            for row in reader:
+                if not row or all(c.strip() == "" for c in row):
+                    continue
+                if row[0].strip().startswith(("#", "//", "--", "/*")):
+                    continue
+
                 total_rows += 1
                 if total_rows > MAX_CSV_ROW_COUNT:
                     warnings.append(f"Row count exceeds safety maximum of {MAX_CSV_ROW_COUNT}; truncated.")
@@ -319,8 +467,12 @@ class CsvImporter:
 
                 if len(preview_rows) < max_rows:
                     row_dict = {}
+                    # Pad ragged row if shorter than expected cleaned headers
+                    padded_row = list(row)
+                    if len(padded_row) < len(cleaned_fieldnames):
+                        padded_row.extend([""] * (len(cleaned_fieldnames) - len(padded_row)))
                     for col_idx, col_name in enumerate(cleaned_fieldnames):
-                        val = row[col_idx] if col_idx < len(row) else None
+                        val = padded_row[col_idx] if col_idx < len(padded_row) else None
                         row_dict[col_name] = val
                     preview_rows.append(row_dict)
 
@@ -354,6 +506,8 @@ class CsvImporter:
         profile: CsvFormatProfile | None = None,
         run_id: str | None = None,
         start_time: datetime | None = None,
+        fill_strategy: str = "sample_and_hold",
+        alias_map: dict[str, str] | None = None,
     ) -> tuple[list[MeasurementRecord], list[ChannelConfig], InterchangeLossReport]:
         """
         Unpivots a wide-format CSV into normalized MeasurementRecord instances
@@ -361,7 +515,7 @@ class CsvImporter:
         """
         path = Path(file_path)
         if profile is None:
-            profile = cls.detect_format(path)
+            profile = cls.detect_format(path, alias_map=alias_map)
 
         if not profile.is_wide:
             raise ValueError(f"File {path.name} is tall-format. Use standard tall ingestion.")
@@ -372,6 +526,11 @@ class CsvImporter:
 
         records: list[MeasurementRecord] = []
         warnings: list[str] = []
+
+        if profile.nyquist_warning:
+            warnings.append(profile.nyquist_warning)
+        if profile.preamble_lines:
+            warnings.append(f"Ignored {len(profile.preamble_lines)} metadata/preamble line(s).")
 
         # Create ChannelConfig for each wide column
         channel_configs: list[ChannelConfig] = []
@@ -395,56 +554,77 @@ class CsvImporter:
             channel_configs.append(cfg)
 
         channel_seq_counters: dict[str, int] = {ch: 0 for ch in profile.channel_columns}
+        last_valid_values: dict[str, float] = {}
+        missing_count = 0
+        non_finite_count = 0
         previous_time_val: float | None = None
         time_idx = profile.timestamp_column_index
 
         with open(path, "r", encoding=profile.encoding, newline="") as f:
+            for _ in range(profile.header_row_index):
+                f.readline()
             reader = csv.reader(f, delimiter=profile.delimiter)
             raw_headers = next(reader, None)
             if not raw_headers:
                 raise ValueError("CSV file has no headers.")
 
-            for row_idx, row in enumerate(reader, start=1):
-                if row_idx > MAX_CSV_ROW_COUNT:
+            row_counter = 0
+            for row in reader:
+                if not row or all(c.strip() == "" for c in row):
+                    continue
+                if row[0].strip().startswith(("#", "//", "--", "/*")):
+                    continue
+
+                row_counter += 1
+                if row_counter > MAX_CSV_ROW_COUNT:
                     warnings.append(f"Reached row limit of {MAX_CSV_ROW_COUNT}; remainder skipped.")
                     break
 
-                if not row or all(c.strip() == "" for c in row):
-                    continue
+                # Pad ragged row to match profile cleaned headers count
+                padded_row = list(row)
+                if len(padded_row) < len(profile.cleaned_headers):
+                    padded_row.extend([""] * (len(profile.cleaned_headers) - len(padded_row)))
 
-                # 1. Parse timestamp value
-                raw_time_str = row[time_idx].strip() if time_idx < len(row) else ""
+                # 1. Parse timestamp value or generate synthetic clock
                 sample_time_utc = anchor_utc
                 time_float: float | None = None
+                quality_flags = []
 
-                if raw_time_str:
-                    try:
-                        time_float = float(raw_time_str)
-                        sample_time_utc = anchor_utc + timedelta(seconds=time_float)
-                    except ValueError:
+                if profile.is_synthetic_timestamp or time_idx < 0:
+                    rate = profile.estimated_sample_rate_hz or 100.0
+                    elapsed_sec = (row_counter - 1) / rate
+                    sample_time_utc = anchor_utc + timedelta(seconds=elapsed_sec)
+                    time_float = elapsed_sec
+                    quality_flags.append(QualityFlag.SYNTHETIC_ORIGIN)
+                else:
+                    raw_time_str = padded_row[time_idx].strip() if time_idx < len(padded_row) else ""
+                    if raw_time_str:
                         try:
-                            parsed_dt = datetime.fromisoformat(raw_time_str)
-                            if parsed_dt.tzinfo is None:
-                                sample_time_utc = parsed_dt.replace(tzinfo=timezone.utc)
-                            else:
-                                sample_time_utc = parsed_dt.astimezone(timezone.utc)
-                            time_float = sample_time_utc.timestamp()
-                        except Exception:
-                            warnings.append(f"Row {row_idx}: unparseable timestamp '{raw_time_str}', using elapsed step.")
-                            sample_time_utc = anchor_utc + timedelta(milliseconds=row_idx * 10)
+                            time_float = float(raw_time_str)
+                            sample_time_utc = anchor_utc + timedelta(seconds=time_float)
+                        except ValueError:
+                            try:
+                                parsed_dt = datetime.fromisoformat(raw_time_str)
+                                if parsed_dt.tzinfo is None:
+                                    sample_time_utc = parsed_dt.replace(tzinfo=timezone.utc)
+                                else:
+                                    sample_time_utc = parsed_dt.astimezone(timezone.utc)
+                                time_float = sample_time_utc.timestamp()
+                            except Exception:
+                                warnings.append(f"Row {row_counter}: unparseable timestamp '{raw_time_str}', using elapsed step.")
+                                sample_time_utc = anchor_utc + timedelta(milliseconds=row_counter * 10)
 
                 # Check monotonicity of time
-                quality_flags = []
-                if time_float is not None:
+                if time_float is not None and not profile.is_synthetic_timestamp:
                     if previous_time_val is not None and time_float < previous_time_val:
                         quality_flags.append(QualityFlag.OUT_OF_ORDER)
-                        warnings.append(f"Row {row_idx}: non-monotonic timestamp ({time_float} < {previous_time_val}).")
+                        warnings.append(f"Row {row_counter}: non-monotonic timestamp ({time_float} < {previous_time_val}).")
                     previous_time_val = time_float
 
                 # 2. Unpivot each channel in the row
                 now_receive = sample_time_utc + timedelta(milliseconds=1)
                 for col_idx, ch_key in zip(profile.channel_column_indices, profile.channel_columns):
-                    raw_val_str = row[col_idx].strip() if col_idx < len(row) else ""
+                    raw_val_str = padded_row[col_idx].strip() if col_idx < len(padded_row) else ""
 
                     ch_flags = list(quality_flags)
                     val = 0.0
@@ -452,18 +632,42 @@ class CsvImporter:
                     if QualityFlag.OUT_OF_ORDER in ch_flags:
                         status_mask |= QualityStatus.OUT_OF_ORDER.value
 
-                    if raw_val_str == "" or raw_val_str.lower() in ("nan", "null", "none"):
+                    is_missing = False
+                    is_non_finite = False
+
+                    if raw_val_str == "" or raw_val_str.lower() in ("null", "none", "nil"):
+                        is_missing = True
+                        missing_count += 1
                         ch_flags.append(QualityFlag.MISSING_SAMPLE)
                         status_mask |= QualityStatus.MISSING_SEQ.value
-                        val = 0.0
+                    elif raw_val_str.lower() in ("nan", "err", "error"):
+                        is_non_finite = True
+                        non_finite_count += 1
+                        ch_flags.append(QualityFlag.NON_FINITE)
+                        status_mask |= QualityStatus.NON_FINITE.value
                     else:
                         try:
-                            val = float(raw_val_str)
+                            parsed_val = float(raw_val_str)
+                            if math.isnan(parsed_val) or math.isinf(parsed_val):
+                                is_non_finite = True
+                                non_finite_count += 1
+                                ch_flags.append(QualityFlag.NON_FINITE)
+                                status_mask |= QualityStatus.NON_FINITE.value
+                            else:
+                                val = parsed_val
+                                last_valid_values[ch_key] = val
                         except ValueError:
+                            is_non_finite = True
+                            non_finite_count += 1
                             ch_flags.append(QualityFlag.NON_FINITE)
                             status_mask |= QualityStatus.NON_FINITE.value
+                            warnings.append(f"Row {row_counter}, {ch_key}: invalid numeric '{raw_val_str}'.")
+
+                    if is_missing or is_non_finite:
+                        if fill_strategy == "sample_and_hold" and ch_key in last_valid_values:
+                            val = last_valid_values[ch_key]
+                        else:
                             val = 0.0
-                            warnings.append(f"Row {row_idx}, {ch_key}: invalid numeric '{raw_val_str}'.")
 
                     seq = channel_seq_counters[ch_key]
                     channel_seq_counters[ch_key] += 1
@@ -488,6 +692,18 @@ class CsvImporter:
                     )
                     records.append(rec)
 
+        if missing_count > 0 or non_finite_count > 0:
+            warnings.append(
+                f"Data quality mitigation applied ({fill_strategy}): "
+                f"{missing_count} missing cell(s), {non_finite_count} non-finite cell(s)."
+            )
+
+        has_data_loss = (
+            missing_count > 0
+            or non_finite_count > 0
+            or any("non-monotonic" in w or "unparseable" in w or "truncated" in w for w in warnings)
+        )
+
         loss_report = InterchangeLossReport(
             operation="IMPORT",
             file_format="CSV_WIDE",
@@ -496,12 +712,18 @@ class CsvImporter:
             total_records_processed=len(records),
             channels_detected=profile.channel_columns,
             fields_preserved=["timestamp", "channel_values", "units", "channel_names"],
-            fields_transformed=["unpivoted_from_wide_matrix_to_records", "timestamps_aligned_to_utc"],
+            fields_transformed=[
+                "unpivoted_from_wide_matrix_to_records",
+                "timestamps_aligned_to_utc",
+                f"quality_handled_{fill_strategy}",
+            ],
             fields_omitted=[],
             fields_unsupported=[],
             validation_warnings=warnings,
-            is_lossless=len(warnings) == 0,
+            is_lossless=not has_data_loss,
         )
+
+        return records, channel_configs, loss_report
 
         return records, channel_configs, loss_report
 

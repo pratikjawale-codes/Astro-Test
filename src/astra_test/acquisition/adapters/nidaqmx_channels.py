@@ -72,13 +72,38 @@ class NIDaqmxVoltageChannel:
                 res += coeff * (arr ** power)
             return res
 
+    @staticmethod
+    def calculate_noise_floor_rms(shorted_samples: np.ndarray) -> float:
+        """
+        Calculates RMS noise floor in Volts from zero-input or shorted-terminal samples.
+        NI 9205 specification requirement: RMS noise floor <= 1.2 mV RMS on differential inputs.
+        """
+        arr = np.asarray(shorted_samples, dtype=np.float64)
+        if arr.size == 0:
+            return 0.0
+        mean_v = np.mean(arr)
+        rms_noise = np.sqrt(np.mean((arr - mean_v) ** 2))
+        return float(rms_noise)
+
+    @staticmethod
+    def convert_4_20ma_shunt_to_current(volts: float | np.ndarray, shunt_ohms: float = 250.0) -> float | np.ndarray:
+        """
+        Converts voltage across precision 250.0 Ohm 0.01% shunt to current in mA.
+        1.0 V = 4.0 mA, 5.0 V = 20.0 mA.
+        """
+        v_arr = np.asarray(volts, dtype=np.float64)
+        ma = (v_arr / shunt_ohms) * 1000.0
+        if isinstance(volts, (int, float)):
+            return float(ma.item())
+        return ma
+
 
 # ==============================================================================
 # 2. Thermocouple Channel (NI 9213) with Cold Junction Compensation (CJC)
 # ==============================================================================
 
-# NIST ITS-90 Forward and Inverse Coefficients for Type K, J, T
-# Type K: 0°C to 500°C (NIST Monograph 175)
+# NIST ITS-90 Forward and Inverse Coefficients for Type K and Type T (NIST Monograph 175)
+# Type K: 0°C to 500°C
 _TYPE_K_INV_COEFFS_0_500 = [
     0.0000000e00,
     2.508355e01,
@@ -90,6 +115,19 @@ _TYPE_K_INV_COEFFS_0_500 = [
     -4.413030e-05,
     1.057734e-06,
     -1.052755e-08,
+]
+
+# Type K: -200°C to 0°C (cryogenic)
+_TYPE_K_INV_COEFFS_NEG = [
+    0.0000000e00,
+    2.5173462e01,
+    -1.1662878e00,
+    -1.0833638e00,
+    -8.9773540e-01,
+    -3.7342377e-01,
+    -8.6632643e-02,
+    -1.0450598e-02,
+    -5.1920577e-04,
 ]
 
 # Type K Forward Polynomial: T (°C) -> V (mV) (0°C to 1372°C)
@@ -106,11 +144,46 @@ _TYPE_K_FWD_COEFFS = [
     -1.21047212750e-26,
 ]
 
+# Type T: -200°C to 0°C (cryogenic)
+_TYPE_T_INV_COEFFS_NEG = [
+    0.0000000e00,
+    2.5949192e01,
+    -2.131696e-01,
+    7.9018692e-01,
+    4.2527777e-01,
+    1.3304473e-01,
+    2.0241446e-02,
+    1.2668171e-03,
+]
+
+# Type T: 0°C to 400°C
+_TYPE_T_INV_COEFFS_POS = [
+    0.0000000e00,
+    2.592800e01,
+    -7.602961e-01,
+    4.637791e-02,
+    -2.165394e-03,
+    6.048144e-05,
+    -7.293422e-07,
+]
+
+# Type T Forward: T (°C) -> V (mV) (0°C to 400°C)
+_TYPE_T_FWD_COEFFS = [
+    0.0000000000e00,
+    3.8748106364e-02,
+    4.4194434347e-05,
+    1.1844240087e-07,
+    -2.0035253824e-10,
+    9.0138019589e-13,
+    -2.2651156593e-15,
+    2.3307544285e-18,
+]
+
 
 class NIDaqmxThermocoupleChannel:
     """
-    NI 9213 16-channel Thermocouple with Cold Junction Compensation.
-    Implements NIST ITS-90 polynomial conversion with internal/constant CJC.
+    NI 9213 16-channel Thermocouple with Cold Junction Compensation and Open-Circuit Burnout Detection.
+    Implements NIST ITS-90 polynomial conversion for Type K and Type T with internal/constant CJC.
     """
 
     def __init__(self, config: NIDaqmxChannelConfig) -> None:
@@ -125,6 +198,19 @@ class NIDaqmxThermocoupleChannel:
         self.cjc_val = float(tc_cfg.get("cjc_val", 25.0))  # Default 25.0 °C ambient reference
         self.temp_units = str(tc_cfg.get("temp_units", "degC"))
 
+    def is_burnout(self, raw_thermoelectric_volts: float | np.ndarray) -> bool | np.ndarray:
+        """
+        Detects open thermocouple burnout condition (severed lead, broken junction, or unplugged cable).
+        NI 9213 internal 10 nA burnout current source pulls an open input to positive full scale (> 1.2 V).
+        Valid physical limits: Type K [-6.5 mV, 55 mV], Type T [-5.7 mV, 21 mV].
+        Voltages > 75 mV or < -15 mV (or NaN/Inf) indicate burnout.
+        """
+        arr = np.asarray(raw_thermoelectric_volts, dtype=np.float64)
+        is_bad = np.isnan(arr) | np.isinf(arr) | (arr > 0.075) | (arr < -0.015)
+        if isinstance(raw_thermoelectric_volts, (int, float)):
+            return bool(is_bad.item())
+        return is_bad
+
     def compute_cjc_voltage_mv(self, cjc_temp_degc: float) -> float:
         """
         Calculates reference thermoelectric EMF (in mV) for CJC temperature.
@@ -132,6 +218,12 @@ class NIDaqmxThermocoupleChannel:
         """
         t = cjc_temp_degc
         v_mv = 0.0
+        if self.tc_type == "T":
+            for p, coeff in enumerate(_TYPE_T_FWD_COEFFS):
+                v_mv += coeff * (t ** p)
+            return v_mv
+
+        # Type K forward
         for p, coeff in enumerate(_TYPE_K_FWD_COEFFS):
             v_mv += coeff * (t ** p)
         # Type K exponential correction term
@@ -149,11 +241,7 @@ class NIDaqmxThermocoupleChannel:
         """
         Converts raw junction thermoelectric voltage (V) to temperature (°C)
         using NIST ITS-90 inverse polynomial with CJC compensation.
-        Formula:
-            V_measured_mV = raw_volts * 1000.0
-            V_cjc_mV = compute_cjc_voltage_mv(T_cjc)
-            V_total_mV = V_measured_mV + V_cjc_mV
-            T = NIST_INV_POLY(V_total_mV)
+        Returns np.nan if open thermocouple burnout is detected.
         """
         ref_temp = cjc_temp_degc if cjc_temp_degc is not None else self.cjc_val
         v_cjc_mv = self.compute_cjc_voltage_mv(ref_temp)
@@ -161,13 +249,54 @@ class NIDaqmxThermocoupleChannel:
         is_scalar = isinstance(raw_thermoelectric_volts, (int, float))
         raw_arr = np.atleast_1d(np.asarray(raw_thermoelectric_volts, dtype=np.float64))
 
+        # Check burnout condition
+        burnout_mask = self.is_burnout(raw_arr)
+
         # Convert V to mV and add CJC reference voltage
         v_total_mv = (raw_arr * 1000.0) + v_cjc_mv
 
-        # Evaluate inverse polynomial for Type K
-        t_degc = np.zeros_like(v_total_mv)
-        for power, coeff in enumerate(_TYPE_K_INV_COEFFS_0_500):
-            t_degc += coeff * (v_total_mv ** power)
+        t_degc = np.full_like(v_total_mv, np.nan)
+
+        # Process valid samples
+        valid_indices = ~burnout_mask
+        if np.any(valid_indices):
+            v_valid = v_total_mv[valid_indices]
+            t_res = np.zeros_like(v_valid)
+
+            if self.tc_type == "T":
+                # Type T: Split at 0.0 mV
+                neg_mask = v_valid < 0.0
+                pos_mask = ~neg_mask
+                if np.any(neg_mask):
+                    v_neg = v_valid[neg_mask]
+                    t_neg = np.zeros_like(v_neg)
+                    for power, coeff in enumerate(_TYPE_T_INV_COEFFS_NEG):
+                        t_neg += coeff * (v_neg ** power)
+                    t_res[neg_mask] = t_neg
+                if np.any(pos_mask):
+                    v_pos = v_valid[pos_mask]
+                    t_pos = np.zeros_like(v_pos)
+                    for power, coeff in enumerate(_TYPE_T_INV_COEFFS_POS):
+                        t_pos += coeff * (v_pos ** power)
+                    t_res[pos_mask] = t_pos
+            else:
+                # Type K: Split at 0.0 mV
+                neg_mask = v_valid < 0.0
+                pos_mask = ~neg_mask
+                if np.any(neg_mask):
+                    v_neg = v_valid[neg_mask]
+                    t_neg = np.zeros_like(v_neg)
+                    for power, coeff in enumerate(_TYPE_K_INV_COEFFS_NEG):
+                        t_neg += coeff * (v_neg ** power)
+                    t_res[neg_mask] = t_neg
+                if np.any(pos_mask):
+                    v_pos = v_valid[pos_mask]
+                    t_pos = np.zeros_like(v_pos)
+                    for power, coeff in enumerate(_TYPE_K_INV_COEFFS_0_500):
+                        t_pos += coeff * (v_pos ** power)
+                    t_res[pos_mask] = t_pos
+
+            t_degc[valid_indices] = t_res
 
         if is_scalar:
             return float(t_degc[0])
@@ -272,16 +401,36 @@ class NIDaqmxRTDChannel:
         self.temp_units = str(rtd_cfg.get("temp_units", "degC"))
         self.lead_resistance_ohms = float(rtd_cfg.get("lead_resistance_ohms", 0.0))
 
+    def is_open_or_short(self, measured_ohms: float | np.ndarray) -> bool | np.ndarray:
+        """
+        Detects open circuit or shorted RTD wires.
+        For PT100: Valid physical resistance is ~18 Ω (-200°C) to ~390 Ω (+850°C).
+        R < 5 Ω is a short-circuit fault; R > 400 Ω is an open lead or broken sensor.
+        """
+        arr = np.asarray(measured_ohms, dtype=np.float64)
+        min_thresh = 5.0 if self.rtd_type == "PT100" else 50.0
+        max_thresh = 400.0 if self.rtd_type == "PT100" else 4000.0
+        bad = np.isnan(arr) | np.isinf(arr) | (arr < min_thresh) | (arr > max_thresh)
+        if isinstance(measured_ohms, (int, float)):
+            return bool(bad.item())
+        return bad
+
     def convert_resistance_to_temperature(self, measured_ohms: float | np.ndarray) -> float | np.ndarray:
         """
-        Solves the Callendar-Van Dusen equation for temperature:
+        Solves the Callendar-Van Dusen equation for temperature across positive and cryogenic regimes:
         For T >= 0°C:
             R(T) = R0 * (1 + A*T + B*T^2)
-            B*T^2 + A*T + (1 - R/R0) = 0
             T = (-A + sqrt(A^2 - 4*B*(1 - R/R0))) / (2*B)
+        For T < 0°C (Cryogenic, down to LN2 77.36 K = -195.79°C):
+            R(T) = R0 * (1 + A*T + B*T^2 + C*(T - 100)*T^3)
+            Refined via Newton-Raphson iteration from quadratic initial estimate.
+        Returns np.nan if open circuit or short circuit is detected.
         """
         is_scalar = isinstance(measured_ohms, (int, float))
         r_arr = np.atleast_1d(np.asarray(measured_ohms, dtype=np.float64))
+
+        # Check open/short
+        bad_mask = self.is_open_or_short(r_arr)
 
         # Apply lead wire compensation
         if self.wiring_config == RTDWiringConfig.FOUR_WIRE:
@@ -291,12 +440,35 @@ class NIDaqmxRTDChannel:
         else:
             r_true = r_arr - (2.0 * self.lead_resistance_ohms)  # 2-wire subtracts both leads
 
-        # Quadratic solution for T >= 0°C
-        r_ratio = r_true / self.r0
-        discriminant = (self.a ** 2) - 4.0 * self.b * (1.0 - r_ratio)
-        discriminant = np.maximum(discriminant, 0.0)
+        t_degc = np.full_like(r_true, np.nan)
+        valid = ~bad_mask
 
-        t_degc = (-self.a + np.sqrt(discriminant)) / (2.0 * self.b)
+        if np.any(valid):
+            r_v = r_true[valid]
+            r_ratio = r_v / self.r0
+
+            # Initial quadratic solution for all valid samples
+            disc = (self.a ** 2) - 4.0 * self.b * (1.0 - r_ratio)
+            disc = np.maximum(disc, 0.0)
+            t_est = (-self.a + np.sqrt(disc)) / (2.0 * self.b)
+
+            # For samples below 0°C, refine with full Callendar-Van Dusen cryogenic C term
+            cryo_mask = t_est < 0.0
+            if np.any(cryo_mask):
+                t_cryo = t_est[cryo_mask]
+                r_cryo = r_v[cryo_mask]
+                r0 = self.r0
+                a, b, c = self.a, self.b, self.c
+
+                # 3 iterations of Newton-Raphson converge to < 0.0001 °C
+                for _ in range(3):
+                    f = r0 * (1.0 + a * t_cryo + b * (t_cryo ** 2) + c * (t_cryo - 100.0) * (t_cryo ** 3)) - r_cryo
+                    df = r0 * (a + 2.0 * b * t_cryo + c * (4.0 * (t_cryo ** 3) - 300.0 * (t_cryo ** 2)))
+                    t_cryo = t_cryo - (f / df)
+
+                t_est[cryo_mask] = t_cryo
+
+            t_degc[valid] = t_est
 
         if is_scalar:
             return float(t_degc[0])

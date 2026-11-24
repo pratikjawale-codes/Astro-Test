@@ -82,26 +82,26 @@ class RunComparisonView(QWidget):
 
         # 1. Header Card
         header_card = QFrame()
-        header_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        header_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         hc_layout = QVBoxLayout(header_card)
         hc_layout.setContentsMargins(12, 8, 12, 8)
         hc_layout.setSpacing(4)
 
         title = QLabel("RUN COMPARISON & DEVIATION ANALYSIS (UI-07)")
-        title.setStyleSheet("color: #38bdf8; font-size: 15px; font-weight: 800; letter-spacing: 0.8px;")
+        title.setStyleSheet("color: #ffffff; font-size: 14px; font-weight: 800; letter-spacing: 0.8px;")
         hc_layout.addWidget(title)
 
         desc = QLabel(
             "Strict comparability gates enforce dimensional alignment, "
             "calibration matching, and timing synchronization before overlay differences are evaluated."
         )
-        desc.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        desc.setStyleSheet("color: #898989; font-size: 11px;")
         hc_layout.addWidget(desc)
         main_layout.addWidget(header_card)
 
         # 2. Control & Selection Toolbar
         ctrl_card = QFrame()
-        ctrl_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 10px;")
+        ctrl_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px;")
         ctrl_layout = QGridLayout(ctrl_card)
         ctrl_layout.setContentsMargins(12, 8, 12, 8)
         ctrl_layout.setHorizontalSpacing(16)
@@ -110,14 +110,14 @@ class RunComparisonView(QWidget):
         # Baseline Run
         ctrl_layout.addWidget(QLabel("Baseline Run (A):"), 0, 0)
         self.cb_baseline = QComboBox()
-        self.cb_baseline.setStyleSheet("background-color: #1e293b; color: #f8fafc; padding: 4px; border-radius: 4px;")
+        self.cb_baseline.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         self.cb_baseline.currentIndexChanged.connect(self._on_selection_changed)
         ctrl_layout.addWidget(self.cb_baseline, 0, 1)
 
         # Comparison Run
         ctrl_layout.addWidget(QLabel("Comparison Run (B):"), 0, 2)
         self.cb_comparison = QComboBox()
-        self.cb_comparison.setStyleSheet("background-color: #1e293b; color: #f8fafc; padding: 4px; border-radius: 4px;")
+        self.cb_comparison.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         self.cb_comparison.currentIndexChanged.connect(self._on_selection_changed)
         ctrl_layout.addWidget(self.cb_comparison, 0, 3)
 
@@ -125,7 +125,7 @@ class RunComparisonView(QWidget):
         ctrl_layout.addWidget(QLabel("Target Channel:"), 1, 0)
         self.cb_channel = QComboBox()
         self.cb_channel.addItems(["CH-001 (Chamber Pressure)", "CH-002 (Feedline Temp)", "CH-003 (Turbopump Vib)", "CH-004 (Flow Rate)"])
-        self.cb_channel.setStyleSheet("background-color: #1e293b; color: #f8fafc; padding: 4px; border-radius: 4px;")
+        self.cb_channel.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         self.cb_channel.currentIndexChanged.connect(self._on_selection_changed)
         ctrl_layout.addWidget(self.cb_channel, 1, 1)
 
@@ -133,12 +133,22 @@ class RunComparisonView(QWidget):
         ctrl_layout.addWidget(QLabel("Alignment Mode:"), 1, 2)
         self.cb_alignment = QComboBox()
         self.cb_alignment.addItems(["RELATIVE_TO_START (Elapsed Time)", "ABSOLUTE_UTC", "EVENT_TRIGGER_ANCHOR"])
-        self.cb_alignment.setStyleSheet("background-color: #1e293b; color: #f8fafc; padding: 4px; border-radius: 4px;")
+        self.cb_alignment.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         ctrl_layout.addWidget(self.cb_alignment, 1, 3)
 
         # Compare Button
-        self.btn_compare = QPushButton("EVALUATE RUN COMPARISON")
-        self.btn_compare.setStyleSheet("background-color: #0284c7; color: white; font-weight: 700; padding: 6px 16px; border-radius: 4px;")
+        self.btn_compare = QPushButton("EVALUATE RUN COMPARISON +")
+        self.btn_compare.setStyleSheet("""
+            QPushButton {
+                background-color: #ffb829; color: #020203; font-weight: 700; padding: 6px 16px; border: 1px solid #ffb829; border-radius: 1px; font-size: 11px; letter-spacing: 0.4px;
+            }
+            QPushButton:hover {
+                background-color: #e5a420; border-color: #ffffff;
+            }
+            QPushButton:disabled {
+                background-color: rgba(255, 255, 255, 0.05); border: 1px solid rgba(242, 242, 242, 0.10); color: #5e5e5e;
+            }
+        """)
         self.btn_compare.clicked.connect(self._execute_comparison)
         ctrl_layout.addWidget(self.btn_compare, 0, 4, 2, 1)
 
@@ -146,7 +156,7 @@ class RunComparisonView(QWidget):
 
         # 3. Comparability Gate Status Banner
         self.gate_banner = QLabel("COMPARABILITY STATUS: READY FOR SELECTION")
-        self.gate_banner.setStyleSheet("background-color: #1e293b; color: #38bdf8; padding: 8px 12px; border-radius: 6px; font-weight: 700; font-size: 12px;")
+        self.gate_banner.setStyleSheet("background-color: #111111; color: #898989; padding: 8px 12px; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; font-weight: 700; font-size: 11.5px; font-family: 'Geist Mono', monospace;")
         main_layout.addWidget(self.gate_banner)
 
         # 4. Splitter: Top Metrics Table / Bottom Overlay Plot
@@ -165,18 +175,20 @@ class RunComparisonView(QWidget):
         self.tbl_metrics.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tbl_metrics.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                color: #e2e8f0;
-                gridline-color: #1f2937;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.10);
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #111111;
+                color: #898989;
                 font-weight: 700;
                 padding: 6px;
-                border: 1px solid #1f2937;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
         mw_layout.addWidget(self.tbl_metrics)
@@ -184,19 +196,19 @@ class RunComparisonView(QWidget):
 
         # PyQtGraph Overlay Plot
         plot_frame = QFrame()
-        plot_frame.setStyleSheet("background-color: #0b0f19; border: 1px solid #1f2937; border-radius: 6px;")
+        plot_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px;")
         pf_layout = QVBoxLayout(plot_frame)
         pf_layout.setContentsMargins(8, 8, 8, 8)
 
         self.plot_widget = pg.PlotWidget()
-        self.plot_widget.setBackground("#0b0f19")
-        self.plot_widget.showGrid(x=True, y=True, alpha=0.3)
+        self.plot_widget.setBackground("#050505")
+        self.plot_widget.showGrid(x=True, y=True, alpha=0.25)
         self.plot_widget.setLabel("bottom", "Elapsed Time", units="s")
         self.plot_widget.setLabel("left", "Signal Value", units="Engineering Unit")
         self.plot_widget.addLegend()
 
-        self.curve_baseline = self.plot_widget.plot(name="Baseline (A)", pen=pg.mkPen(color="#38bdf8", width=2))
-        self.curve_comparison = self.plot_widget.plot(name="Comparison (B)", pen=pg.mkPen(color="#f59e0b", width=2, style=Qt.PenStyle.DashLine))
+        self.curve_baseline = self.plot_widget.plot(name="Baseline (A)", pen=pg.mkPen(color="#ffb829", width=2))
+        self.curve_comparison = self.plot_widget.plot(name="Comparison (B)", pen=pg.mkPen(color="#00c0f0", width=2, style=Qt.PenStyle.DashLine))
         self.curve_diff = self.plot_widget.plot(name="Difference (Δ=B-A)", pen=pg.mkPen(color="#ef4444", width=1.5))
 
         pf_layout.addWidget(self.plot_widget)
@@ -210,18 +222,18 @@ class RunComparisonView(QWidget):
 
         if not run_a or not run_b:
             self.gate_banner.setText("COMPARABILITY STATUS: INSUFFICIENT SELECTION (Select both Baseline and Comparison runs)")
-            self.gate_banner.setStyleSheet("background-color: #1e293b; color: #94a3b8; padding: 8px 12px; border-radius: 6px; font-weight: 700;")
+            self.gate_banner.setStyleSheet("background-color: #111111; color: #898989; padding: 8px 12px; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
             return
 
         if run_a == run_b:
             self.gate_banner.setText("COMPARABILITY WARNING: Baseline and Comparison runs are identical.")
-            self.gate_banner.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 8px 12px; border-radius: 6px; font-weight: 700;")
+            self.gate_banner.setStyleSheet("background-color: rgba(255, 184, 41, 0.10); color: #ffb829; border: 1px solid #ffb829; padding: 8px 12px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
             return
 
         repo = getattr(self.coordinator, "repository", None) if self.coordinator else None
         if not repo:
             self.gate_banner.setText("COMPARABILITY STATUS: STANDBY (No repository connected)")
-            self.gate_banner.setStyleSheet("background-color: #1e293b; color: #94a3b8; padding: 8px 12px; border-radius: 6px; font-weight: 700;")
+            self.gate_banner.setStyleSheet("background-color: #111111; color: #898989; padding: 8px 12px; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
             return
 
         try:
@@ -230,13 +242,24 @@ class RunComparisonView(QWidget):
             if count_a == 0 or count_b == 0:
                 empty_run = run_a if count_a == 0 else run_b
                 self.gate_banner.setText(f"COMPARABILITY BLOCKED: Run '{empty_run}' contains 0 telemetry records.")
-                self.gate_banner.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 8px 12px; border-radius: 6px; font-weight: 700;")
+                self.gate_banner.setStyleSheet("background-color: rgba(255, 184, 41, 0.10); color: #ffb829; border: 1px solid #ffb829; padding: 8px 12px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
                 return
 
             raw_ch_a = repo.get_channels(run_a)
             raw_ch_b = repo.get_channels(run_b)
             channels_a = {c.channel_id: c for c in raw_ch_a} if isinstance(raw_ch_a, list) else (raw_ch_a or {})
             channels_b = {c.channel_id: c for c in raw_ch_b} if isinstance(raw_ch_b, list) else (raw_ch_b or {})
+
+            # Dynamically synchronize channel dropdown with common channels
+            common_channels = [cid for cid in channels_a if cid in channels_b]
+            if common_channels:
+                curr_target = self.cb_channel.currentText().split()[0]
+                if curr_target not in common_channels:
+                    self.cb_channel.blockSignals(True)
+                    self.cb_channel.clear()
+                    self.cb_channel.addItems(common_channels)
+                    self.cb_channel.setCurrentIndex(0)
+                    self.cb_channel.blockSignals(False)
 
             # Target channel validation
             ch_target = self.cb_channel.currentText().split()[0]
@@ -251,13 +274,13 @@ class RunComparisonView(QWidget):
                 if not ch_b_cfg:
                     missing.append(f"Comparison '{run_b}'")
                 self.gate_banner.setText(f"COMPARABILITY BLOCKED: Channel '{ch_target}' is missing configuration in {', '.join(missing)}.")
-                self.gate_banner.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 8px 12px; border-radius: 6px; font-weight: 700;")
+                self.gate_banner.setStyleSheet("background-color: rgba(255, 184, 41, 0.10); color: #ffb829; border: 1px solid #ffb829; padding: 8px 12px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
                 return
 
             # Gate: Unit mismatch
             if ch_a_cfg.engineering_unit != ch_b_cfg.engineering_unit:
                 self.gate_banner.setText(f"COMPARABILITY BLOCKED: Unit mismatch for {ch_target} ({ch_a_cfg.engineering_unit} vs {ch_b_cfg.engineering_unit}).")
-                self.gate_banner.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 8px 12px; border-radius: 6px; font-weight: 700;")
+                self.gate_banner.setStyleSheet("background-color: rgba(255, 184, 41, 0.10); color: #ffb829; border: 1px solid #ffb829; padding: 8px 12px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
                 return
 
             # Collect non-blocking comparability warnings
@@ -292,15 +315,15 @@ class RunComparisonView(QWidget):
             if warnings:
                 warn_str = "; ".join(warnings)
                 self.gate_banner.setText(f"COMPARABILITY STATUS: COMPARABLE WITH WARNINGS — {warn_str} ({count_a} vs {count_b} samples).")
-                self.gate_banner.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 8px 12px; border-radius: 6px; font-weight: 700;")
+                self.gate_banner.setStyleSheet("background-color: rgba(255, 184, 41, 0.10); color: #ffb829; border: 1px solid #ffb829; padding: 8px 12px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
             else:
                 self.gate_banner.setText(f"COMPARABILITY STATUS: COMPARABLE — Runs, channels, units, calibrations, and sampling validated ({count_a} vs {count_b} samples).")
-                self.gate_banner.setStyleSheet("background-color: #064e3b; color: #34d399; padding: 8px 12px; border-radius: 6px; font-weight: 700;")
+                self.gate_banner.setStyleSheet("background-color: rgba(16, 185, 129, 0.10); color: #10b981; border: 1px solid #10b981; padding: 8px 12px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
 
         except Exception as exc:
             logger.warning("Error evaluating comparability: %s", exc)
             self.gate_banner.setText(f"COMPARABILITY ERROR: {exc}")
-            self.gate_banner.setStyleSheet("background-color: #451a03; color: #fbbf24; padding: 8px 12px; border-radius: 6px; font-weight: 700;")
+            self.gate_banner.setStyleSheet("background-color: rgba(255, 184, 41, 0.10); color: #ffb829; border: 1px solid #ffb829; padding: 8px 12px; border-radius: 1px; font-weight: 700; font-family: 'Geist Mono', monospace;")
 
     def _execute_comparison(self) -> None:
         run_a = self.cb_baseline.currentData()

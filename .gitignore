@@ -46,6 +46,7 @@ logs/*.log
 data/*.db
 data/imported_sources/
 data/manifests/
+data/streams/
 data/backups/
 reports/
 data/output/

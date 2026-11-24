@@ -66,12 +66,10 @@ pytest -W error::UserWarning -W error::DeprecationWarning
 ## 3. Step-by-Step Operator Demonstration Walkthrough
 
 ### Step 3.1: Launch the Desktop Application
-Start the interactive Qt desktop application using any of the available entry points:
+Start the interactive Qt desktop application using the canonical entry point:
 ```bash
 python main.py
-# Alternatively:
-python app.py
-# Or if installed as a package:
+# Or if installed as a package in your environment:
 astra-test
 ```
 The application opens displaying the persistent top safety banner:

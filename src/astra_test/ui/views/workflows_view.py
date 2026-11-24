@@ -77,10 +77,10 @@ class WorkflowsView(QWidget):
         safety_banner = QFrame()
         safety_banner.setStyleSheet("""
             QFrame {
-                background-color: #0f172a;
-                border: 1px solid #38bdf8;
-                border-left: 5px solid #38bdf8;
-                border-radius: 6px;
+                background-color: #111111;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-left: 3px solid #ffb829;
+                border-radius: 1px;
                 padding: 10px;
             }
         """)
@@ -89,14 +89,14 @@ class WorkflowsView(QWidget):
         sb_layout.setSpacing(2)
 
         title = QLabel("OPERATIONAL WORKFLOW SEQUENCER & HUMAN PROCEDURE GUIDANCE")
-        title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 13px; letter-spacing: 0.5px;")
+        title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 13px; letter-spacing: 0.8px;")
         sb_layout.addWidget(title)
 
         subtitle = QLabel(
             "SAFETY INVARIANT (REQ-SAFE-001): Strictly non-controlling guidance. "
             "Sequencer assists test stand checklists and analytical review. ZERO hardware control outputs."
         )
-        subtitle.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        subtitle.setStyleSheet("color: #898989; font-size: 11px;")
         sb_layout.addWidget(subtitle)
         layout.addWidget(safety_banner)
 
@@ -105,19 +105,19 @@ class WorkflowsView(QWidget):
 
         # Left Column: Step Sequencer Card
         seq_card = QFrame()
-        seq_card.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px;")
+        seq_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         seq_layout = QVBoxLayout(seq_card)
         seq_layout.setSpacing(10)
 
         # Progress bar header
         prog_header = QHBoxLayout()
         self.lbl_seq_title = QLabel(self.sequencer.sequence.name)
-        self.lbl_seq_title.setStyleSheet("color: #f1f5f9; font-weight: 700; font-size: 12px;")
+        self.lbl_seq_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;")
         prog_header.addWidget(self.lbl_seq_title)
         prog_header.addStretch()
 
         self.lbl_progress = QLabel("0% Complete")
-        self.lbl_progress.setStyleSheet("color: #38bdf8; font-weight: 700; font-size: 11px;")
+        self.lbl_progress.setStyleSheet("color: #ffb829; font-weight: 700; font-size: 11px; font-family: 'Geist Mono', monospace;")
         prog_header.addWidget(self.lbl_progress)
         seq_layout.addLayout(prog_header)
 
@@ -126,8 +126,8 @@ class WorkflowsView(QWidget):
         self.progress_bar.setValue(0)
         self.progress_bar.setFixedHeight(8)
         self.progress_bar.setStyleSheet("""
-            QProgressBar { background-color: #0f172a; border-radius: 4px; border: 1px solid #334155; }
-            QProgressBar::chunk { background-color: #10b981; border-radius: 3px; }
+            QProgressBar { background-color: #060709; border-radius: 1px; border: 1px solid rgba(242, 242, 242, 0.15); }
+            QProgressBar::chunk { background-color: #ffb829; border-radius: 1px; }
         """)
         seq_layout.addWidget(self.progress_bar)
 
@@ -141,70 +141,70 @@ class WorkflowsView(QWidget):
         self.tbl_steps.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
         self.tbl_steps.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a; border: 1px solid #334155;
-                gridline-color: #1e293b; color: #f1f5f9; font-size: 11px;
+                background-color: #060709; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px;
+                gridline-color: rgba(242, 242, 242, 0.10); color: #ededed; font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b; color: #94a3b8; padding: 6px; font-weight: 700;
+                background-color: #111111; color: #898989; padding: 6px; font-weight: 700; border: none; border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
         seq_layout.addWidget(self.tbl_steps, 1)
 
         # Active Step Action Box
         action_box = QFrame()
-        action_box.setStyleSheet("background-color: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 10px;")
+        action_box.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px;")
         act_layout = QVBoxLayout(action_box)
         act_layout.setSpacing(6)
 
         self.lbl_active_step_title = QLabel("ACTIVE STEP: None")
-        self.lbl_active_step_title.setStyleSheet("color: #38bdf8; font-weight: 700; font-size: 12px;")
+        self.lbl_active_step_title.setStyleSheet("color: #ffb829; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;")
         act_layout.addWidget(self.lbl_active_step_title)
 
         self.lbl_active_step_desc = QLabel("Instructions will appear here.")
         self.lbl_active_step_desc.setWordWrap(True)
-        self.lbl_active_step_desc.setStyleSheet("color: #cbd5e1; font-size: 11px;")
+        self.lbl_active_step_desc.setStyleSheet("color: #ededed; font-size: 11px;")
         act_layout.addWidget(self.lbl_active_step_desc)
 
         notes_row = QHBoxLayout()
         notes_lbl = QLabel("Notes / Obs:")
-        notes_lbl.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        notes_lbl.setStyleSheet("color: #898989; font-size: 11px;")
         notes_row.addWidget(notes_lbl)
 
         self.txt_step_notes = QLineEdit()
         self.txt_step_notes.setPlaceholderText("Enter operator observation or inspection notes...")
-        self.txt_step_notes.setStyleSheet("background-color: #1e293b; color: white; border: 1px solid #475569; padding: 4px;")
+        self.txt_step_notes.setStyleSheet("background-color: #060709; color: #ffffff; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-size: 11px;")
         notes_row.addWidget(self.txt_step_notes, 1)
         act_layout.addLayout(notes_row)
 
         btn_row = QHBoxLayout()
-        self.btn_confirm_step = QPushButton("CONFIRM & COMPLETE STEP")
+        self.btn_confirm_step = QPushButton("CONFIRM & COMPLETE STEP +")
         self.btn_confirm_step.setStyleSheet("""
             QPushButton {
-                background-color: #10b981; color: white; font-weight: 700; font-size: 11px;
-                padding: 6px 14px; border: none; border-radius: 4px;
+                background-color: #ffb829; color: #020203; font-weight: 700; font-size: 11px;
+                padding: 6px 14px; border: 1px solid #ffb829; border-radius: 1px; letter-spacing: 0.4px;
             }
-            QPushButton:hover { background-color: #059669; }
-            QPushButton:disabled { background-color: #334155; color: #64748b; }
+            QPushButton:hover { background-color: #e5a420; border-color: #ffffff; }
+            QPushButton:disabled { background-color: rgba(255, 255, 255, 0.05); border: 1px solid rgba(242, 242, 242, 0.10); color: #5e5e5e; }
         """)
         self.btn_confirm_step.clicked.connect(self._on_confirm_step_clicked)
         btn_row.addWidget(self.btn_confirm_step)
 
-        self.btn_skip_step = QPushButton("Skip Step")
+        self.btn_skip_step = QPushButton("SKIP STEP +")
         self.btn_skip_step.setStyleSheet("""
             QPushButton {
-                background-color: #475569; color: white; font-weight: 600; font-size: 11px;
-                padding: 6px 12px; border: none; border-radius: 4px;
+                background-color: rgba(227, 227, 227, 0.05); color: #ededed; font-weight: 600; font-size: 11px;
+                padding: 6px 12px; border: 1px solid rgba(242, 242, 242, 0.25); border-radius: 1px;
             }
-            QPushButton:hover { background-color: #64748b; }
+            QPushButton:hover { background-color: rgba(255, 255, 255, 0.12); border-color: #ffffff; color: #ffffff; }
         """)
         self.btn_skip_step.clicked.connect(self._on_skip_step_clicked)
         btn_row.addWidget(self.btn_skip_step)
 
-        self.btn_reset_seq = QPushButton("Reset Workflow")
+        self.btn_reset_seq = QPushButton("RESET WORKFLOW +")
         self.btn_reset_seq.setStyleSheet("""
             QPushButton {
-                background-color: #334155; color: #94a3b8; font-size: 11px;
-                padding: 6px 10px; border: none; border-radius: 4px;
+                background-color: rgba(220, 38, 38, 0.08); color: #f87171; font-size: 11px;
+                padding: 6px 10px; border: 1px solid #dc2626; border-radius: 1px;
             }
             QPushButton:hover { background-color: #dc2626; color: white; }
         """)
@@ -219,22 +219,22 @@ class WorkflowsView(QWidget):
 
         # Right Column: Post-Run Review & Sign-Off Card
         rev_card = QFrame()
-        rev_card.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px;")
+        rev_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         rev_layout = QVBoxLayout(rev_card)
         rev_layout.setSpacing(10)
 
         rev_title = QLabel("POST-RUN ANALYTICAL REVIEW & SIGN-OFF (STAGE 11)")
-        rev_title.setStyleSheet("color: #f8fafc; font-weight: 700; font-size: 12px; letter-spacing: 0.5px;")
+        rev_title.setStyleSheet("color: #ffffff; font-weight: 700; font-size: 12px; letter-spacing: 0.8px;")
         rev_layout.addWidget(rev_title)
 
         # Select Run
         run_row = QHBoxLayout()
         run_lbl = QLabel("Target Run:")
-        run_lbl.setStyleSheet("color: #94a3b8; font-size: 11px; min-width: 80px;")
+        run_lbl.setStyleSheet("color: #898989; font-size: 11px; min-width: 80px;")
         run_row.addWidget(run_lbl)
 
         self.cb_review_run = QComboBox()
-        self.cb_review_run.setStyleSheet("background-color: #0f172a; color: white; border: 1px solid #334155; padding: 4px;")
+        self.cb_review_run.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         self.cb_review_run.currentIndexChanged.connect(self._on_review_run_changed)
         run_row.addWidget(self.cb_review_run, 1)
         rev_layout.addLayout(run_row)
@@ -242,29 +242,29 @@ class WorkflowsView(QWidget):
         # Reviewer Name
         rev_name_row = QHBoxLayout()
         rev_name_lbl = QLabel("Lead Reviewer:")
-        rev_name_lbl.setStyleSheet("color: #94a3b8; font-size: 11px; min-width: 80px;")
+        rev_name_lbl.setStyleSheet("color: #898989; font-size: 11px; min-width: 80px;")
         rev_name_row.addWidget(rev_name_lbl)
 
         self.txt_reviewer_name = QLineEdit("Lead Test Director")
-        self.txt_reviewer_name.setStyleSheet("background-color: #0f172a; color: white; border: 1px solid #334155; padding: 4px;")
+        self.txt_reviewer_name.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         rev_name_row.addWidget(self.txt_reviewer_name, 1)
         rev_layout.addLayout(rev_name_row)
 
         # Review Verdict
         verdict_row = QHBoxLayout()
         verdict_lbl = QLabel("Sign-off Status:")
-        verdict_lbl.setStyleSheet("color: #94a3b8; font-size: 11px; min-width: 80px;")
+        verdict_lbl.setStyleSheet("color: #898989; font-size: 11px; min-width: 80px;")
         verdict_row.addWidget(verdict_lbl)
 
         self.cb_review_status = QComboBox()
         self.cb_review_status.addItems(["ACCEPTED", "REJECTED", "FLAGGED_FOR_RETEST", "PRELIMINARY"])
-        self.cb_review_status.setStyleSheet("background-color: #0f172a; color: white; border: 1px solid #334155; padding: 4px;")
+        self.cb_review_status.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         verdict_row.addWidget(self.cb_review_status, 1)
         rev_layout.addLayout(verdict_row)
 
         # Review Commentary Text Box
         comm_lbl = QLabel("Engineering Review Findings & Commentary:")
-        comm_lbl.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        comm_lbl.setStyleSheet("color: #898989; font-size: 11px;")
         rev_layout.addWidget(comm_lbl)
 
         self.txt_review_comments = QTextEdit()
@@ -272,24 +272,25 @@ class WorkflowsView(QWidget):
             "Document analytical assessment of telemetry, peak thrust, pressure oscillation, "
             "sensor integrity, or reason for retest flag..."
         )
-        self.txt_review_comments.setStyleSheet("background-color: #0f172a; color: #f1f5f9; border: 1px solid #334155; padding: 6px;")
+        self.txt_review_comments.setStyleSheet("background-color: #060709; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; padding: 6px; font-family: 'Geist Mono', monospace; font-size: 11px;")
         rev_layout.addWidget(self.txt_review_comments, 1)
 
         # Sign-Off Button
-        self.btn_signoff = QPushButton("COMMIT FORMAL SIGN-OFF")
+        self.btn_signoff = QPushButton("COMMIT FORMAL SIGN-OFF +")
         self.btn_signoff.setStyleSheet("""
             QPushButton {
-                background-color: #6366f1; color: white; font-weight: 700; font-size: 12px;
-                padding: 8px 16px; border: none; border-radius: 4px; letter-spacing: 0.5px;
+                background-color: #ffb829; color: #020203; font-weight: 700; font-size: 12px;
+                padding: 8px 16px; border: 1px solid #ffb829; border-radius: 1px; letter-spacing: 0.5px;
             }
-            QPushButton:hover { background-color: #4f46e5; }
+            QPushButton:hover { background-color: #e5a420; border-color: #ffffff; }
         """)
         self.btn_signoff.clicked.connect(self._on_signoff_clicked)
         rev_layout.addWidget(self.btn_signoff)
 
         # Existing Sign-Off Status Display Box
         self.lbl_review_status = QLabel("No review record on file for selected run.")
-        self.lbl_review_status.setStyleSheet("color: #94a3b8; font-size: 11px; font-style: italic;")
+        self.lbl_review_status.setStyleSheet("color: #898989; font-size: 11px; font-style: italic; font-family: 'Geist Mono', monospace;")
+        rev_layout.addWidget(self.lbl_review_status)
         rev_layout.addWidget(self.lbl_review_status)
 
         splitter.addWidget(rev_card)

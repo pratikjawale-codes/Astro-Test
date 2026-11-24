@@ -1,0 +1,29 @@
+{
+  "profile_id": "EVEREST_BAY_3_HOTFIRE",
+  "stand_id": "BAY-3-EVEREST",
+  "description": "AstroBase Everest Engine Hot-Fire DAQ Pin Mapping",
+  "aliases": {
+    "AI_01": "PT_CHAMBER_101",
+    "AI_02": "PT_LOX_MANIFOLD",
+    "AI_03": "PT_FUEL_MANIFOLD",
+    "AI_04": "THRUST_AXIAL",
+    "AI_05": "VIB_TURBOPUMP_X",
+    "AI_06": "FLOW_LOX",
+    "AI_07": "FLOW_FUEL",
+    "TC_01": "TC_LOX_FEEDLINE",
+    "TC_02": "TC_FUEL_FEEDLINE",
+    "TC_03": "TC_NOZZLE_THROAT"
+  },
+  "units_override": {
+    "AI_01": "bar",
+    "AI_02": "bar",
+    "AI_03": "bar",
+    "AI_04": "kN",
+    "AI_05": "g",
+    "AI_06": "kg/s",
+    "AI_07": "kg/s",
+    "TC_01": "K",
+    "TC_02": "K",
+    "TC_03": "\u00b0C"
+  }
+}

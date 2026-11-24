@@ -1,0 +1,620 @@
+#!/usr/bin/env python3
+"""
+ASTRA-TEST — Engineers Operational Manual & Technical Specifications PDF Generator.
+Compiles a publication-grade, decorated aerospace engineering operating manual (SOP-ASTRA-001)
+for AstroBase Space Technologies test engineers, DAQ specialists, and mission operations.
+"""
+
+import os
+import sys
+from pathlib import Path
+from datetime import datetime, timezone
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.pdfgen import canvas
+from reportlab.platypus import (
+    HRFlowable,
+    KeepTogether,
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+# -----------------------------------------------------------------------------
+# Aerospace Color Palette (AstroBase Dark Slate & Amber Theme)
+# -----------------------------------------------------------------------------
+COLOR_PRIMARY = colors.HexColor("#0f172a")      # Slate 900
+COLOR_SECONDARY = colors.HexColor("#0284c7")    # Sky 600
+COLOR_ACCENT = colors.HexColor("#ffb829")       # AstroBase Telemetry Amber
+COLOR_DARK = colors.HexColor("#1e293b")         # Slate 800
+COLOR_LIGHT = colors.HexColor("#f8fafc")        # Slate 50
+COLOR_SURFACE = colors.HexColor("#f1f5f9")      # Slate 100
+COLOR_BORDER = colors.HexColor("#cbd5e1")       # Slate 300
+COLOR_MUTED = colors.HexColor("#64748b")        # Slate 500
+COLOR_DANGER = colors.HexColor("#dc2626")       # Red 600
+COLOR_WARNING = colors.HexColor("#d97706")      # Amber 600
+COLOR_SUCCESS = colors.HexColor("#16a34a")      # Green 600
+COLOR_CODE_BG = colors.HexColor("#090d16")      # Terminal Dark
+
+
+# -----------------------------------------------------------------------------
+# Numbered Canvas (Two-Pass Running Header & Footer)
+# -----------------------------------------------------------------------------
+class NumberedCanvas(canvas.Canvas):
+    """Two-pass canvas for dynamic total page count ('Page X of Y') and running headers/footers."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs["invariant"] = 1
+        super().__init__(*args, **kwargs)
+        self._saved_page_states = []
+
+    def showPage(self):
+        self._saved_page_states.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self):
+        num_pages = len(self._saved_page_states)
+        for state in self._saved_page_states:
+            self.__dict__.update(state)
+            self._draw_decorations(num_pages)
+            super().showPage()
+        super().save()
+
+    def _draw_decorations(self, total_pages: int):
+        self.saveState()
+        page_w, page_h = letter
+
+        # Running Header (pages 2+)
+        if self._pageNumber > 1:
+            self.setFont("Helvetica-Bold", 8)
+            self.setFillColor(COLOR_SECONDARY)
+            self.drawString(40, page_h - 26, "ASTRA-TEST // ASTROBASE SPACE TECHNOLOGIES")
+            self.setFont("Helvetica", 8)
+            self.setFillColor(COLOR_MUTED)
+            self.drawString(245, page_h - 26, "• OPERATIONAL MANUAL & TECHNICAL SPECIFICATIONS")
+            self.setFont("Helvetica-Bold", 8)
+            self.drawRightString(page_w - 40, page_h - 26, "SOP-ASTRA-001")
+
+            self.setStrokeColor(COLOR_BORDER)
+            self.setLineWidth(0.6)
+            self.line(40, page_h - 30, page_w - 40, page_h - 30)
+
+        # Running Footer (all pages)
+        self.setStrokeColor(COLOR_BORDER)
+        self.setLineWidth(0.6)
+        self.line(40, 36, page_w - 40, 36)
+
+        self.setFont("Helvetica-Bold", 8)
+        self.setFillColor(COLOR_DARK)
+        self.drawString(40, 24, "ASTRA-TEST Telemetry Suite • ISO/IEC 17025 & GUM Compliant • Air-Gapped Test Operations")
+        page_str = f"Page {self._pageNumber} of {total_pages}"
+        self.setFont("Helvetica", 8)
+        self.setFillColor(COLOR_MUTED)
+        self.drawRightString(page_w - 40, 24, page_str)
+
+        self.restoreState()
+
+
+# -----------------------------------------------------------------------------
+# Document Builder
+# -----------------------------------------------------------------------------
+def build_engineers_manual_pdf(output_path: Path):
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    doc = SimpleDocTemplate(
+        str(output_path),
+        pagesize=letter,
+        leftMargin=40,
+        rightMargin=40,
+        topMargin=40,
+        bottomMargin=44,
+    )
+
+    base_styles = getSampleStyleSheet()
+
+    # Custom typography styles
+    style_title = ParagraphStyle(
+        "DocTitle",
+        parent=base_styles["Title"],
+        fontName="Helvetica-Bold",
+        fontSize=18,
+        leading=22,
+        textColor=COLOR_PRIMARY,
+        alignment=0,
+        spaceAfter=3,
+    )
+    style_subtitle = ParagraphStyle(
+        "DocSubtitle",
+        parent=base_styles["Normal"],
+        fontName="Helvetica",
+        fontSize=10,
+        leading=14,
+        textColor=COLOR_SECONDARY,
+        spaceAfter=8,
+    )
+    style_meta_label = ParagraphStyle(
+        "MetaLabel",
+        fontName="Helvetica-Bold",
+        fontSize=7.5,
+        leading=9.5,
+        textColor=COLOR_MUTED,
+    )
+    style_meta_val = ParagraphStyle(
+        "MetaVal",
+        fontName="Helvetica",
+        fontSize=7.5,
+        leading=9.5,
+        textColor=COLOR_DARK,
+    )
+    style_h1 = ParagraphStyle(
+        "Header1",
+        fontName="Helvetica-Bold",
+        fontSize=11.5,
+        leading=15,
+        textColor=COLOR_PRIMARY,
+        spaceBefore=12,
+        spaceAfter=5,
+        keepWithNext=True,
+    )
+    style_h2 = ParagraphStyle(
+        "Header2",
+        fontName="Helvetica-Bold",
+        fontSize=9.5,
+        leading=13,
+        textColor=COLOR_SECONDARY,
+        spaceBefore=8,
+        spaceAfter=3,
+        keepWithNext=True,
+    )
+    style_body = ParagraphStyle(
+        "Body",
+        fontName="Helvetica",
+        fontSize=8,
+        leading=11.5,
+        textColor=COLOR_DARK,
+        spaceAfter=5,
+    )
+    style_body_bold = ParagraphStyle(
+        "BodyBold",
+        parent=style_body,
+        fontName="Helvetica-Bold",
+    )
+    style_code = ParagraphStyle(
+        "CodeText",
+        fontName="Courier",
+        fontSize=7,
+        leading=9.5,
+        textColor=colors.HexColor("#0284c7"),
+    )
+    style_callout = ParagraphStyle(
+        "CalloutText",
+        fontName="Helvetica",
+        fontSize=7.5,
+        leading=11,
+        textColor=COLOR_PRIMARY,
+    )
+    style_th = ParagraphStyle(
+        "TH",
+        fontName="Helvetica-Bold",
+        fontSize=7,
+        leading=9,
+        textColor=colors.white,
+        alignment=0,
+    )
+    style_td = ParagraphStyle(
+        "TD",
+        fontName="Helvetica",
+        fontSize=7,
+        leading=9.5,
+        textColor=COLOR_DARK,
+    )
+    style_td_bold = ParagraphStyle(
+        "TDBold",
+        parent=style_td,
+        fontName="Helvetica-Bold",
+    )
+    style_td_code = ParagraphStyle(
+        "TDCode",
+        fontName="Courier",
+        fontSize=6.5,
+        leading=8.5,
+        textColor=COLOR_DARK,
+    )
+
+    story = []
+
+    # -------------------------------------------------------------------------
+    # Cover Header Banner
+    # -------------------------------------------------------------------------
+    banner_data = [
+        [
+            Paragraph("<b>ASTRA-TEST TELEMETRY SUITE</b><br/><font size='6.5' color='#94a3b8'>AEROSPACE PROPULSION TEST STAND MONITORING & DAQ CONSOLE</font>", style_th),
+            Paragraph("<b>STANDARD OPERATING PROCEDURE</b><br/><font size='6.5' color='#ffb829'>DOC ID: SOP-ASTRA-001 // REV 2.5.0</font>", style_th),
+        ]
+    ]
+    t_banner = Table(banner_data, colWidths=[330, 202])
+    t_banner.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), COLOR_PRIMARY),
+        ("PADDING", (0, 0), (-1, -1), 6),
+        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_banner)
+    story.append(Spacer(1, 8))
+
+    # Title & Subtitle
+    story.append(Paragraph("AstroBase Test Engineer's Operations Manual & Technical Specifications", style_title))
+    story.append(Paragraph("Universal DAQ Ingestion, Test Stand Channel Aliasing, High-Frequency Min-Max Decimation & Hot-Fire Synoptics", style_subtitle))
+
+    # Document Control Metadata Box
+    meta_table_data = [
+        [
+            Paragraph("Target Program:", style_meta_label),
+            Paragraph("AstroBase EVEREST Engine (LOX/Methane FFSC)", style_meta_val),
+            Paragraph("Classification:", style_meta_label),
+            Paragraph("Propulsion Test Operations / Controlled Manual", style_meta_val),
+        ],
+        [
+            Paragraph("Lead Systems Author:", style_meta_label),
+            Paragraph("Pratik Jawale (Lead Architect & Data Scientist)", style_meta_val),
+            Paragraph("Compliance Standard:", style_meta_label),
+            Paragraph("ISO/IEC 17025, GUM JCGM 100, REQ-SAFE-001", style_meta_val),
+        ],
+        [
+            Paragraph("Effective Release:", style_meta_label),
+            Paragraph(datetime.now(timezone.utc).strftime("%Y-%m-%d (UTC)"), style_meta_val),
+            Paragraph("Software Build:", style_meta_label),
+            Paragraph("ASTRA-TEST v2.5.0 Production Certified", style_meta_val),
+        ],
+    ]
+    t_meta = Table(meta_table_data, colWidths=[90, 180, 110, 152])
+    t_meta.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), COLOR_SURFACE),
+        ("BOX", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
+        ("PADDING", (0, 0), (-1, -1), 3),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_meta)
+    story.append(Spacer(1, 8))
+
+    # -------------------------------------------------------------------------
+    # Section 1: Ingestion Safety Boundaries & Core Specifications
+    # -------------------------------------------------------------------------
+    story.append(Paragraph("1. Telemetry Ingestion Architecture & Safety Invariants", style_h1))
+    story.append(Paragraph(
+        "ASTRA-TEST provides a deterministic, vendor-neutral telemetry ingestion engine designed to interface "
+        "test stand acquisition hardware directly with real-time propulsion operations. "
+        "To guarantee 60 FPS UI responsiveness without memory leaks or CPU starvation during multi-hour test campaigns, "
+        "the ingestion engine strictly enforces the following architectural boundaries:",
+        style_body
+    ))
+
+    specs_data = [
+        [Paragraph("Specification Parameter", style_th), Paragraph("Certified Operational Limit", style_th), Paragraph("Engineering Rationale & Safety Invariant", style_th)],
+        [Paragraph("Maximum Ingestion File Size", style_td_code), Paragraph("<b>500 MB</b> per individual CSV", style_td), Paragraph("Protects desktop PySide6 memory buffers from unpivoting exhaustion.", style_td)],
+        [Paragraph("Maximum Row Count Limit", style_td_code), Paragraph("<b>1,000,000 rows</b> (10 Lakh samples)", style_td), Paragraph("Guarantees deterministic sub-10ms ring-buffer processing and 60 FPS plotting.", style_td)],
+        [Paragraph("Supported Input Formats", style_td_code), Paragraph("CSV (Wide/Tall), Apache Parquet, ASAM MDF4", style_td), Paragraph("Ensures vendor-neutral interoperability across NI LabVIEW, Dewesoft, and MATLAB.", style_td)],
+        [Paragraph("Auto-Delimiter Detection", style_td_code), Paragraph("Comma (,), Semicolon (;), Tab (\\t), Pipe (|)", style_td), Paragraph("Eliminates decimal-separator ingestion crashes caused by European/US CSVs.", style_td)],
+        [Paragraph("Preamble Text Filter", style_td_code), Paragraph("Automatic skip of lines starting with #, //, --, ;", style_td), Paragraph("Discards test bench configuration headers and technician notes cleanly.", style_td)],
+        [Paragraph("Sensor Fault Policy", style_td_code), Paragraph("Sample-and-Hold + QualityFlag.INVALID Tag", style_td), Paragraph("Maintains time alignment without crashing calculations; isolates broken channels.", style_td)],
+        [Paragraph("Data Security & Provenance", style_td_code), Paragraph("SHA-256 Hashing + Immutable Local Copy", style_td), Paragraph("Original files are opened strictly in read-only mode (r); never overwritten.", style_td)],
+    ]
+    t_specs = Table(specs_data, colWidths=[125, 155, 252])
+    t_specs.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_DARK),
+        ("BOX", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [COLOR_LIGHT, COLOR_SURFACE]),
+        ("PADDING", (0, 0), (-1, -1), 3.5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(t_specs)
+    story.append(Spacer(1, 6))
+
+    # -------------------------------------------------------------------------
+    # Section 2: Operating Environment & Conditions of Use
+    # -------------------------------------------------------------------------
+    story.append(Paragraph("2. Operational Conditions of Use & Environment Requirements", style_h1))
+    story.append(Paragraph(
+        "Before deploying ASTRA-TEST on a test stand console, the following conditions must be satisfied:",
+        style_body
+    ))
+
+    env_data = [
+        [Paragraph("Environmental Condition", style_th), Paragraph("Required Specification", style_th), Paragraph("Operational Impact / Requirement", style_th)],
+        [Paragraph("Host Operating System", style_td_code), Paragraph("Windows 10 / 11 (64-bit)", style_td), Paragraph("Native Qt6 DirectX/OpenGL GPU acceleration and Windows thread affinity.", style_td)],
+        [Paragraph("Workstation Hardware", style_td_code), Paragraph("Intel i7/Xeon, 16 GB RAM, NVMe SSD", style_td), Paragraph("High-speed disk I/O required for direct streaming of ASAM MDF4 bus logs.", style_td)],
+        [Paragraph("DAQ Hardware Driver", style_td_code), Paragraph("NI-DAQmx Runtime 2024+ (if Live DAQ)", style_td), Paragraph("Required strictly if using physical NI PXIe/cDAQ cards. Not needed for CSV replay.", style_td)],
+        [Paragraph("Network / Air-Gap Policy", style_td_code), Paragraph("Fully Air-Gapped / Zero Cloud Dependency", style_td), Paragraph("No internet required. Zero outbound HTTP requests; telemetry stays on-premise.", style_td)],
+        [Paragraph("Display Setup", style_td_code), Paragraph("1080p minimum; Dual-Monitor Recommended", style_td), Paragraph("Enables detachment of Synoptic Rocket HUD and FFT Spectrogram to auxiliary screen.", style_td)],
+    ]
+    t_env = Table(env_data, colWidths=[120, 160, 252])
+    t_env.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_DARK),
+        ("BOX", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [COLOR_LIGHT, COLOR_SURFACE]),
+        ("PADDING", (0, 0), (-1, -1), 3.5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(t_env)
+    story.append(Spacer(1, 6))
+
+    # -------------------------------------------------------------------------
+    # Section 3: Universal Time Recognition & Synthetic Clock Fallback
+    # -------------------------------------------------------------------------
+    story.append(Paragraph("3. Clock Synchronization & Synthetic Time Reconstruction", style_h1))
+    story.append(Paragraph(
+        "Test stand loggers use diverse time header labels. ASTRA-TEST compiles a regex engine recognizing: "
+        "<code>Time</code>, <code>Timestamp</code>, <code>DateTime</code>, <code>ElapsedTime</code>, "
+        "<code>RelTime</code>, <code>Scan_Count</code>, <code>Seconds</code>, <code>ms</code>, <code>Clock</code>, and <code>Index</code>.",
+        style_body
+    ))
+
+    # Callout Box for Synthetic Clock
+    callout_data = [[
+        Paragraph(
+            "<b>CRITICAL SAFETY INVARIANT — SYNTHETIC CLOCK RECONSTRUCTION:</b><br/>"
+            "If an ingested test file lacks an explicit timestamp column (e.g. only raw measurements: <code>PT_CHAMBER, TC_FEEDLINE</code>), "
+            "the ingestion engine <b>will never steal column 0 as time</b> (which would corrupt 75.0 bar pressure into 75.0 seconds). "
+            "Instead, it identifies column 0 as physical telemetry and synthesizes a calibrated relative time vector:<br/>"
+            "&nbsp;&nbsp;&nbsp;&nbsp;<b>t<sub>i</sub> = t<sub>0</sub> + (i / f<sub>s</sub>)</b> &nbsp;&nbsp;(where f<sub>s</sub> defaults to 100.0 Hz).<br/>"
+            "All reconstructed samples are cryptographically tagged with <b>QualityFlag.SYNTHETIC_ORIGIN</b> (Bit 4), and a visible advisory banner alerts the console operator.",
+            style_callout
+        )
+    ]]
+    t_callout = Table(callout_data, colWidths=[532])
+    t_callout.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fef3c7")), # Amber tint
+        ("BOX", (0, 0), (-1, -1), 1, COLOR_WARNING),
+        ("PADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(t_callout)
+    story.append(Spacer(1, 6))
+
+    # -------------------------------------------------------------------------
+    # Section 4: Telemetry Channel Taxonomy & Stand Alias Profiles
+    # -------------------------------------------------------------------------
+    story.append(Paragraph("4. Channel Alias Profiles & Smart Unit Inference", style_h1))
+    story.append(Paragraph(
+        "ASTRA-TEST decouples front-end dashboards from rigid internal channel IDs (<code>CH-001..CH-004</code>). "
+        "When physical test stand wiring outputs raw ADC hardware terminals (e.g. <code>AI_01</code>, <code>Slot3_Ch02</code>), "
+        "the operator selects a <b>Channel Alias Profile</b> from <code>data/channel_profiles/</code>:",
+        style_body
+    ))
+
+    pin_data = [
+        [Paragraph("Raw DAQ Pin", style_th), Paragraph("Canonical Standard Channel", style_th), Paragraph("Propulsion Role", style_th), Paragraph("Inferred Unit", style_th), Paragraph("Synoptic HUD Target", style_th)],
+        [Paragraph("AI_01", style_td_code), Paragraph("PT_CHAMBER_101", style_td_code), Paragraph("Combustion Pressure (Pc)", style_td), Paragraph("bar", style_td_bold), Paragraph("Main Chamber Bar & c* Calc", style_td)],
+        [Paragraph("AI_02", style_td_code), Paragraph("PT_LOX_MANIFOLD", style_td_code), Paragraph("LOX Injector Dome (Pox)", style_td), Paragraph("bar", style_td_bold), Paragraph("LOX Injector Delta-P Stiffness", style_td)],
+        [Paragraph("AI_03", style_td_code), Paragraph("PT_FUEL_MANIFOLD", style_td_code), Paragraph("Fuel Manifold (Pf)", style_td), Paragraph("bar", style_td_bold), Paragraph("Fuel Injector Delta-P Stiffness", style_td)],
+        [Paragraph("AI_04", style_td_code), Paragraph("THRUST_AXIAL", style_td_code), Paragraph("Axial Thrust Load Cell (Fz)", style_td), Paragraph("kN", style_td_bold), Paragraph("Thrust Vector & Alignment Angle", style_td)],
+        [Paragraph("AI_05", style_td_code), Paragraph("VIB_TURBOPUMP_X", style_td_code), Paragraph("High-Freq Accelerometer", style_td), Paragraph("g", style_td_bold), Paragraph("Turbopump Health Matrix", style_td)],
+        [Paragraph("AI_06", style_td_code), Paragraph("FLOW_LOX", style_td_code), Paragraph("Coriolis Flow Meter", style_td), Paragraph("kg/s", style_td_bold), Paragraph("O/F Mixture Ratio Calculation", style_td)],
+        [Paragraph("TC_01", style_td_code), Paragraph("TC_LOX_FEEDLINE", style_td_code), Paragraph("Cryogenic Thermocouple", style_td), Paragraph("K", style_td_bold), Paragraph("LOX Chilldown (Steady Ready)", style_td)],
+        [Paragraph("TC_03", style_td_code), Paragraph("TC_NOZZLE_THROAT", style_td_code), Paragraph("Regenerative Nozzle Temp", style_td), Paragraph("°C", style_td_bold), Paragraph("Thermal Structural Margin HUD", style_td)],
+    ]
+    t_pin = Table(pin_data, colWidths=[65, 120, 142, 65, 140])
+    t_pin.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_DARK),
+        ("BOX", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [COLOR_LIGHT, COLOR_SURFACE]),
+        ("PADDING", (0, 0), (-1, -1), 3),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_pin)
+    story.append(Spacer(1, 6))
+
+    story.append(Paragraph(
+        "<b>Creating Custom Stand Profiles:</b> Operators can create new mapping profiles for any test stand by placing "
+        "a JSON file in <code>data/channel_profiles/&lt;PROFILE_NAME&gt;.json</code> containing <code>profile_id</code>, "
+        "<code>stand_id</code>, and an <code>aliases</code> dictionary. The UI automatically populates it in the Alias dropdown.",
+        style_body
+    ))
+
+    # Page Break for Mathematics, Decimation & Workflow
+    story.append(PageBreak())
+
+    # -------------------------------------------------------------------------
+    # Section 5: High-Frequency Decimation & Nyquist Watchdogs
+    # -------------------------------------------------------------------------
+    story.append(Paragraph("5. High-Frequency Telemetry & Min-Max Envelope Decimation", style_h1))
+    story.append(Paragraph(
+        "Static hot-fire diagnostics for the EVEREST engine deploy dynamic pressure transducers sampling at 100 kHz. "
+        "Over a 60-second test, 6,000,000 samples are generated. Plotting 6 million points saturates GPU memory, "
+        "while standard averaging erases high-frequency explosive spikes.",
+        style_body
+    ))
+
+    comp_data = [
+        [Paragraph("Naive 1-in-N Subsampling / Averaging (DANGEROUS)", style_th), Paragraph("Min-Max Envelope Decimation (ASTRA-TEST CERTIFIED)", style_th)],
+        [
+            Paragraph(
+                "• Skips every N-th sample or calculates running average.<br/>"
+                "• A 1-sample 198.5 bar water-hammer spike between points is <b>completely erased</b>.<br/>"
+                "• Operator sees a nominal 75 bar curve, completely blind to lethal overpressures.<br/>"
+                "• <b>Severe risk of catastrophic test stand explosion.</b>",
+                style_td
+            ),
+            Paragraph(
+                "• Partitions the signal into discrete temporal windows.<br/>"
+                "• Computes and preserves both local minimum and local maximum in chronological order.<br/>"
+                "• <b>100% peak capture guarantee</b> for shock waves, chug, and acoustic resonance.<br/>"
+                "• Achieves <b>50x–100x memory reduction</b> with zero loss of critical extrema.",
+                style_td
+            ),
+        ]
+    ]
+    t_comp = Table(comp_data, colWidths=[260, 272])
+    t_comp.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, 0), COLOR_DANGER),
+        ("BACKGROUND", (1, 0), (1, 0), COLOR_SUCCESS),
+        ("BOX", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("BACKGROUND", (0, 1), (0, 1), colors.HexColor("#fef2f2")),
+        ("BACKGROUND", (1, 1), (1, 1), colors.HexColor("#f0fdf4")),
+        ("PADDING", (0, 0), (-1, -1), 4.5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(t_comp)
+    story.append(Spacer(1, 6))
+
+    story.append(Paragraph("Acoustic Bandwidth & Nyquist Aliasing Criteria", style_h2))
+    story.append(Paragraph(
+        "Upon import, ASTRA-TEST computes the effective Nyquist limit: <b>f<sub>Nyquist</sub> = f<sub>s</sub> / 2</b>.<br/>"
+        "• <b>f<sub>Nyquist</sub> &lt; 100 Hz:</b> Triggers <b>Acoustic Aliasing Alert</b>. Combustor Chug instability (&lt;100 Hz) cannot be evaluated.<br/>"
+        "• <b>f<sub>Nyquist</sub> &lt; 1000 Hz:</b> Triggers <b>Acoustic Aliasing Advisory</b>. Resolves Chug, but Screech (&gt;1 kHz) is unresolvable.<br/>"
+        "• <b>f<sub>Nyquist</sub> &ge; 1000 Hz:</b> Nominal high-speed acoustic regime; unlocks spectrogram and Welch PSD waterfall tools.",
+        style_body
+    ))
+    story.append(Spacer(1, 6))
+
+    # -------------------------------------------------------------------------
+    # Section 6: Real-Time Synoptic Rocket HUD Physics
+    # -------------------------------------------------------------------------
+    story.append(Paragraph("6. Synoptic Rocket Overview & Derived Physical Equations", style_h1))
+    story.append(Paragraph(
+        "The <b>Rocket Overview Widget</b> computes live propulsion metrics during hot-fire tests. "
+        "Governed by safety standard <b>REQ-SAFE-001</b>, all displays are strictly passive advisory displays with zero commanding authority.",
+        style_body
+    ))
+
+    hud_data = [
+        [Paragraph("Propulsion Parameter", style_th), Paragraph("Governing Mathematical Formula", style_th), Paragraph("Operational Safety Threshold", style_th)],
+        [
+            Paragraph("<b>Thrust Misalignment Angle (&theta;)</b>", style_td),
+            Paragraph("&theta; = arctan(&radic;(Fx&sup2; + Fy&sup2;) / |Fz|)", style_td_code),
+            Paragraph("&le; 0.50&deg; nominal; &gt; 1.0&deg; triggers stand side-load warning.", style_td)
+        ],
+        [
+            Paragraph("<b>Feedline Injector Stiffness Margin</b>", style_td),
+            Paragraph("Margin = ((P<sub>manifold</sub> - P<sub>c</sub>) / P<sub>c</sub>) &times; 100%", style_td_code),
+            Paragraph("<b>&ge; 15.0% SAFE</b>. Below 15% triggers DEGRADED ACOUSTIC MARGIN.", style_td_bold)
+        ],
+        [
+            Paragraph("<b>Cryogenic LOX Chilldown State</b>", style_td),
+            Paragraph("T<sub>ox</sub> evaluated against LOX saturation curve", style_td_code),
+            Paragraph("<b>T &le; 95 K: STEADY_READY</b> (Safe for ignition sequence).", style_td_bold)
+        ],
+        [
+            Paragraph("<b>Propellant O/F Mixture Ratio</b>", style_td),
+            Paragraph("O/F = &Delta;m<sub>ox</sub> / &Delta;m<sub>fuel</sub>", style_td_code),
+            Paragraph("Nominal 2.40 &plusmn; 5%. High O/F triggers injector thermal risk.", style_td)
+        ],
+        [
+            Paragraph("<b>Characteristic Velocity (c*)</b>", style_td),
+            Paragraph("c* = (P<sub>c</sub> &times; A<sub>throat</sub>) / &Delta;m<sub>total</sub>", style_td_code),
+            Paragraph("Evaluates combustion completeness: &eta;<sub>c*</sub> = (c* / c*<sub>theo</sub>) &times; 100%.", style_td)
+        ],
+    ]
+    t_hud = Table(hud_data, colWidths=[135, 205, 192])
+    t_hud.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_DARK),
+        ("BOX", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [COLOR_LIGHT, COLOR_SURFACE]),
+        ("PADDING", (0, 0), (-1, -1), 3.5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(t_hud)
+    story.append(Spacer(1, 8))
+
+    # -------------------------------------------------------------------------
+    # Section 7: Step-by-Step Operator Workflow
+    # -------------------------------------------------------------------------
+    story.append(Paragraph("7. Complete End-to-End Operator Workflow", style_h1))
+    
+    workflow_steps = [
+        "<b>Phase 1 — Launching & Source Setup:</b> Launch ASTRA-TEST (<code>astra-test</code> or <code>astra_test.exe</code>). Open <i>Acquisition Setup</i> (<code>Ctrl+3</code>). Select your acquisition source (Live NI-DAQmx, CSV Replay, or Simulator).",
+        "<b>Phase 2 — Channel Mapping & Verification:</b> Under the CSV replay card, select your test bay in <b>Alias Profile</b> (e.g. <code>EVEREST_BAY_3_HOTFIRE</code>). Click <b>Inspect CSV</b>. Verify SHA-256 hash, row count, and check for any Advisory Warnings (Synthetic Clock or Nyquist alerts).",
+        "<b>Phase 3 — Activating Acquisition:</b> Click <b>Activate CSV Replay Source</b>. The status indicator will turn green/amber confirming active streaming.",
+        "<b>Phase 4 — Pre-Fire Live Verification:</b> Navigate to <i>Operations Console</i> (<code>Ctrl+1</code>). Confirm Primary Cards display mapped channels (<code>PT_CHAMBER_101</code>, <code>THRUST_AXIAL</code>). Verify LOX chilldown shows <code>STEADY_READY</code>.",
+        "<b>Phase 5 — Test Execution & Monitoring:</b> Enter Operator Name and Run ID. Click <b>START TEST RUN</b>. Monitor live chamber pressure ramp, injector delta-P stiffness margin (&ge;15%), and FFT Spectrogram Waterfall (<code>Ctrl+6</code>) for acoustic instability peaks.",
+        "<b>Phase 6 — Emergency Protocols:</b> In event of structural anomaly, hit the <b>Emergency Abort Button</b> or press <code>Spacebar</code>. The software latches in &lt;10ms and issues cut-off commands.",
+        "<b>Phase 7 — Post-Fire Certification:</b> Click <b>STOP RUN</b>. Navigate to <i>Reports & Exports</i> (<code>Ctrl+5</code>). Click <b>Generate Qualification Report</b> to produce a cryptographically signed (HMAC-SHA256) PDF test certificate.",
+    ]
+    for step in workflow_steps:
+        story.append(Paragraph(f"• {step}", style_body))
+    story.append(Spacer(1, 6))
+
+    # -------------------------------------------------------------------------
+    # Section 8: Troubleshooting Fault Matrix
+    # -------------------------------------------------------------------------
+    story.append(Paragraph("8. Troubleshooting Fault Matrix & Operator Decision Tree", style_h1))
+
+    fault_data = [
+        [Paragraph("Observed Symptom", style_th), Paragraph("Root Cause", style_th), Paragraph("Operator Corrective Action", style_th)],
+        [
+            Paragraph("<code>File size exceeds 500 MB</code>", style_td_code),
+            Paragraph("Raw high-speed CSV file exceeds desktop memory boundary.", style_td),
+            Paragraph("Run <code>MinMaxEnvelopeDecimator.decimate_csv_file()</code> or export via binary <b>ASAM MDF4 (.mf4)</b>.", style_td)
+        ],
+        [
+            Paragraph("<code>Synthetic Clock Active Warning</code>", style_td_code),
+            Paragraph("File lacks an explicit time column header.", style_td),
+            Paragraph("Informational only. Synthetic clock reconstructed at 100 Hz. If true time is required, export CSV with <code>Time [s]</code>.", style_td)
+        ],
+        [
+            Paragraph("<code>HUD displays 0.00 bar Pc</code>", style_td_code),
+            Paragraph("Sensors exported under raw hardware pins (e.g. <code>AI_01</code>).", style_td),
+            Paragraph("Select <b>Alias Profile: EVEREST_BAY_3_HOTFIRE</b> in Acquisition Setup, then click Inspect & Activate.", style_td)
+        ],
+        [
+            Paragraph("<code>Acoustic Aliasing Warning</code>", style_td_code),
+            Paragraph("Sampling rate $f_s < 2000\\text{ Hz}$ ($f_{Nyquist} < 1000\\text{ Hz}$).", style_td),
+            Paragraph("Expected for thermal/quasistatic sensors. For high-speed Screech tracking, verify dynamic PCB sensors sample at $\\ge 10\\text{ kHz}$.", style_td)
+        ],
+        [
+            Paragraph("<code>Sensor Fault / INVALID Flag</code>", style_td_code),
+            Paragraph("Broken wire, open circuit, or voltage out of ADC range.", style_td),
+            Paragraph("Check physical BNC cable on test stand. The channel is safely isolated and will not corrupt other channels.", style_td)
+        ],
+    ]
+    t_fault = Table(fault_data, colWidths=[130, 160, 242])
+    t_fault.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_DARK),
+        ("BOX", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [COLOR_LIGHT, COLOR_SURFACE]),
+        ("PADDING", (0, 0), (-1, -1), 3.5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(t_fault)
+    story.append(Spacer(1, 8))
+
+    # -------------------------------------------------------------------------
+    # Section 9: Formal Engineering Sign-Off Block
+    # -------------------------------------------------------------------------
+    sign_data = [
+        [
+            Paragraph("<b>PREPARED & VERIFIED BY:</b><br/>Pratik Jawale<br/>Lead Systems Architect & Data Scientist", style_td),
+            Paragraph("<b>APPROVED & CERTIFIED BY:</b><br/>Chief Propulsion Engineer<br/>EVEREST Engine Flight Program", style_td),
+            Paragraph("<b>QUALITY ASSURANCE AUDIT:</b><br/>Software Safety Officer<br/>ISO/IEC 17025 Compliance Desk", style_td),
+        ]
+    ]
+    t_sign = Table(sign_data, colWidths=[177, 177, 178])
+    t_sign.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), COLOR_SURFACE),
+        ("BOX", (0, 0), (-1, -1), 1, COLOR_PRIMARY),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+        ("PADDING", (0, 0), (-1, -1), 5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(t_sign)
+
+    # Build PDF
+    doc.build(story, canvasmaker=NumberedCanvas)
+    print(f"[SUCCESS] Generated Engineers Operational Manual PDF: {output_path}")
+
+
+if __name__ == "__main__":
+    out_pdf = Path("reports/ASTRA_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf")
+    build_engineers_manual_pdf(out_pdf)

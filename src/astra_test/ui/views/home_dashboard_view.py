@@ -33,6 +33,7 @@ class HomeDashboardView(QWidget):
         """Propagates telemetry coordinator reference to child workspace views."""
         self.coordinator = coordinator
         self.view_workspace.set_coordinator(coordinator)
+        self.view_live_monitoring.set_coordinator(coordinator)
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -42,28 +43,38 @@ class HomeDashboardView(QWidget):
         self.tabs = QTabWidget(self)
         self.tabs.setStyleSheet("""
             QTabWidget::pane {
-                border: 1px solid #1f2937;
-                background-color: #0b0f19;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                background-color: #020203;
             }
             QTabBar::tab {
-                background-color: #111827;
-                color: #94a3b8;
-                padding: 10px 20px;
-                font-weight: 700;
-                font-size: 12px;
-                border: 1px solid #1f2937;
+                background-color: #0d0d0d;
+                color: #898989;
+                padding: 9px 18px;
+                font-weight: 600;
+                font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.6px;
+                border: 1px solid rgba(242, 242, 242, 0.15);
                 border-bottom: none;
+                border-radius: 1px;
                 margin-right: 2px;
             }
+            QTabBar::tab:hover {
+                background-color: #171717;
+                color: #ffffff;
+                border-color: rgba(242, 242, 242, 0.35);
+            }
             QTabBar::tab:selected {
-                background-color: #1e293b;
-                color: #38bdf8;
-                border-bottom: 2px solid #38bdf8;
+                background-color: #141414;
+                color: #ffb829;
+                border: 1px solid rgba(242, 242, 242, 0.25);
+                border-bottom: 2px solid #ffb829;
+                font-weight: 700;
             }
         """)
 
-        self.tabs.addTab(self.view_operations, "01. OPERATIONS & TELEMETRY READOUTS")
-        self.tabs.addTab(self.view_live_monitoring, "02. REAL-TIME STREAMING TRENDS (pyqtgraph)")
-        self.tabs.addTab(self.view_workspace, "03. MODULAR WORKSPACES (12-Widget System)")
+        self.tabs.addTab(self.view_operations, "01. OPERATIONS & TELEMETRY READOUTS +")
+        self.tabs.addTab(self.view_live_monitoring, "02. REAL-TIME STREAMING TRENDS (pyqtgraph) +")
+        self.tabs.addTab(self.view_workspace, "03. MODULAR WORKSPACES (12-Widget System) +")
 
         layout.addWidget(self.tabs)

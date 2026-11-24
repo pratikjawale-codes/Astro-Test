@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from astra_test.contracts.measurement import MeasurementRecord
 from astra_test.contracts.workspace import WidgetConfig
 from astra_test.ui.widgets.base_widget import BaseWorkspaceWidget
+from astra_test.analytics.channel_router import ChannelRole, ChannelRouter
 
 
 class RocketOverviewWidget(BaseWorkspaceWidget):
@@ -60,6 +61,7 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         self._ch_tf = config.parameters.get("tf_channel_id", "CH-TF")
         self._ch_mdot_ox = config.parameters.get("mdot_ox_channel_id", "CH-MDOT-OX")
         self._ch_mdot_f = config.parameters.get("mdot_f_channel_id", "CH-MDOT-F")
+        self._alias_map: dict[str, str] = dict(config.parameters.get("alias_map", {}))
 
         # Telemetry state cache (pressures in bar, forces in kN, flows in kg/s, temps in K)
         self._state: dict[str, float] = {
@@ -81,18 +83,18 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         """Constructs the high-contrast aerospace synoptic dashboard UI."""
         # 1. Top Readiness Banner
         banner_frame = QFrame()
-        banner_frame.setStyleSheet("background-color: #0b132b; border: 1px solid #1c2541; border-radius: 4px; padding: 4px;")
+        banner_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px;")
         banner_layout = QHBoxLayout(banner_frame)
         banner_layout.setContentsMargins(6, 2, 6, 2)
 
-        self.lbl_system_status = QLabel("STANDBY / ARMED")
-        self.lbl_system_status.setStyleSheet("color: #38bdf8; font-weight: 800; font-size: 11px; letter-spacing: 0.5px;")
+        self.lbl_system_status = QLabel("TEST STAND: STANDBY / ARMED")
+        self.lbl_system_status.setStyleSheet("color: #ffb829; font-weight: 800; font-size: 11px; letter-spacing: 0.8px; font-family: 'Geist Mono', monospace; text-transform: uppercase;")
         banner_layout.addWidget(self.lbl_system_status)
 
         banner_layout.addStretch(1)
 
         disclaimer = QLabel("ADVISORY MONITORING • ZERO ACTUATION")
-        disclaimer.setStyleSheet("color: #64748b; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;")
+        disclaimer.setStyleSheet("color: #888888; font-size: 9px; font-weight: 700; letter-spacing: 0.5px; font-family: 'Geist Mono', monospace;")
         banner_layout.addWidget(disclaimer)
 
         layout.addWidget(banner_frame)
@@ -103,45 +105,45 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         kpi_grid.setSpacing(6)
 
         # Box 1: Chamber Pressure (Pc)
-        self.card_pc = self._create_card("CHAMBER PRESSURE (Pc)", "#38bdf8")
+        self.card_pc = self._create_card("CHAMBER PRESSURE (Pc)", "#00c0f0")
         self.lbl_pc_val = QLabel("0.00 bar")
-        self.lbl_pc_val.setStyleSheet("color: #38bdf8; font-size: 16px; font-weight: 800; font-family: monospace;")
+        self.lbl_pc_val.setStyleSheet("color: #00c0f0; font-size: 16px; font-weight: 800; font-family: 'Geist Mono', monospace;")
         self.card_pc.layout().addWidget(self.lbl_pc_val)
         self.bar_pc = QProgressBar()
         self.bar_pc.setRange(0, 100)
         self.bar_pc.setValue(0)
         self.bar_pc.setFixedHeight(6)
         self.bar_pc.setTextVisible(False)
-        self.bar_pc.setStyleSheet("QProgressBar { background-color: #1e293b; border-radius: 3px; } QProgressBar::chunk { background-color: #38bdf8; border-radius: 3px; }")
+        self.bar_pc.setStyleSheet("QProgressBar { background-color: #060709; border: 1px solid rgba(242, 242, 242, 0.12); border-radius: 1px; } QProgressBar::chunk { background-color: #00c0f0; border-radius: 1px; }")
         self.card_pc.layout().addWidget(self.bar_pc)
         kpi_grid.addWidget(self.card_pc, 0, 0)
 
         # Box 2: Axial Thrust & Alignment
-        self.card_thrust = self._create_card("AXIAL THRUST (Fz)", "#4ade80")
+        self.card_thrust = self._create_card("AXIAL THRUST (Fz)", "#10b981")
         self.lbl_thrust_val = QLabel("0.00 kN")
-        self.lbl_thrust_val.setStyleSheet("color: #4ade80; font-size: 16px; font-weight: 800; font-family: monospace;")
+        self.lbl_thrust_val.setStyleSheet("color: #10b981; font-size: 16px; font-weight: 800; font-family: 'Geist Mono', monospace;")
         self.lbl_thrust_align = QLabel("θ: 0.00° | F_side: 0.0 kN")
-        self.lbl_thrust_align.setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: 600;")
+        self.lbl_thrust_align.setStyleSheet("color: #888888; font-size: 10px; font-weight: 600; font-family: 'Geist Mono', monospace;")
         self.card_thrust.layout().addWidget(self.lbl_thrust_val)
         self.card_thrust.layout().addWidget(self.lbl_thrust_align)
         kpi_grid.addWidget(self.card_thrust, 0, 1)
 
         # Box 3: Mixture Ratio (O/F)
-        self.card_of = self._create_card("MIXTURE RATIO (O/F)", "#fbbf24")
+        self.card_of = self._create_card("MIXTURE RATIO (O/F)", "#ffb829")
         self.lbl_of_val = QLabel(f"0.00 (Tgt: {self._target_of:.2f})")
-        self.lbl_of_val.setStyleSheet("color: #fbbf24; font-size: 16px; font-weight: 800; font-family: monospace;")
+        self.lbl_of_val.setStyleSheet("color: #ffb829; font-size: 16px; font-weight: 800; font-family: 'Geist Mono', monospace;")
         self.lbl_of_dev = QLabel("Dev: 0.0%")
-        self.lbl_of_dev.setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: 600;")
+        self.lbl_of_dev.setStyleSheet("color: #888888; font-size: 10px; font-weight: 600; font-family: 'Geist Mono', monospace;")
         self.card_of.layout().addWidget(self.lbl_of_val)
         self.card_of.layout().addWidget(self.lbl_of_dev)
         kpi_grid.addWidget(self.card_of, 0, 2)
 
         # Box 4: Combustion Performance (c* & eta)
-        self.card_cstar = self._create_card("COMBUSTION EFFICIENCY (η_c*)", "#c084fc")
+        self.card_cstar = self._create_card("COMBUSTION EFFICIENCY (η_c*)", "#e5bca3")
         self.lbl_cstar_val = QLabel("c*: 0 m/s")
-        self.lbl_cstar_val.setStyleSheet("color: #c084fc; font-size: 14px; font-weight: 800; font-family: monospace;")
+        self.lbl_cstar_val.setStyleSheet("color: #e5bca3; font-size: 14px; font-weight: 800; font-family: 'Geist Mono', monospace;")
         self.lbl_eta_val = QLabel("η_c*: 0.0%")
-        self.lbl_eta_val.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 700;")
+        self.lbl_eta_val.setStyleSheet("color: #888888; font-size: 11px; font-weight: 700; font-family: 'Geist Mono', monospace;")
         self.card_cstar.layout().addWidget(self.lbl_cstar_val)
         self.card_cstar.layout().addWidget(self.lbl_eta_val)
         kpi_grid.addWidget(self.card_cstar, 0, 3)
@@ -154,26 +156,26 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         feed_grid.setSpacing(6)
 
         # Left Column: Oxidizer Feedline (LOX)
-        self.card_ox = self._create_feedline_card("OXIDIZER (LOX) FEED SYSTEM", "#38bdf8")
+        self.card_ox = self._create_feedline_card("OXIDIZER (LOX) FEED SYSTEM", "#00c0f0")
         ox_layout = self.card_ox.layout()
         self.lbl_ox_p = QLabel("Manifold P_ox: 0.00 bar | ΔP_inj: 0.00 bar")
         self.lbl_ox_stiffness = QLabel("Acoustic Stiffness: 0.0% (Margin: STANDBY)")
         self.lbl_ox_flow = QLabel("Flow ṁ_ox: 0.00 kg/s")
         self.lbl_ox_temp = QLabel("Feedline T_ox: 293.2 K | Chilldown: WARM")
         for w in (self.lbl_ox_p, self.lbl_ox_stiffness, self.lbl_ox_flow, self.lbl_ox_temp):
-            w.setStyleSheet("color: #cbd5e1; font-size: 11px; font-family: monospace;")
+            w.setStyleSheet("color: #ededed; font-size: 11px; font-family: 'Geist Mono', 'Consolas', monospace;")
             ox_layout.addWidget(w)
         feed_grid.addWidget(self.card_ox, 0, 0)
 
         # Right Column: Fuel Feedline (RP-1 / LCH4)
-        self.card_f = self._create_feedline_card("FUEL (RP-1/LCH4) FEED SYSTEM", "#f97316")
+        self.card_f = self._create_feedline_card("FUEL (RP-1/LCH4) FEED SYSTEM", "#ffb829")
         f_layout = self.card_f.layout()
         self.lbl_f_p = QLabel("Manifold P_f: 0.00 bar | ΔP_inj: 0.00 bar")
         self.lbl_f_stiffness = QLabel("Acoustic Stiffness: 0.0% (Margin: STANDBY)")
         self.lbl_f_flow = QLabel("Flow ṁ_f: 0.00 kg/s")
         self.lbl_f_temp = QLabel("Feedline T_f: 293.2 K")
         for w in (self.lbl_f_p, self.lbl_f_stiffness, self.lbl_f_flow, self.lbl_f_temp):
-            w.setStyleSheet("color: #cbd5e1; font-size: 11px; font-family: monospace;")
+            w.setStyleSheet("color: #ededed; font-size: 11px; font-family: 'Geist Mono', 'Consolas', monospace;")
             f_layout.addWidget(w)
         feed_grid.addWidget(self.card_f, 0, 1)
 
@@ -184,10 +186,10 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         card = QFrame()
         card.setStyleSheet(f"""
             QFrame {{
-                background-color: #1e293b;
-                border: 1px solid #334155;
+                background-color: #111111;
+                border: 1px solid rgba(242, 242, 242, 0.15);
                 border-top: 2px solid {accent_color};
-                border-radius: 4px;
+                border-radius: 1px;
                 padding: 6px;
             }}
         """)
@@ -196,7 +198,7 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         card_layout.setSpacing(2)
 
         lbl = QLabel(title)
-        lbl.setStyleSheet("color: #94a3b8; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;")
+        lbl.setStyleSheet("color: #888888; font-size: 9px; font-weight: 700; letter-spacing: 0.5px; font-family: 'Geist Mono', monospace;")
         card_layout.addWidget(lbl)
         return card
 
@@ -205,10 +207,10 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         card = QFrame()
         card.setStyleSheet(f"""
             QFrame {{
-                background-color: #0f172a;
-                border: 1px solid #334155;
+                background-color: #111111;
+                border: 1px solid rgba(242, 242, 242, 0.15);
                 border-left: 3px solid {accent_color};
-                border-radius: 4px;
+                border-radius: 1px;
                 padding: 8px;
             }}
         """)
@@ -217,9 +219,13 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         card_layout.setSpacing(4)
 
         lbl = QLabel(title)
-        lbl.setStyleSheet(f"color: {accent_color}; font-size: 11px; font-weight: 800; letter-spacing: 0.5px;")
+        lbl.setStyleSheet(f"color: {accent_color}; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; font-family: 'Geist Mono', monospace;")
         card_layout.addWidget(lbl)
         return card
+
+    def set_alias_map(self, alias_map: dict[str, str]) -> None:
+        """Sets or updates the hardware channel alias map for live synoptics."""
+        self._alias_map = dict(alias_map)
 
     def handle_measurement(self, record: MeasurementRecord) -> None:
         """
@@ -227,6 +233,10 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         and recomputes all derived rocket test stand parameters.
         """
         cid = record.channel_id
+        if self._alias_map:
+            from astra_test.analytics.channel_alias_manager import ChannelAliasManager
+            cid = ChannelAliasManager.resolve_channel(cid, self._alias_map)
+
         val = getattr(record, "canonical_value", None)
         if val is None:
             val = getattr(record, "engineering_value", None)
@@ -234,9 +244,9 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
             val = getattr(record, "raw_value", 0.0)
         val = float(val)
 
-        # Update cached telemetry variable
+        # 1. Exact channel configuration bindings (highest priority)
+        cid_upper = cid.upper()
         if cid in (self._ch_pc, "CH-001", "CH-PC"):
-            # Assume Pa if > 1000, convert to bar
             self._state["pc"] = val / 1e5 if val > 1000.0 else val
         elif cid in (self._ch_pox, "CH-002", "CH-POX"):
             self._state["pox"] = val / 1e5 if val > 1000.0 else val
@@ -248,14 +258,52 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
             self._state["fx"] = val / 1000.0 if abs(val) >= 100.0 else val
         elif cid in (self._ch_fy, "CH-FY"):
             self._state["fy"] = val / 1000.0 if abs(val) >= 100.0 else val
-        elif cid in (self._ch_tox, "CH-TOX"):
-            self._state["tox"] = val
-        elif cid in (self._ch_tf, "CH-TF"):
-            self._state["tf"] = val
         elif cid in (self._ch_mdot_ox, "CH-MDOT-OX"):
             self._state["mdot_ox"] = val
         elif cid in (self._ch_mdot_f, "CH-MDOT-F"):
             self._state["mdot_f"] = val
+        elif cid in (self._ch_tox, "CH-TOX"):
+            self._state["tox"] = val
+        elif cid in (self._ch_tf, "CH-TF"):
+            self._state["tf"] = val
+        # 2. Semantic matching for custom channel names
+        elif ("CHAMBER" in cid_upper and any(p in cid_upper for p in ("P", "PRESS", "PT"))) or cid_upper == "PC":
+            self._state["pc"] = val / 1e5 if val > 1000.0 else val
+        elif ("OX" in cid_upper and any(p in cid_upper for p in ("PRESS", "POX", "PT_OX")) and "CHAMBER" not in cid_upper) or cid_upper == "POX":
+            self._state["pox"] = val / 1e5 if val > 1000.0 else val
+        elif (any(f in cid_upper for f in ("FUEL", "PF", "CH4", "RP1", "KEROSENE")) and any(p in cid_upper for p in ("PRESS", "PF", "PT_F")) and "CHAMBER" not in cid_upper):
+            self._state["pf"] = val / 1e5 if val > 1000.0 else val
+        elif ("THRUST" in cid_upper and "X" not in cid_upper and "Y" not in cid_upper) or cid_upper in ("FZ", "F_AXIAL", "THRUST_AXIAL"):
+            self._state["fz"] = val / 1000.0 if abs(val) >= 100.0 else val
+        elif "SIDE_X" in cid_upper or cid_upper in ("FX", "THRUST_X"):
+            self._state["fx"] = val / 1000.0 if abs(val) >= 100.0 else val
+        elif "SIDE_Y" in cid_upper or cid_upper in ("FY", "THRUST_Y"):
+            self._state["fy"] = val / 1000.0 if abs(val) >= 100.0 else val
+        elif ("OX" in cid_upper or "LOX" in cid_upper) and any(m in cid_upper for m in ("MDOT", "FLOW", "MASS")):
+            self._state["mdot_ox"] = val
+        elif any(f in cid_upper for f in ("FUEL", "CH4", "RP1")) and any(m in cid_upper for m in ("MDOT", "FLOW", "MASS")):
+            self._state["mdot_f"] = val
+        elif ("OX" in cid_upper or "LOX" in cid_upper) and any(t in cid_upper for t in ("TEMP", "TC", "TOX", "_T")):
+            self._state["tox"] = val
+        elif any(f in cid_upper for f in ("FUEL", "CH4", "RP1")) and any(t in cid_upper for t in ("TEMP", "TC", "TF", "_T")):
+            self._state["tf"] = val
+        else:
+            role = ChannelRouter.classify_channel(cid)
+            if role == ChannelRole.PRESSURE:
+                if self._state["pc"] == 0.0 or cid == self._ch_pc:
+                    self._state["pc"] = val / 1e5 if val > 1000.0 else val
+                elif self._state["pox"] == 0.0 or cid == self._ch_pox:
+                    self._state["pox"] = val / 1e5 if val > 1000.0 else val
+                elif self._state["pf"] == 0.0 or cid == self._ch_pf:
+                    self._state["pf"] = val / 1e5 if val > 1000.0 else val
+            elif role == ChannelRole.THRUST_FLOW:
+                if self._state["fz"] == 0.0 or cid == self._ch_fz:
+                    self._state["fz"] = val / 1000.0 if abs(val) >= 100.0 else val
+            elif role == ChannelRole.TEMPERATURE:
+                if self._state["tox"] == 293.15 or cid == self._ch_tox:
+                    self._state["tox"] = val
+                elif self._state["tf"] == 293.15 or cid == self._ch_tf:
+                    self._state["tf"] = val
 
         self._update_synoptic_calculations()
 
@@ -327,16 +375,16 @@ class RocketOverviewWidget(BaseWorkspaceWidget):
         if pc >= 5.0:
             if stiffness_ox >= 15.0 and stiffness_f >= 15.0 and abs(dev_pct) <= 10.0:
                 self.lbl_system_status.setText("MAINSTAGE HOT-FIRE: NOMINAL")
-                self.lbl_system_status.setStyleSheet("color: #4ade80; font-weight: 800; font-size: 11px;")
+                self.lbl_system_status.setStyleSheet("color: #10b981; font-weight: 800; font-size: 11px; font-family: 'Geist Mono', monospace;")
             else:
                 self.lbl_system_status.setText("MAINSTAGE HOT-FIRE: OFF-NOMINAL ALERT")
-                self.lbl_system_status.setStyleSheet("color: #ef4444; font-weight: 800; font-size: 11px;")
+                self.lbl_system_status.setStyleSheet("color: #ef4444; font-weight: 800; font-size: 11px; font-family: 'Geist Mono', monospace;")
         elif chill_ox_status == "STEADY_READY":
             self.lbl_system_status.setText("PRE-IGNITION: CHILLDOWN VERIFIED (READY)")
-            self.lbl_system_status.setStyleSheet("color: #38bdf8; font-weight: 800; font-size: 11px;")
+            self.lbl_system_status.setStyleSheet("color: #00c0f0; font-weight: 800; font-size: 11px; font-family: 'Geist Mono', monospace;")
         else:
             self.lbl_system_status.setText("TEST STAND: STANDBY / ARMED")
-            self.lbl_system_status.setStyleSheet("color: #94a3b8; font-weight: 800; font-size: 11px;")
+            self.lbl_system_status.setStyleSheet("color: #ffb829; font-weight: 800; font-size: 11px; font-family: 'Geist Mono', monospace;")
 
     def on_refresh(self) -> None:
         """Resets the synoptic state cache and GUI labels to nominal standby."""

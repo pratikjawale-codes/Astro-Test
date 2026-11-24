@@ -28,6 +28,7 @@ from astra_test.contracts.readiness import (
     ReadinessEvaluationReport,
     ReadinessVerdict,
 )
+from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig
 from astra_test.ui.widgets.base_widget import BaseWorkspaceWidget
 
 
@@ -39,6 +40,19 @@ class ReadinessInspectorWidget(BaseWorkspaceWidget):
     Displays clear, unambiguous advisory GO_FOR_HOTFIRE vs NO_GO_HOLD status.
     """
 
+    def __init__(
+        self,
+        config: Optional[WidgetConfig] = None,
+        coordinator=None,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        if config is None:
+            config = WidgetConfig(
+                widget_type=WidgetCatalogType.READINESS_INSPECTOR,
+                title="Pre-Fire Readiness & Terminal Countdown",
+            )
+        super().__init__(config=config, coordinator=coordinator, parent=parent)
+
     def setup_ui(self, layout: QVBoxLayout) -> None:
         self.engine = PreFireReadinessEngine()
         self.last_report: Optional[ReadinessEvaluationReport] = None
@@ -47,9 +61,9 @@ class ReadinessInspectorWidget(BaseWorkspaceWidget):
         self.banner_frame = QFrame()
         self.banner_frame.setStyleSheet("""
             QFrame {
-                background-color: #064e3b;
-                border: 2px solid #10b981;
-                border-radius: 6px;
+                background-color: #111111;
+                border: 1px solid #10b981;
+                border-radius: 1px;
                 padding: 8px;
             }
         """)
@@ -59,22 +73,27 @@ class ReadinessInspectorWidget(BaseWorkspaceWidget):
 
         header_row = QHBoxLayout()
         self.lbl_verdict = QLabel("GO FOR HOTFIRE")
-        self.lbl_verdict.setStyleSheet("color: #34d399; font-size: 16px; font-weight: 900; letter-spacing: 1px;")
+        self.lbl_verdict.setStyleSheet("color: #10b981; font-family: 'Geist Mono', monospace; font-size: 15px; font-weight: 800; letter-spacing: 1.5px;")
         header_row.addWidget(self.lbl_verdict)
         header_row.addStretch(1)
 
-        self.btn_reevaluate = QPushButton("⟳ Re-Evaluate")
+        self.btn_reevaluate = QPushButton("⟳ RE-EVALUATE +")
         self.btn_reevaluate.setStyleSheet("""
             QPushButton {
-                background-color: #1e293b;
-                color: #f8fafc;
-                border: 1px solid #475569;
-                border-radius: 4px;
-                padding: 3px 8px;
-                font-weight: 700;
+                background-color: rgba(227, 227, 227, 0.05);
+                color: #ededed;
+                border: 1px solid rgba(242, 242, 242, 0.35);
+                border-radius: 1px;
+                padding: 3px 10px;
+                font-weight: 600;
                 font-size: 10px;
+                text-transform: uppercase;
             }
-            QPushButton:hover { background-color: #334155; color: #38bdf8; }
+            QPushButton:hover {
+                background-color: rgba(255, 255, 255, 0.12);
+                border-color: #ffb829;
+                color: #ffb829;
+            }
         """)
         self.btn_reevaluate.clicked.connect(self.run_nominal_evaluation)
         header_row.addWidget(self.btn_reevaluate)
@@ -82,7 +101,7 @@ class ReadinessInspectorWidget(BaseWorkspaceWidget):
         banner_layout.addLayout(header_row)
 
         self.lbl_summary = QLabel("All 12 pre-fire critical prerequisites verified nominal.")
-        self.lbl_summary.setStyleSheet("color: #cbd5e1; font-size: 10px; font-weight: 500;")
+        self.lbl_summary.setStyleSheet("color: #898989; font-size: 10.5px; font-weight: 500;")
         banner_layout.addWidget(self.lbl_summary)
 
         layout.addWidget(self.banner_frame)
@@ -93,19 +112,22 @@ class ReadinessInspectorWidget(BaseWorkspaceWidget):
         self.table.setHorizontalHeaderLabels(["Subsystem", "Check Name", "Measured", "Criteria", "Status"])
         self.table.setStyleSheet("""
             QTableWidget {
-                background-color: #0b0f19;
-                color: #f8fafc;
-                gridline-color: #1e293b;
-                border: 1px solid #334155;
+                background-color: #060709;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                font-family: 'Geist Mono', 'Consolas', monospace;
                 font-size: 10px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #141414;
+                color: #898989;
+                font-family: 'Switzer', sans-serif;
                 font-weight: 700;
                 font-size: 10px;
-                border: 1px solid #334155;
-                padding: 3px;
+                border: 1px solid rgba(242, 242, 242, 0.12);
+                padding: 4px;
+                text-transform: uppercase;
             }
         """)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
@@ -119,7 +141,7 @@ class ReadinessInspectorWidget(BaseWorkspaceWidget):
         # 3. Hold Reasons & Advisory Footer
         self.hold_box = QLabel("No active holds. Ready for test conductor authorization.")
         self.hold_box.setStyleSheet(
-            "background-color: #0f172a; color: #94a3b8; border: 1px solid #334155; border-radius: 4px; padding: 4px; font-size: 9px;"
+            "background-color: #111111; color: #898989; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 6px; font-size: 9.5px;"
         )
         self.hold_box.setWordWrap(True)
         layout.addWidget(self.hold_box)
@@ -148,6 +170,10 @@ class ReadinessInspectorWidget(BaseWorkspaceWidget):
             direct_sink_armed=True,
             available_disk_space_gb=85.0,
             prefire_acoustic_psd_db=-28.5,
+            daq_chassis_online=True,
+            tsn_jitter_us=0.025,
+            active_alarms_count=0,
+            plc_heartbeat_acknowledged=True,
         )
         self.display_report(report)
         return report
@@ -172,6 +198,10 @@ class ReadinessInspectorWidget(BaseWorkspaceWidget):
             direct_sink_armed=False,  # SINK NOT ARMED!
             available_disk_space_gb=85.0,
             prefire_acoustic_psd_db=-28.5,
+            daq_chassis_online=False,     # CHASSIS OFFLINE!
+            tsn_jitter_us=3.85,           # JITTER > 1.0 us!
+            active_alarms_count=2,        # ACTIVE ALARMS!
+            plc_heartbeat_acknowledged=False, # PLC WATCHDOG TIMED OUT!
         )
         self.display_report(report)
         return report
@@ -184,40 +214,40 @@ class ReadinessInspectorWidget(BaseWorkspaceWidget):
         if report.verdict == ReadinessVerdict.GO_FOR_HOTFIRE:
             self.banner_frame.setStyleSheet("""
                 QFrame {
-                    background-color: #064e3b;
-                    border: 2px solid #10b981;
-                    border-radius: 6px;
+                    background-color: rgba(16, 185, 129, 0.12);
+                    border: 1px solid #10b981;
+                    border-radius: 1px;
                     padding: 8px;
                 }
             """)
-            self.lbl_verdict.setStyleSheet("color: #34d399; font-size: 16px; font-weight: 900; letter-spacing: 1px;")
+            self.lbl_verdict.setStyleSheet("color: #10b981; font-family: 'Geist Mono', monospace; font-size: 15px; font-weight: 800; letter-spacing: 1px;")
             self.lbl_summary.setText(f"All {report.total_checks} prerequisites satisfied. Zero critical holds.")
             self.hold_box.setText("No active holds. Metrological readiness verified (REQ-SAFE-001/002).")
-            self.hold_box.setStyleSheet("background-color: #0f172a; color: #34d399; border: 1px solid #065f46; border-radius: 4px; padding: 4px; font-size: 9px;")
+            self.hold_box.setStyleSheet("background-color: #060709; color: #10b981; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', monospace; font-size: 9px;")
         elif report.verdict == ReadinessVerdict.NO_GO_HOLD:
             self.banner_frame.setStyleSheet("""
                 QFrame {
-                    background-color: #7f1d1d;
-                    border: 2px solid #ef4444;
-                    border-radius: 6px;
+                    background-color: rgba(239, 68, 68, 0.12);
+                    border: 1px solid #ef4444;
+                    border-radius: 1px;
                     padding: 8px;
                 }
             """)
-            self.lbl_verdict.setStyleSheet("color: #f87171; font-size: 16px; font-weight: 900; letter-spacing: 1px;")
+            self.lbl_verdict.setStyleSheet("color: #ef4444; font-family: 'Geist Mono', monospace; font-size: 15px; font-weight: 800; letter-spacing: 1px;")
             self.lbl_summary.setText(f"TEST HOLD RECOMMENDED: {report.failed_checks} critical failures detected!")
             holds_text = "ACTIVE CRITICAL HOLDS:\n" + "\n".join(f"• {h}" for h in report.hold_reasons)
             self.hold_box.setText(holds_text)
-            self.hold_box.setStyleSheet("background-color: #450a0a; color: #fca5a5; border: 1px solid #b91c1c; border-radius: 4px; padding: 4px; font-size: 9px; font-weight: 600;")
+            self.hold_box.setStyleSheet("background-color: #060709; color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', monospace; font-size: 9px; font-weight: 600;")
         else:  # ADVISORY_WARN
             self.banner_frame.setStyleSheet("""
                 QFrame {
-                    background-color: #78350f;
-                    border: 2px solid #f59e0b;
-                    border-radius: 6px;
+                    background-color: rgba(255, 184, 41, 0.12);
+                    border: 1px solid #ffb829;
+                    border-radius: 1px;
                     padding: 8px;
                 }
             """)
-            self.lbl_verdict.setStyleSheet("color: #fbbf24; font-size: 16px; font-weight: 900; letter-spacing: 1px;")
+            self.lbl_verdict.setStyleSheet("color: #ffb829; font-family: 'Geist Mono', monospace; font-size: 15px; font-weight: 800; letter-spacing: 1px;")
             self.lbl_summary.setText(f"Advisory Warning: {report.warning_checks} non-critical warnings raised.")
 
         # Populate table

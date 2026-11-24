@@ -27,11 +27,11 @@ class CalibrationInspectorWidget(BaseWorkspaceWidget):
 
         # Curve plot
         self.plot_widget = pg.PlotWidget()
-        self.plot_widget.setBackground("#0f172a")
-        self.plot_widget.showGrid(x=True, y=True, alpha=0.25)
+        self.plot_widget.setBackground("#050505")
+        self.plot_widget.showGrid(x=True, y=True, alpha=0.18)
         self.plot_widget.setLabel("bottom", "Raw Voltage", units="V")
         self.plot_widget.setLabel("left", "Engineering Output", units="kPa")
-        self.curve = self.plot_widget.plot(pen=pg.mkPen("#38bdf8", width=2.0))
+        self.curve = self.plot_widget.plot(pen=pg.mkPen("#ffb829", width=2.0))
         layout.addWidget(self.plot_widget, 1)
 
         # Coefficient & Metadata Table
@@ -39,16 +39,22 @@ class CalibrationInspectorWidget(BaseWorkspaceWidget):
         self.table.setHorizontalHeaderLabels(["Cert ID", "Coefficients (a0, a1)", "Uncertainty (U95)", "Valid Until"])
         self.table.setStyleSheet("""
             QTableWidget {
-                background-color: #0b0f19;
-                color: #f8fafc;
-                border: 1px solid #1e293b;
+                background-color: #060709;
+                color: #ededed;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
                 font-size: 10px;
                 max-height: 80px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
-                font-size: 9px;
+                background-color: #141414;
+                color: #898989;
+                font-family: 'Switzer', sans-serif;
+                font-weight: 700;
+                font-size: 9.5px;
+                border: 1px solid rgba(242, 242, 242, 0.12);
+                text-transform: uppercase;
             }
         """)
         self.table.verticalHeader().setVisible(False)

@@ -69,13 +69,13 @@ class AdminAuditView(BasePlaceholderView):
 
         # 1. Header Card with Diagnostics
         diag_card = QFrame()
-        diag_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        diag_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         dc_layout = QVBoxLayout(diag_card)
         dc_layout.setContentsMargins(12, 10, 12, 10)
         dc_layout.setSpacing(8)
 
         title = QLabel("SYSTEM DIAGNOSTICS & FOSS ARCHITECTURE (NFR-005)")
-        title.setStyleSheet("color: #38bdf8; font-size: 14px; font-weight: 700; letter-spacing: 0.8px;")
+        title.setStyleSheet("color: #ffffff; font-size: 14px; font-weight: 700; letter-spacing: 0.8px;")
         dc_layout.addWidget(title)
 
         diag_grid = QHBoxLayout()
@@ -87,22 +87,22 @@ class AdminAuditView(BasePlaceholderView):
         items = [
             ("SQLite Journal Mode", "WAL (Write-Ahead Logging)", "#10b981"),
             ("Foreign Key PRAGMA", "STRICT / ENFORCED", "#10b981"),
-            ("Python Runtime", f"v{py_ver}", "#38bdf8"),
-            ("Qt Framework", f"PySide6 v{qt_ver}", "#38bdf8"),
-            ("License & Budget", "$0 FOSS (LGPLv3)", "#a855f7"),
-            ("Safety Boundary", "ADVISORY ONLY (NO ACTUATION)", "#f59e0b"),
+            ("Python Runtime", f"v{py_ver}", "#00c0f0"),
+            ("Qt Framework", f"PySide6 v{qt_ver}", "#00c0f0"),
+            ("License & Budget", "$0 FOSS (LGPLv3)", "#e5bca3"),
+            ("Safety Boundary", "ADVISORY ONLY (NO ACTUATION)", "#ffb829"),
         ]
 
         for lbl, val, col in items:
             box = QFrame()
-            box.setStyleSheet("background-color: #1e293b; border-radius: 6px; padding: 6px;")
+            box.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.15); border-radius: 1px; padding: 6px;")
             b_layout = QVBoxLayout(box)
             b_layout.setContentsMargins(6, 4, 6, 4)
             b_layout.setSpacing(2)
             l1 = QLabel(lbl)
-            l1.setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: 600;")
+            l1.setStyleSheet("color: #898989; font-size: 10px; font-weight: 600;")
             l2 = QLabel(val)
-            l2.setStyleSheet(f"color: {col}; font-size: 11px; font-weight: 700;")
+            l2.setStyleSheet(f"color: {col}; font-size: 11px; font-weight: 700; font-family: 'Geist Mono', monospace;")
             b_layout.addWidget(l1)
             b_layout.addWidget(l2)
             diag_grid.addWidget(box)
@@ -112,13 +112,13 @@ class AdminAuditView(BasePlaceholderView):
 
         # 2. Database Maintenance & Backup / Restore Card
         db_card = QFrame()
-        db_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        db_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         dbc_layout = QVBoxLayout(db_card)
         dbc_layout.setContentsMargins(12, 10, 12, 10)
         dbc_layout.setSpacing(8)
 
         dbc_title = QLabel("SQLITE DATABASE MAINTENANCE & ONLINE BACKUP / RESTORE (REQ-DB-001)")
-        dbc_title.setStyleSheet("color: #38bdf8; font-size: 12px; font-weight: 700;")
+        dbc_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;")
         dbc_layout.addWidget(dbc_title)
 
         dbc_row = QHBoxLayout()
@@ -126,68 +126,88 @@ class AdminAuditView(BasePlaceholderView):
 
         db_path_str = self.repository.db.db_path if self.repository else "data/astra_telemetry.db"
         self.lbl_active_db = QLabel(f"Active Database: {db_path_str}")
-        self.lbl_active_db.setStyleSheet("color: #94a3b8; font-family: monospace; font-size: 11px;")
+        self.lbl_active_db.setStyleSheet("color: #898989; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         dbc_row.addWidget(self.lbl_active_db, 1)
 
-        self.btn_verify_db = QPushButton("Verify Integrity")
-        self.btn_verify_db.setStyleSheet("background-color: #334155; color: #f1f5f9; padding: 4px 10px; border-radius: 4px; font-weight: 600; font-size: 11px;")
+        self.btn_verify_db = QPushButton("VERIFY INTEGRITY +")
+        self.btn_verify_db.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(227, 227, 227, 0.05); color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25); border-radius: 1px; padding: 5px 12px; font-weight: 600; font-size: 11px;
+            }
+            QPushButton:hover { background-color: rgba(255, 255, 255, 0.12); border-color: #ffffff; color: #ffffff; }
+        """)
         self.btn_verify_db.clicked.connect(self._on_verify_integrity)
         dbc_row.addWidget(self.btn_verify_db)
 
-        self.btn_backup_db = QPushButton("Backup Database...")
-        self.btn_backup_db.setStyleSheet("background-color: #059669; color: white; padding: 4px 12px; border-radius: 4px; font-weight: 700; font-size: 11px;")
+        self.btn_backup_db = QPushButton("BACKUP DATABASE +")
+        self.btn_backup_db.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid #10b981; border-radius: 1px; padding: 5px 12px; font-weight: 700; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #10b981; color: #020203; }
+        """)
         self.btn_backup_db.clicked.connect(self._on_backup_db)
         dbc_row.addWidget(self.btn_backup_db)
 
-        self.btn_restore_db = QPushButton("Restore Database...")
-        self.btn_restore_db.setStyleSheet("background-color: #b91c1c; color: white; padding: 4px 12px; border-radius: 4px; font-weight: 700; font-size: 11px;")
+        self.btn_restore_db = QPushButton("RESTORE DATABASE +")
+        self.btn_restore_db.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(239, 68, 68, 0.12); color: #f87171; border: 1px solid #dc2626; border-radius: 1px; padding: 5px 12px; font-weight: 700; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #dc2626; color: #ffffff; }
+        """)
         self.btn_restore_db.clicked.connect(self._on_restore_db)
         dbc_row.addWidget(self.btn_restore_db)
 
         dbc_layout.addLayout(dbc_row)
 
         self.lbl_db_maint_status = QLabel("Database Status: Online • WAL Mode • PRAGMA integrity_check: ok")
-        self.lbl_db_maint_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 600;")
+        self.lbl_db_maint_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 600; font-family: 'Geist Mono', monospace;")
         dbc_layout.addWidget(self.lbl_db_maint_status)
 
         base_layout.addWidget(db_card)
 
         # 3. Audit Trail Controls & Table Card
         audit_card = QFrame()
-        audit_card.setStyleSheet("background-color: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 12px;")
+        audit_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 12px;")
         ac_layout = QVBoxLayout(audit_card)
         ac_layout.setContentsMargins(12, 10, 12, 10)
         ac_layout.setSpacing(8)
 
         ctrl_layout = QHBoxLayout()
         ac_title = QLabel("IMMUTABLE SYSTEM & SECURITY AUDIT TRAIL (REQ-DB-001)")
-        ac_title.setStyleSheet("color: #f1f5f9; font-size: 12px; font-weight: 700;")
+        ac_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;")
         ctrl_layout.addWidget(ac_title)
         ctrl_layout.addStretch(1)
 
         # Actor Filter
         lbl_actor = QLabel("Actor:")
-        lbl_actor.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        lbl_actor.setStyleSheet("color: #898989; font-size: 11px;")
         ctrl_layout.addWidget(lbl_actor)
         self.cb_actor_filter = QComboBox()
         self.cb_actor_filter.addItems(["ALL ACTORS"])
-        self.cb_actor_filter.setStyleSheet("background-color: #1e293b; color: #e2e8f0; padding: 3px 8px; border-radius: 4px; font-size: 11px;")
+        self.cb_actor_filter.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 3px 8px; font-size: 11px;")
         self.cb_actor_filter.currentIndexChanged.connect(self._apply_filters)
         ctrl_layout.addWidget(self.cb_actor_filter)
 
         # Action Filter
         lbl_action = QLabel("Action:")
-        lbl_action.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        lbl_action.setStyleSheet("color: #898989; font-size: 11px;")
         ctrl_layout.addWidget(lbl_action)
         self.cb_action_filter = QComboBox()
         self.cb_action_filter.addItems(["ALL ACTIONS", "RUN_START", "RUN_STOP", "ALARM_ACK", "ADD_ANNOTATION", "CONFIG_CHANGE", "REPORT_GEN"])
-        self.cb_action_filter.setStyleSheet("background-color: #1e293b; color: #e2e8f0; padding: 3px 8px; border-radius: 4px; font-size: 11px;")
+        self.cb_action_filter.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 3px 8px; font-size: 11px;")
         self.cb_action_filter.currentIndexChanged.connect(self._apply_filters)
         ctrl_layout.addWidget(self.cb_action_filter)
 
         # Refresh Button
-        self.btn_refresh = QPushButton("REFRESH AUDIT")
-        self.btn_refresh.setStyleSheet("background-color: #0284c7; color: white; font-weight: 700; padding: 4px 12px; border-radius: 4px; border: none; font-size: 11px;")
+        self.btn_refresh = QPushButton("REFRESH AUDIT +")
+        self.btn_refresh.setStyleSheet("""
+            QPushButton {
+                background-color: #ffb829; color: #020203; border: 1px solid #ffb829; border-radius: 1px; padding: 5px 14px; font-weight: 700; font-size: 11px; letter-spacing: 0.4px;
+            }
+            QPushButton:hover { background-color: #e5a420; border-color: #ffffff; }
+        """)
         self.btn_refresh.clicked.connect(self.refresh_audit_table)
         ctrl_layout.addWidget(self.btn_refresh)
 
@@ -209,19 +229,20 @@ class AdminAuditView(BasePlaceholderView):
         self.table.setColumnWidth(5, 120)
         self.table.setStyleSheet("""
             QTableWidget {
-                background-color: #0f172a;
-                border: 1px solid #1f2937;
-                border-radius: 6px;
-                gridline-color: #1f2937;
-                color: #e2e8f0;
+                background-color: #060709;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                gridline-color: rgba(242, 242, 242, 0.10);
+                color: #ededed;
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #111111;
+                color: #898989;
                 font-weight: 700;
                 padding: 6px;
-                border: 1px solid #1f2937;
+                border: none;
+                border-bottom: 1px solid rgba(242, 242, 242, 0.15);
             }
         """)
         ac_layout.addWidget(self.table)

@@ -18,8 +18,8 @@ from astra_test.interchange.csv_importer import CsvFormatProfile, CsvImporter, I
 
 logger = logging.getLogger("astra_test.acquisition.csv_replay")
 
-MAX_CSV_FILE_SIZE_BYTES: int = 100 * 1024 * 1024  # 100 MB safety limit
-MAX_CSV_ROW_COUNT: int = 500_000                  # 500,000 row safety limit
+MAX_CSV_FILE_SIZE_BYTES: int = 500 * 1024 * 1024  # 500 MB safety limit
+MAX_CSV_ROW_COUNT: int = 1_000_000                # 1,000,000 row safety limit
 
 
 def compute_file_sha256(path: Path) -> str:
@@ -222,8 +222,8 @@ class CsvReplaySource(BaseAcquisitionSource):
         )
 
     def _load_and_validate_csv(self) -> list[MeasurementRecord]:
-        # 1. Detect format profile (wide matrix vs tall normalized)
-        profile = CsvImporter.detect_format(self.csv_path)
+        # 1. Detect format profile (wide matrix vs tall normalized) with alias map support
+        profile = CsvImporter.detect_format(self.csv_path, alias_map=self.column_mapping)
         self.format_profile = profile
 
         # 2. If wide format, execute wide unpivoting (GAP-01)
@@ -233,6 +233,7 @@ class CsvReplaySource(BaseAcquisitionSource):
                 self.csv_path,
                 profile=profile,
                 run_id=effective_run_id,
+                alias_map=self.column_mapping,
             )
             self.channel_configs = channel_configs
             self.loss_report = loss_report
@@ -324,9 +325,10 @@ class CsvReplaySource(BaseAcquisitionSource):
 
         size = path.stat().st_size
         if size > MAX_CSV_FILE_SIZE_BYTES:
+            max_mb = MAX_CSV_FILE_SIZE_BYTES // (1024 * 1024)
             return {
                 "valid": False,
-                "error": f"File size ({size / (1024*1024):.1f} MB) exceeds maximum allowed limit (100 MB)",
+                "error": f"File size ({size / (1024*1024):.1f} MB) exceeds maximum allowed limit ({max_mb} MB)",
                 "file_size_bytes": size,
             }
 
@@ -337,10 +339,10 @@ class CsvReplaySource(BaseAcquisitionSource):
         col_map = column_mapping or {}
 
         try:
-            # Check for wide-format CSV matrix first (GAP-01)
-            profile = CsvImporter.detect_format(path)
+            # Check for wide-format CSV matrix first (GAP-01) with alias mapping
+            profile = CsvImporter.detect_format(path, alias_map=col_map)
             if profile.is_wide:
-                preview_obj = CsvImporter.preview(path, profile=profile, max_rows=max_preview)
+                preview_obj = CsvImporter.preview(path, profile=profile, max_rows=max_preview, alias_map=col_map)
                 return {
                     "valid": preview_obj.is_valid,
                     "file_hash": file_hash,

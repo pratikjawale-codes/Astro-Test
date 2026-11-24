@@ -33,20 +33,23 @@ class TabularGridWidget(BaseWorkspaceWidget):
         ])
         self.table.setStyleSheet("""
             QTableWidget {
-                background-color: #0b0f19;
-                color: #f8fafc;
-                gridline-color: #1e293b;
-                border: 1px solid #1e293b;
-                font-family: 'Consolas', monospace;
+                background-color: #060709;
+                color: #ededed;
+                gridline-color: rgba(242, 242, 242, 0.08);
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                border-radius: 1px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
                 font-size: 11px;
             }
             QHeaderView::section {
-                background-color: #1e293b;
-                color: #94a3b8;
+                background-color: #141414;
+                color: #898989;
                 padding: 4px;
-                border: none;
+                border: 1px solid rgba(242, 242, 242, 0.12);
+                font-family: 'Switzer', sans-serif;
                 font-weight: 700;
                 font-size: 10px;
+                text-transform: uppercase;
             }
         """)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)

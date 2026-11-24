@@ -13,6 +13,44 @@
 
 ---
 
+## ⚡ 30-Second Customer Quickstart
+
+Get up and running immediately on any Windows 11 x64 machine. No external hardware or complex setup is required to evaluate the entire platform.
+
+### Option 1: Air-Gapped Standalone Executable (Zero Install)
+If evaluating via the compiled standalone package:
+```powershell
+.\dist\standalone\ASTRA-TEST\ASTRA-TEST.exe
+```
+*Zero Python runtime or driver installation required. Bundles all scientific libraries (NumPy, SciPy, PySide6, PyArrow, asammdf, ReportLab).*
+
+### Option 2: Run from Source (Development / Evaluation)
+```powershell
+# Using uv (recommended, fast setup):
+uv run main.py
+
+# Or using standard Python 3.12 virtual environment:
+python main.py
+```
+
+### Option 3: 5-Second Automated Subsystem Self-Test
+Verify all 12 core subsystems, safety locks, and database connections without human interaction:
+```powershell
+python main.py --test-launch
+```
+
+---
+
+### 🔌 Hardware Compatibility & Operating Modes
+
+| Mode | Target Use Case | Hardware Required | Driver Prerequisite |
+| :--- | :--- | :--- | :--- |
+| **High-Fidelity Simulation** | Customer demonstration, UI review, training, algorithmic testing | **None** (Zero hardware required) | Pure Python standard stack |
+| **Historical Replay** | Post-test review, flight qualification replay, algorithmic benchmarking | **None** (Loads `.csv`, `.parquet`, `.mf4`) | Standard filesystem access |
+| **Physical NI CompactDAQ** | Live rocket test stand firing, cryogenic chilldown, hydro burst | National Instruments cDAQ Chassis (cDAQ-9177/9187/9189) with C-Series Modules (NI 9205, 9213, 9216/17, 9237, 9234) | NI-DAQmx Runtime 21.0+ (`nicaiu.dll`) |
+
+---
+
 ## 1. Executive Overview & Mission Mandate
 
 **ASTRA-TEST** is an aerospace-grade, Python-first desktop engineering suite engineered for high-integrity telemetry acquisition, real-time stripchart monitoring, deterministic signal quality validation, structural/thermal metrology, and automated compliance report generation. 

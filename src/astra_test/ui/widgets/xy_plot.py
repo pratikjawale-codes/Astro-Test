@@ -37,30 +37,30 @@ class XYPlotWidget(BaseWorkspaceWidget):
         mini_bar = QHBoxLayout()
         mini_bar.setContentsMargins(0, 0, 0, 2)
         lbl_mapping = QLabel(f"X: {self.ch_x}  ⟷  Y: {self.ch_y}")
-        lbl_mapping.setStyleSheet("color: #38bdf8; font-size: 10px; font-weight: 600;")
+        lbl_mapping.setStyleSheet("color: #ffb829; font-size: 10px; font-weight: 700; font-family: 'Geist Mono', monospace;")
         mini_bar.addWidget(lbl_mapping)
         mini_bar.addStretch(1)
 
-        btn_clear = QPushButton("CLEAR")
-        btn_clear.setStyleSheet("background-color: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 3px; padding: 2px 6px; font-size: 10px;")
+        btn_clear = QPushButton("CLEAR +")
+        btn_clear.setStyleSheet("background-color: #111111; color: #ffffff; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 8px; font-family: 'Geist Mono', monospace; font-size: 10px; font-weight: 700;")
         btn_clear.clicked.connect(self.on_refresh)
         mini_bar.addWidget(btn_clear)
         layout.addLayout(mini_bar)
 
         self.plot_widget = pg.PlotWidget()
-        self.plot_widget.setBackground("#0f172a")
-        self.plot_widget.showGrid(x=True, y=True, alpha=0.25)
-        self.plot_widget.getAxis("bottom").setPen("#64748b")
-        self.plot_widget.getAxis("left").setPen("#64748b")
+        self.plot_widget.setBackground("#050505")
+        self.plot_widget.showGrid(x=True, y=True, alpha=0.18)
+        self.plot_widget.getAxis("bottom").setPen("#444444")
+        self.plot_widget.getAxis("left").setPen("#444444")
         self.plot_widget.setLabel("bottom", self.ch_x)
         self.plot_widget.setLabel("left", self.ch_y)
 
         # Line + Scatter trajectory
         self.curve = self.plot_widget.plot(
-            pen=pg.mkPen("#38bdf8", width=1.5),
+            pen=pg.mkPen("#ffb829", width=1.5),
             symbol="o",
             symbolSize=4,
-            symbolBrush="#38bdf8",
+            symbolBrush="#ffb829",
         )
         layout.addWidget(self.plot_widget, 1)
 

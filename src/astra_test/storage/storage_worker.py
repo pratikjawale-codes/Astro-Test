@@ -43,6 +43,7 @@ class StorageWorker:
         self._write_errors: int = 0
         self._overflow_count: int = 0
         self._batch_latencies_ms: collections.deque[float] = collections.deque(maxlen=10000)
+        self._batch_checkpoint_counter: int = 0
 
     @property
     def batch_latencies_ms(self) -> list[float]:
@@ -263,6 +264,13 @@ class StorageWorker:
         start_time = time.monotonic()
         flushed = self.flush(timeout=timeout)
 
+        # Truncate SQLite WAL file on stop to prevent disk growth
+        if hasattr(self.repository, "db_manager"):
+            try:
+                self.repository.db_manager.checkpoint_wal("TRUNCATE")
+            except Exception as exc:
+                logger.debug("Error during stop WAL checkpoint: %s", exc)
+
         self._stop_event.set()
         # Wake worker loop if idle
         try:
@@ -369,6 +377,13 @@ class StorageWorker:
                     t_write_end = time.perf_counter()
                     self._batch_latencies_ms.append((t_write_end - t_write_start) * 1000.0)
                     self._total_persisted += count
+
+                    self._batch_checkpoint_counter += 1
+                    if self._batch_checkpoint_counter % 25 == 0 and hasattr(self.repository, "db_manager"):
+                        try:
+                            self.repository.db_manager.check_and_checkpoint_wal()
+                        except Exception as exc:
+                            logger.debug("Error during periodic WAL checkpoint check: %s", exc)
                 elif isinstance(batch, tuple) and batch[0] == "EVENT_INSERT":
                     _, event_rec, cb = batch
                     try:
