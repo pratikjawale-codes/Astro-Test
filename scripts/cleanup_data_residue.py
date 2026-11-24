@@ -47,7 +47,7 @@ def cleanup_data_residue():
     count_reports = 0
     for item in reports_dir.iterdir():
         if item.is_file() and item.suffix.lower() == ".pdf":
-            if "Operational_Manual" in item.name:
+            if "Operational_Manual" in item.name or "Study_Book" in item.name:
                 continue
             item.unlink()
             count_reports += 1

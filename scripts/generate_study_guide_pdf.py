@@ -60,6 +60,7 @@ class NumberedCanvas(canvas.Canvas):
 
     def save(self):
         num_pages = len(self._saved_page_states)
+        print(f"Total PDF pages generated: {num_pages}")
         for state in self._saved_page_states:
             self.__dict__.update(state)
             self._draw_decorations(num_pages)
