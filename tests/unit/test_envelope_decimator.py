@@ -13,12 +13,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from astra_test.analytics.envelope_decimator import (
+from astro_test.analytics.envelope_decimator import (
     DecimationResult,
     MinMaxEnvelopeDecimator,
 )
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityFlag, QualityStatus
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityFlag, QualityStatus
 
 
 def test_min_max_envelope_peak_preservation():

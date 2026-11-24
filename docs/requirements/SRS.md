@@ -1,10 +1,10 @@
-# ASTRA-TEST — Software Requirements Specification (SRS)
+# ASTRO-TEST — Software Requirements Specification (SRS)
 
-**Document ID:** SRS-ASTRA-002  
+**Document ID:** SRS-ASTRO-002  
 **Version:** 2.0.0-FREEZE  
 **Status:** APPROVED SYSTEM REQUIREMENTS SPECIFICATION  
 **Date:** 21 November 2026  
-**Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
+**Governing Specification:** ASTRO_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRO-MASTER-PY-DAQ-002`)  
 **Lead Architect:** Lead Software Architect & Systems Engineer  
 **Project Owner:** Pratik Jawale  
 
@@ -13,12 +13,12 @@
 ## 1. Document Control & Non-Negotiable Safety Boundary
 
 ### 1.1 Purpose and Scope
-This document specifies the complete functional, non-functional, data integrity, and safety requirements for **ASTRA-TEST**, a Python-first, offline-first Windows 11 x64 engineering data acquisition (DAQ), monitoring, analysis, and technical reporting application. ASTRA-TEST is designed for rocket test stands, pressure vessels, and thermal-structural engineering monitoring.
+This document specifies the complete functional, non-functional, data integrity, and safety requirements for **ASTRO-TEST**, a Python-first, offline-first Windows 11 x64 engineering data acquisition (DAQ), monitoring, analysis, and technical reporting application. ASTRO-TEST is designed for rocket test stands, pressure vessels, and thermal-structural engineering monitoring.
 
 ### 1.2 Non-Negotiable Safety Boundary
 > [!CAUTION]
 > **ABSOLUTE SAFETY AND ACTUATION RESTRICTION (REQ-SAFE-001, REQ-SAFE-002)**  
-> ASTRA-TEST is strictly a passive, read-only measurement acquisition and engineering analysis application.  
+> ASTRO-TEST is strictly a passive, read-only measurement acquisition and engineering analysis application.  
 > 1. It **must NEVER** command actuators, valves, relays, ignition systems, pumps, test-stand machinery, or safety systems.  
 > 2. It **must NEVER** execute physical test sequences, approve tests, or autonomously trip, abort, or shut down equipment.  
 > 3. All alarms, event detections, and machine learning outputs are strictly **advisory monitoring notices** for human operators. Physical safety interlocks and certified emergency abort systems must always operate independently on dedicated, certified hardware.  

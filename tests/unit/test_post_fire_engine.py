@@ -14,10 +14,10 @@ import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.post_fire_engine import PostFireDiagnosticEngine
-from astra_test.contracts.post_fire import PostFireHotRunReport
-from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig, WidgetPosition
-from astra_test.ui.widgets.post_fire_summary import PostFireSummaryWidget
+from astro_test.analytics.post_fire_engine import PostFireDiagnosticEngine
+from astro_test.contracts.post_fire import PostFireHotRunReport
+from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig, WidgetPosition
+from astro_test.ui.widgets.post_fire_summary import PostFireSummaryWidget
 
 
 @pytest.fixture

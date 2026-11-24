@@ -1,6 +1,6 @@
 """Unit test verifying integrity and compliance of external hotfire telemetry datasets.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
 """
 
 from pathlib import Path
@@ -8,8 +8,8 @@ import pytest
 import numpy as np
 import pandas as pd
 
-from astra_test.acquisition.csv_replay_source import CsvReplaySource
-from astra_test.interchange.csv_importer import CsvImporter
+from astro_test.acquisition.csv_replay_source import CsvReplaySource
+from astro_test.interchange.csv_importer import CsvImporter
 
 EXTERNAL_CSV_1 = Path("data/imported_sources/external_hotfire_telemetry_sample.csv")
 EXTERNAL_CSV_2 = Path("sample_data/external/snu_open_hotfire_telemetry.csv")

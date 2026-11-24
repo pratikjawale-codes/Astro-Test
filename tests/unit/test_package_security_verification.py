@@ -21,15 +21,15 @@ import tracemalloc
 import zipfile
 import pytest
 
-from astra_test.contracts.channel import get_default_synthetic_channels
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.manifest_service import ManifestService
-from astra_test.storage.recovery_service import CrashRecoveryService
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.storage.storage_worker import StorageWorker
+from astro_test.contracts.channel import get_default_synthetic_channels
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.manifest_service import ManifestService
+from astro_test.storage.recovery_service import CrashRecoveryService
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.storage.storage_worker import StorageWorker
 
 
 @pytest.fixture
@@ -56,15 +56,15 @@ def test_wheel_build_and_package_structure():
     with zipfile.ZipFile(whl_path, "r") as zf:
         namelist = zf.namelist()
         # Verify core application package files exist inside the wheel
-        assert any("astra_test/__init__.py" in name for name in namelist)
-        assert any("astra_test/app.py" in name for name in namelist)
-        assert any("astra_test/contracts/" in name for name in namelist)
-        assert any("astra_test/services/" in name for name in namelist)
+        assert any("astro_test/__init__.py" in name for name in namelist)
+        assert any("astro_test/app.py" in name for name in namelist)
+        assert any("astro_test/contracts/" in name for name in namelist)
+        assert any("astro_test/services/" in name for name in namelist)
         # Verify entry point metadata
         entry_points = [n for n in namelist if "entry_points.txt" in n]
         assert len(entry_points) >= 1
         ep_content = zf.read(entry_points[0]).decode("utf-8")
-        assert "astra-test = astra_test.app:main" in ep_content
+        assert "astro-test = astro_test.app:main" in ep_content
 
 
 def test_sbom_cyclonedx_schema_and_integrity():

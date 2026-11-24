@@ -13,11 +13,11 @@ from datetime import datetime, timezone
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig
-from astra_test.ui.widgets.factory import WidgetFactory
-from astra_test.ui.widgets.rocket_overview import RocketOverviewWidget
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+from astro_test.ui.widgets.factory import WidgetFactory
+from astro_test.ui.widgets.rocket_overview import RocketOverviewWidget
 
 
 def make_meas(cid: str, val: float, seq: int = 1) -> MeasurementRecord:

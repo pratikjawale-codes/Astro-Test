@@ -1,6 +1,6 @@
-# ASTRA-TEST Software Failure Mode and Effects Analysis (FMEA)
+# ASTRO-TEST Software Failure Mode and Effects Analysis (FMEA)
 
-**Document ID:** `FMEA-ASTRA-001`  
+**Document ID:** `FMEA-ASTRO-001`  
 **Revision:** 1.0.0-RELEASE  
 **Effective Date:** 23 November 2026  
 **Governing Standard:** NASA-STD-8719.13C (Software Safety), MIL-STD-1629A, ISO 26262 / ARP4761 Guidelines  
@@ -11,7 +11,7 @@
 
 ## 1. Executive Summary & FMEA Methodology
 
-This Software Failure Mode and Effects Analysis (FMEA) rigorously identifies, categorizes, and provides algorithmic mitigations for all plausible software, hardware interface, host operating system, and communication failure modes within the ASTRA-TEST architecture.
+This Software Failure Mode and Effects Analysis (FMEA) rigorously identifies, categorizes, and provides algorithmic mitigations for all plausible software, hardware interface, host operating system, and communication failure modes within the ASTRO-TEST architecture.
 
 ### 1.1 Scoring Criteria
 * **Severity (S):** 1 (Negligible) to 10 (Catastrophic Loss of Vehicle / Human Hazard).
@@ -25,8 +25,8 @@ This Software Failure Mode and Effects Analysis (FMEA) rigorously identifies, ca
 
 | Item # | System Function / Subsystem | Plausible Failure Mode | Local Effect | System-Level Safety Effect | Initial S | Initial O | Initial D | Initial RPN | Architectural Protection Mechanism & Fail-Safe Design | Mitigated S | Mitigated O | Mitigated D | Final RPN |
 | :---: | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: |
-| **FM-01** | **Host Operating System** | Abrupt OS blue-screen, kernel panic, or physical workstation power cut during active hot-fire. | ASTRA-TEST UI and ingestion threads cease instantly. | Potential loss of real-time telemetry display. PLC must safely abort without UI guidance. | 8 | 3 | 4 | **96** | **Hardware Watchdog De-energize:** Workstation GPIO/UDP heartbeat terminates. External PLC watchdog timer expires in $\le 200\,\text{ms}$, commanding automated safe-state isolation. On reboot, `CrashRecoveryService` inspects SQLite WAL journal, recovers incomplete run, seals SHA-256 manifest, and verifies DB integrity. | 3 | 2 | 1 | **6** |
-| **FM-02** | **Watchdog & PLC Interface** | Ethernet disconnect or NIC driver freeze between ASTRA-TEST and Safety PLC. | UDP heartbeat packets cease transmitting. | External PLC loses supervisory confirmation. | 9 | 3 | 3 | **81** | **Deterministic Heartbeat Timeout:** Heartbeat sent at 20 Hz (50 ms interval) with CRC32. If PLC receives no valid heartbeat for $> 200\,\text{ms}$ (4 missed packets), PLC autonomously triggers emergency abort. ASTRA-TEST immediately latches redline warning banner and logs audit event. | 4 | 2 | 1 | **8** |
+| **FM-01** | **Host Operating System** | Abrupt OS blue-screen, kernel panic, or physical workstation power cut during active hot-fire. | ASTRO-TEST UI and ingestion threads cease instantly. | Potential loss of real-time telemetry display. PLC must safely abort without UI guidance. | 8 | 3 | 4 | **96** | **Hardware Watchdog De-energize:** Workstation GPIO/UDP heartbeat terminates. External PLC watchdog timer expires in $\le 200\,\text{ms}$, commanding automated safe-state isolation. On reboot, `CrashRecoveryService` inspects SQLite WAL journal, recovers incomplete run, seals SHA-256 manifest, and verifies DB integrity. | 3 | 2 | 1 | **6** |
+| **FM-02** | **Watchdog & PLC Interface** | Ethernet disconnect or NIC driver freeze between ASTRO-TEST and Safety PLC. | UDP heartbeat packets cease transmitting. | External PLC loses supervisory confirmation. | 9 | 3 | 3 | **81** | **Deterministic Heartbeat Timeout:** Heartbeat sent at 20 Hz (50 ms interval) with CRC32. If PLC receives no valid heartbeat for $> 200\,\text{ms}$ (4 missed packets), PLC autonomously triggers emergency abort. ASTRO-TEST immediately latches redline warning banner and logs audit event. | 4 | 2 | 1 | **8** |
 | **FM-03** | **Storage & Telemetry Logging** | Primary NVMe SSD space exhaust ($< 1\,\text{GB}$ remaining) during multi-channel run. | Write errors on SQLite and binary Parquet/MDF4 files. | Risk of fragmented data files or unhandled OS I/O exception crashing main thread. | 7 | 4 | 3 | **84** | **Pre-Fire Inhibit & Non-Blocking Flush:** Pre-fire readiness check strictly inhibits hot-fire if free disk space $< 50\,\text{GB}$ (`NO_GO_HOLD`). StorageWorker monitors disk quota; if space drops below $5\,\text{GB}$, non-blocking warning triggers, and worker flushes in-memory buffers without locking UI thread. | 3 | 1 | 1 | **3** |
 | **FM-04** | **Analog Transducer Interface** | Pressure transducer or load cell signal cable severed or shorted to ground ($0\,\text{V}$ or $\pm 10.5\,\text{V}$ rail). | ADC reads full-scale out-of-bounds voltage or stuck zero. | Erroneous chamber pressure calculation or missed combustion overpressure. | 8 | 4 | 2 | **64** | **Range Clamping & Stale Watchdog:** `ValidationPolicy` detects out-of-range ADC voltages ($|V| > 10.2\,\text{V}$) or NaN values within $< 0.05\,\text{ms}$. Channel is flagged `BAD_QUALITY` and triggers immediate redline alarm latch. Active channel watchdog trips if updates cease for $> 50\,\text{ms}$. | 4 | 2 | 1 | **8** |
 | **FM-05** | **Ingestion & Buffer Pipeline** | Extreme sample rate overload ($> 2\,\text{MS/s}$) causing queue saturation. | Queue reaches capacity (`max_queue_size=50000`). | Potential buffer overflow causing thread crash or unbound RAM explosion. | 6 | 4 | 2 | **48** | **Shared-Memory Ring Buffer & Controlled Drop:** Acquisition uses DMA shared memory ring buffer (`DmaSharedMemoryBuffer`) with zero Python GIL contention. If consumer queue reaches high-water mark, non-blocking frame drop callback logs `BUFFER_OVERRUN`, preserving main GUI and safety watchdog threads without crashing. | 3 | 2 | 1 | **6** |
@@ -40,7 +40,7 @@ This Software Failure Mode and Effects Analysis (FMEA) rigorously identifies, ca
 
 All identified software failure modes have been evaluated and systematically mitigated through defensive software design:
 1. **Zero High Risk Invariants:** Every single failure mode exhibits a mitigated $\text{RPN} \le 8$, far below the industrial threshold of 100.
-2. **Strict Negative Actuation Invariance:** ASTRA-TEST software cannot command valves or actuators; physical fail-safe defaults to spring-loaded closed valves via the independent Safety PLC.
+2. **Strict Negative Actuation Invariance:** ASTRO-TEST software cannot command valves or actuators; physical fail-safe defaults to spring-loaded closed valves via the independent Safety PLC.
 3. **Data Integrity & Traceability:** All aborts, buffer drops, watchdog drops, and parameter updates are logged to the immutable SQLite WAL audit trail.
 
 **CERTIFIED BY:**  

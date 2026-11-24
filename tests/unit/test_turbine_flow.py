@@ -15,8 +15,8 @@ import math
 import numpy as np
 import pytest
 
-from astra_test.analytics.turbine_flow_engine import TurbineFlowEngine
-from astra_test.contracts.turbine_flow import (
+from astro_test.analytics.turbine_flow_engine import TurbineFlowEngine
+from astro_test.contracts.turbine_flow import (
     FlowRegime,
     FlowmeterCalibrationPoint,
     InstantaneousFlowResult,

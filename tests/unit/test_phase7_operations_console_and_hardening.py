@@ -14,33 +14,33 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.readiness_engine import PreFireReadinessEngine
-from astra_test.contracts.channel import get_default_synthetic_channels
-from astra_test.contracts.rbac import (
+from astro_test.analytics.readiness_engine import PreFireReadinessEngine
+from astro_test.contracts.channel import get_default_synthetic_channels
+from astro_test.contracts.rbac import (
     Permission,
     ROLE_PERMISSIONS,
     UserProfile,
     UserRole,
 )
-from astra_test.contracts.readiness import (
+from astro_test.contracts.readiness import (
     CheckStatus,
     ReadinessEvaluationConfig,
     ReadinessSubsystem,
     ReadinessVerdict,
 )
-from astra_test.contracts.report import ReportConfig, ReportTemplateType
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.reporting.digital_signature import (
+from astro_test.contracts.report import ReportConfig, ReportTemplateType
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.reporting.digital_signature import (
     DigitalSignatureRecord,
     DigitalSignatureService,
 )
-from astra_test.reporting.pdf_generator import PDFReportGenerator
-from astra_test.safety.rbac_manager import RBACManager
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.main_window import MainWindow
-from astra_test.ui.multi_monitor_manager import MultiMonitorManager
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.reporting.pdf_generator import PDFReportGenerator
+from astro_test.safety.rbac_manager import RBACManager
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.main_window import MainWindow
+from astro_test.ui.multi_monitor_manager import MultiMonitorManager
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
 
 
 @pytest.fixture(scope="session")

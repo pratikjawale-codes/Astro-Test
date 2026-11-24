@@ -1,6 +1,6 @@
 """Unit tests for Apache Parquet File Interoperability (REQ-IO-001).
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
 Validates:
 1. Apache Parquet export in TALL layout with Snappy compression.
 2. Apache Parquet export in WIDE matrix layout.
@@ -18,19 +18,19 @@ from pathlib import Path
 import pytest
 import numpy as np
 
-from astra_test.contracts.channel import ChannelConfig
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.interchange.parquet_interchange import (
+from astro_test.contracts.channel import ChannelConfig
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.interchange.parquet_interchange import (
     ParquetExportConfig,
     ParquetExportResult,
     ParquetImportPreview,
     ParquetInterchange,
     ParquetLayout,
 )
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
 
 
 @pytest.fixture

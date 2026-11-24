@@ -6,10 +6,10 @@
   "metadata": {
     "timestamp": "2026-11-23T07:18:26.017016+00:00",
     "component": {
-      "name": "astra-test",
+      "name": "astro-test",
       "version": "0.1.0",
       "type": "application",
-      "description": "ASTRA-TEST Industrial DAQ Telemetry & Monitoring Workstation"
+      "description": "ASTRO-TEST Industrial DAQ Telemetry & Monitoring Workstation"
     }
   },
   "components": [
@@ -54,9 +54,9 @@
     },
     {
       "type": "application",
-      "name": "astra-test",
+      "name": "astro-test",
       "version": "0.1.0",
-      "purl": "pkg:pypi/astra-test@0.1.0",
+      "purl": "pkg:pypi/astro-test@0.1.0",
       "licenses": [
         {
           "license": {

@@ -15,22 +15,22 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 
-from astra_test.contracts.sensor import BridgeTopology, CalibrationRecordContract, SensorContract
-from astra_test.services.calibration_service import (
+from astro_test.contracts.sensor import BridgeTopology, CalibrationRecordContract, SensorContract
+from astro_test.services.calibration_service import (
     CalibrationAuditResult,
     CalibrationService,
     CalibrationStatusEnum,
     SensorCalibrationAuditReport,
 )
-from astra_test.acquisition.adapters.teds import TEDSPayload, TEDSParser
-from astra_test.acquisition.adapters.tsn_sync import (
+from astro_test.acquisition.adapters.teds import TEDSPayload, TEDSParser
+from astro_test.acquisition.adapters.tsn_sync import (
     MeasuredTimingReport,
     TSNSyncReport,
     TSNSyncState,
     TSNSynchronizer,
 )
-from astra_test.acquisition.adapters.nidaqmx_adapter import NIDaqmxAdapter
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.acquisition.adapters.nidaqmx_adapter import NIDaqmxAdapter
+from astro_test.storage.repository import TelemetryRepository
 
 
 # ==============================================================================
@@ -214,9 +214,9 @@ class TestCalibrationServiceSEN04:
             repo.db.connection.close()
 
     def test_calculation_engine_gating_sen04(self, sample_valid_cert: CalibrationRecordContract):
-        from astra_test.materials.calculation_engine import EngineeringCalculationEngine
-        from astra_test.materials.seed_catalogue import get_material_record
-        from astra_test.contracts.calculation import CalculationType, CalculationStatus
+        from astro_test.materials.calculation_engine import EngineeringCalculationEngine
+        from astro_test.materials.seed_catalogue import get_material_record
+        from astro_test.contracts.calculation import CalculationType, CalculationStatus
 
         svc = CalibrationService()
         svc.register_calibration(sample_valid_cert)
@@ -252,9 +252,9 @@ class TestCalibrationServiceSEN04:
         assert "CALCULATION BLOCKED [SEN-04]" in g7_fail.rejection_reason
 
     def test_sensor_registry_view_ui_integration(self, qtbot):
-        from astra_test.ui.views.sensor_registry_view import SensorRegistryView
-        from astra_test.storage.connection import DatabaseManager
-        from astra_test.storage.repository import TelemetryRepository
+        from astro_test.ui.views.sensor_registry_view import SensorRegistryView
+        from astro_test.storage.connection import DatabaseManager
+        from astro_test.storage.repository import TelemetryRepository
 
         db_mgr = DatabaseManager(":memory:")
         repo = TelemetryRepository(db_mgr)
@@ -580,7 +580,7 @@ class TestTSNSynchronizationREQTIME001:
         assert rep_non_comp.is_synchronized is False
 
     def test_telemetry_coordinator_measured_timing_and_audit(self):
-        from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
+        from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
 
         coord = TelemetryCoordinator(db_path=":memory:")
 

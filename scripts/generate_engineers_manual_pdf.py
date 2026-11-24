@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-ASTRA-TEST — Engineers Operational Manual & Technical Specifications PDF Generator.
-Compiles a publication-grade, decorated aerospace engineering operating manual (SOP-ASTRA-001)
+ASTRO-TEST — Engineers Operational Manual & Technical Specifications PDF Generator.
+Compiles a publication-grade, decorated aerospace engineering operating manual (SOP-ASTRO-001)
 for AstroBase Space Technologies test engineers, DAQ specialists, and mission operations.
 """
 
@@ -74,12 +74,12 @@ class NumberedCanvas(canvas.Canvas):
         if self._pageNumber > 1:
             self.setFont("Helvetica-Bold", 8)
             self.setFillColor(COLOR_SECONDARY)
-            self.drawString(40, page_h - 26, "ASTRA-TEST // ASTROBASE SPACE TECHNOLOGIES")
+            self.drawString(40, page_h - 26, "ASTRO-TEST // ASTROBASE SPACE TECHNOLOGIES")
             self.setFont("Helvetica", 8)
             self.setFillColor(COLOR_MUTED)
             self.drawString(245, page_h - 26, "• OPERATIONAL MANUAL & TECHNICAL SPECIFICATIONS")
             self.setFont("Helvetica-Bold", 8)
-            self.drawRightString(page_w - 40, page_h - 26, "SOP-ASTRA-001")
+            self.drawRightString(page_w - 40, page_h - 26, "SOP-ASTRO-001")
 
             self.setStrokeColor(COLOR_BORDER)
             self.setLineWidth(0.6)
@@ -92,7 +92,7 @@ class NumberedCanvas(canvas.Canvas):
 
         self.setFont("Helvetica-Bold", 8)
         self.setFillColor(COLOR_DARK)
-        self.drawString(40, 24, "ASTRA-TEST Telemetry Suite • ISO/IEC 17025 & GUM Compliant • Air-Gapped Test Operations")
+        self.drawString(40, 24, "ASTRO-TEST Telemetry Suite • ISO/IEC 17025 & GUM Compliant • Air-Gapped Test Operations")
         page_str = f"Page {self._pageNumber} of {total_pages}"
         self.setFont("Helvetica", 8)
         self.setFillColor(COLOR_MUTED)
@@ -234,8 +234,8 @@ def build_engineers_manual_pdf(output_path: Path):
     # -------------------------------------------------------------------------
     banner_data = [
         [
-            Paragraph("<b>ASTRA-TEST TELEMETRY SUITE</b><br/><font size='6.5' color='#94a3b8'>AEROSPACE PROPULSION TEST STAND MONITORING & DAQ CONSOLE</font>", style_th),
-            Paragraph("<b>STANDARD OPERATING PROCEDURE</b><br/><font size='6.5' color='#ffb829'>DOC ID: SOP-ASTRA-001 // REV 2.5.0</font>", style_th),
+            Paragraph("<b>ASTRO-TEST TELEMETRY SUITE</b><br/><font size='6.5' color='#94a3b8'>AEROSPACE PROPULSION TEST STAND MONITORING & DAQ CONSOLE</font>", style_th),
+            Paragraph("<b>STANDARD OPERATING PROCEDURE</b><br/><font size='6.5' color='#ffb829'>DOC ID: SOP-ASTRO-001 // REV 2.5.0</font>", style_th),
         ]
     ]
     t_banner = Table(banner_data, colWidths=[330, 202])
@@ -270,7 +270,7 @@ def build_engineers_manual_pdf(output_path: Path):
             Paragraph("Effective Release:", style_meta_label),
             Paragraph(datetime.now(timezone.utc).strftime("%Y-%m-%d (UTC)"), style_meta_val),
             Paragraph("Software Build:", style_meta_label),
-            Paragraph("ASTRA-TEST v2.5.0 Production Certified", style_meta_val),
+            Paragraph("ASTRO-TEST v2.5.0 Production Certified", style_meta_val),
         ],
     ]
     t_meta = Table(meta_table_data, colWidths=[90, 180, 110, 152])
@@ -289,7 +289,7 @@ def build_engineers_manual_pdf(output_path: Path):
     # -------------------------------------------------------------------------
     story.append(Paragraph("1. Telemetry Ingestion Architecture & Safety Invariants", style_h1))
     story.append(Paragraph(
-        "ASTRA-TEST provides a deterministic, vendor-neutral telemetry ingestion engine designed to interface "
+        "ASTRO-TEST provides a deterministic, vendor-neutral telemetry ingestion engine designed to interface "
         "test stand acquisition hardware directly with real-time propulsion operations. "
         "To guarantee 60 FPS UI responsiveness without memory leaks or CPU starvation during multi-hour test campaigns, "
         "the ingestion engine strictly enforces the following architectural boundaries:",
@@ -323,7 +323,7 @@ def build_engineers_manual_pdf(output_path: Path):
     # -------------------------------------------------------------------------
     story.append(Paragraph("2. Operational Conditions of Use & Environment Requirements", style_h1))
     story.append(Paragraph(
-        "Before deploying ASTRA-TEST on a test stand console, the following conditions must be satisfied:",
+        "Before deploying ASTRO-TEST on a test stand console, the following conditions must be satisfied:",
         style_body
     ))
 
@@ -352,7 +352,7 @@ def build_engineers_manual_pdf(output_path: Path):
     # -------------------------------------------------------------------------
     story.append(Paragraph("3. Clock Synchronization & Synthetic Time Reconstruction", style_h1))
     story.append(Paragraph(
-        "Test stand loggers use diverse time header labels. ASTRA-TEST compiles a regex engine recognizing: "
+        "Test stand loggers use diverse time header labels. ASTRO-TEST compiles a regex engine recognizing: "
         "<code>Time</code>, <code>Timestamp</code>, <code>DateTime</code>, <code>ElapsedTime</code>, "
         "<code>RelTime</code>, <code>Scan_Count</code>, <code>Seconds</code>, <code>ms</code>, <code>Clock</code>, and <code>Index</code>.",
         style_body
@@ -384,7 +384,7 @@ def build_engineers_manual_pdf(output_path: Path):
     # -------------------------------------------------------------------------
     story.append(Paragraph("4. Channel Alias Profiles & Smart Unit Inference", style_h1))
     story.append(Paragraph(
-        "ASTRA-TEST decouples front-end dashboards from rigid internal channel IDs (<code>CH-001..CH-004</code>). "
+        "ASTRO-TEST decouples front-end dashboards from rigid internal channel IDs (<code>CH-001..CH-004</code>). "
         "When physical test stand wiring outputs raw ADC hardware terminals (e.g. <code>AI_01</code>, <code>Slot3_Ch02</code>), "
         "the operator selects a <b>Channel Alias Profile</b> from <code>data/channel_profiles/</code>:",
         style_body
@@ -435,7 +435,7 @@ def build_engineers_manual_pdf(output_path: Path):
     ))
 
     comp_data = [
-        [Paragraph("Naive 1-in-N Subsampling / Averaging (DANGEROUS)", style_th), Paragraph("Min-Max Envelope Decimation (ASTRA-TEST CERTIFIED)", style_th)],
+        [Paragraph("Naive 1-in-N Subsampling / Averaging (DANGEROUS)", style_th), Paragraph("Min-Max Envelope Decimation (ASTRO-TEST CERTIFIED)", style_th)],
         [
             Paragraph(
                 "• Skips every N-th sample or calculates running average.<br/>"
@@ -469,7 +469,7 @@ def build_engineers_manual_pdf(output_path: Path):
 
     story.append(Paragraph("Acoustic Bandwidth & Nyquist Aliasing Criteria", style_h2))
     story.append(Paragraph(
-        "Upon import, ASTRA-TEST computes the effective Nyquist limit: <b>f<sub>Nyquist</sub> = f<sub>s</sub> / 2</b>.<br/>"
+        "Upon import, ASTRO-TEST computes the effective Nyquist limit: <b>f<sub>Nyquist</sub> = f<sub>s</sub> / 2</b>.<br/>"
         "• <b>f<sub>Nyquist</sub> &lt; 100 Hz:</b> Triggers <b>Acoustic Aliasing Alert</b>. Combustor Chug instability (&lt;100 Hz) cannot be evaluated.<br/>"
         "• <b>f<sub>Nyquist</sub> &lt; 1000 Hz:</b> Triggers <b>Acoustic Aliasing Advisory</b>. Resolves Chug, but Screech (&gt;1 kHz) is unresolvable.<br/>"
         "• <b>f<sub>Nyquist</sub> &ge; 1000 Hz:</b> Nominal high-speed acoustic regime; unlocks spectrogram and Welch PSD waterfall tools.",
@@ -533,7 +533,7 @@ def build_engineers_manual_pdf(output_path: Path):
     story.append(Paragraph("7. Complete End-to-End Operator Workflow", style_h1))
     
     workflow_steps = [
-        "<b>Phase 1 — Launching & Source Setup:</b> Launch ASTRA-TEST (<code>astra-test</code> or <code>astra_test.exe</code>). Open <i>Acquisition Setup</i> (<code>Ctrl+3</code>). Select your acquisition source (Live NI-DAQmx, CSV Replay, or Simulator).",
+        "<b>Phase 1 — Launching & Source Setup:</b> Launch ASTRO-TEST (<code>astro-test</code> or <code>astro_test.exe</code>). Open <i>Acquisition Setup</i> (<code>Ctrl+3</code>). Select your acquisition source (Live NI-DAQmx, CSV Replay, or Simulator).",
         "<b>Phase 2 — Channel Mapping & Verification:</b> Under the CSV replay card, select your test bay in <b>Alias Profile</b> (e.g. <code>EVEREST_BAY_3_HOTFIRE</code>). Click <b>Inspect CSV</b>. Verify SHA-256 hash, row count, and check for any Advisory Warnings (Synthetic Clock or Nyquist alerts).",
         "<b>Phase 3 — Activating Acquisition:</b> Click <b>Activate CSV Replay Source</b>. The status indicator will turn green/amber confirming active streaming.",
         "<b>Phase 4 — Pre-Fire Live Verification:</b> Navigate to <i>Operations Console</i> (<code>Ctrl+1</code>). Confirm Primary Cards display mapped channels (<code>PT_CHAMBER_101</code>, <code>THRUST_AXIAL</code>). Verify LOX chilldown shows <code>STEADY_READY</code>.",
@@ -616,5 +616,5 @@ def build_engineers_manual_pdf(output_path: Path):
 
 
 if __name__ == "__main__":
-    out_pdf = Path("reports/ASTRA_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf")
+    out_pdf = Path("reports/ASTRO_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf")
     build_engineers_manual_pdf(out_pdf)

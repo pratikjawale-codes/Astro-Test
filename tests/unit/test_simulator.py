@@ -3,9 +3,9 @@
 from datetime import datetime, timezone
 import pytest
 
-from astra_test.contracts.fault import FaultConfig, FaultType
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.simulator.deterministic_simulator import DeterministicSimulator
+from astro_test.contracts.fault import FaultConfig, FaultType
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.simulator.deterministic_simulator import DeterministicSimulator
 
 
 def test_deterministic_seed_repeatability():

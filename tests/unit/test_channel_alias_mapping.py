@@ -12,13 +12,13 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.channel_alias_manager import ChannelAliasManager, ChannelAliasProfile
-from astra_test.analytics.channel_router import ChannelRole, ChannelRouter
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig
-from astra_test.interchange.csv_importer import CsvImporter
-from astra_test.ui.widgets.rocket_overview import RocketOverviewWidget
+from astro_test.analytics.channel_alias_manager import ChannelAliasManager, ChannelAliasProfile
+from astro_test.analytics.channel_router import ChannelRole, ChannelRouter
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+from astro_test.interchange.csv_importer import CsvImporter
+from astro_test.ui.widgets.rocket_overview import RocketOverviewWidget
 
 
 def test_channel_alias_manager_lifecycle(tmp_path):
@@ -178,9 +178,9 @@ def test_rocket_overview_synoptic_with_alias_map(qapp: QApplication):
 
 def test_acquisition_setup_view_alias_and_warnings(tmp_path, qapp: QApplication):
     """Verify AcquisitionSetupView populates alias profiles, updates preview headers, and surfaces warnings."""
-    from astra_test.ui.views.acquisition_setup_view import AcquisitionSetupView
-    from astra_test.acquisition.csv_replay_source import CsvReplaySource
-    from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
+    from astro_test.ui.views.acquisition_setup_view import AcquisitionSetupView
+    from astro_test.acquisition.csv_replay_source import CsvReplaySource
+    from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
 
     # Create a timeless wide CSV with hardware pins AI_01, AI_02
     csv_raw = (

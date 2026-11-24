@@ -1,6 +1,6 @@
 """Unit and Golden Reference Verification Suite for DSP Engine and Engineering Validation.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Sections 10 & 11).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Sections 10 & 11).
 Requirements:
 - REQ-DSP-001: Deterministic DSP transforms with golden vector validation,
   filter delay estimation, and immutable recipe lineage.
@@ -14,8 +14,8 @@ import math
 import numpy as np
 import pytest
 
-from astra_test.analytics.dsp_engine import DSPEngine
-from astra_test.contracts.dsp import (
+from astro_test.analytics.dsp_engine import DSPEngine
+from astro_test.contracts.dsp import (
     BaselineRemovalMethod,
     DifferentiationMethod,
     DifferentiationRecipeConfig,
@@ -27,11 +27,11 @@ from astra_test.contracts.dsp import (
     IntegrationRecipeConfig,
     PhaseMode,
 )
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.calculation import CalculationStatus, CalculationType
-from astra_test.contracts.material import (
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.calculation import CalculationStatus, CalculationType
+from astro_test.contracts.material import (
     EvidenceDomain,
     MaterialFamily,
     MaterialPropertyRecord,
@@ -40,9 +40,9 @@ from astra_test.contracts.material import (
     ProvenanceQuality,
     StatisticType,
 )
-from astra_test.materials.calculation_engine import EngineeringCalculationEngine
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.materials.calculation_engine import EngineeringCalculationEngine
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
 
 
 # -----------------------------------------------------------------------------

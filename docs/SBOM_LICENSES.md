@@ -1,9 +1,9 @@
-# ASTRA-TEST — Software Bill of Materials (SBOM) & License Inventory
+# ASTRO-TEST — Software Bill of Materials (SBOM) & License Inventory
 
-**Document ID:** SBOM-ASTRA-001  
+**Document ID:** SBOM-ASTRO-001  
 **Version:** 1.0.0-RELEASE  
 **Date:** 23 November 2026  
-**Governing Specification:** `ASTRA_TEST_Development_Ready_Master_Specification_v2.0.pdf` (Section 15, Section 18, `REQ-SEC-001`)  
+**Governing Specification:** `ASTRO_TEST_Development_Ready_Master_Specification_v2.0.pdf` (Section 15, Section 18, `REQ-SEC-001`)  
 **Format Standard:** CycloneDX v1.5 JSON (`docs/sbom_cyclonedx.json`) & Markdown Human-Readable Summary  
 **Compliance Review:** Permissive & LGPL-compatible; zero viral copyleft / GPL-v3 non-permissive contamination.  
 
@@ -11,13 +11,13 @@
 
 ## 1. Executive Summary & Legal Compliance
 
-ASTRA-TEST is packaged as a Python-first desktop engineering platform. In accordance with `REQ-SEC-001`, all direct and transitive third-party dependencies are inventoried, version-pinned, and audited for license compliance.
+ASTRO-TEST is packaged as a Python-first desktop engineering platform. In accordance with `REQ-SEC-001`, all direct and transitive third-party dependencies are inventoried, version-pinned, and audited for license compliance.
 
 ### Compliance Invariants
 * **Zero GPL-v3 Viral Contamination:** All runtime libraries use permissive licenses (MIT, BSD-3-Clause, Apache-2.0, Python Software Foundation License) or dynamic linking-compliant LGPL (PySide6 under LGPLv3 dynamic shared object linkage).
 * **Cryptographic PKI Integrity:** RFC 8032 Ed25519 report signing via `cryptography` (Apache 2.0 / BSD dual licensed).
 * **Offline Deployment Reproducibility:** No dependency attempts unauthenticated network egress or cloud telemetry calls during acquisition, processing, or UI dispatch.
-* **Hermetic Python Packaging:** Built via `hatchling` into standalone wheel (`dist/astra_test-0.1.0-py3-none-any.whl`) and standalone PyInstaller runtime (`dist/standalone/ASTRA-TEST/`).
+* **Hermetic Python Packaging:** Built via `hatchling` into standalone wheel (`dist/astro_test-0.1.0-py3-none-any.whl`) and standalone PyInstaller runtime (`dist/standalone/ASTRO-TEST/`).
 
 ---
 
@@ -28,7 +28,7 @@ ASTRA-TEST is packaged as a Python-first desktop engineering platform. In accord
 | **altgraph** | 0.17.5 | MIT | Transitive runtime dependency | Permitted (Permissive) |
 | **annotated-types** | 0.8.0 | MIT | Transitive runtime dependency | Permitted (Permissive) |
 | **asammdf** | 8.8.33 | LGPLv3+ | ASAM MDF4 standard telemetry interchange | Permitted (Dynamic Linkage) |
-| **astra-test** | 0.1.0 | Permissive / BSD / MIT | Primary DAQ & Telemetry Application | Permitted (Permissive) |
+| **astro-test** | 0.1.0 | Permissive / BSD / MIT | Primary DAQ & Telemetry Application | Permitted (Permissive) |
 | **attrs** | 26.1.0 | MIT | Transitive runtime dependency | Permitted (Permissive) |
 | **boolean.py** | 5.0 | BSD-2-Clause | Transitive runtime dependency | Permitted (Permissive) |
 | **CacheControl** | 0.15.0 | Apache-2.0 | Transitive runtime dependency | Permitted (Permissive) |

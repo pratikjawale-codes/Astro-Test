@@ -12,7 +12,7 @@ import struct
 import numpy as np
 import pytest
 
-from astra_test.acquisition.adapters import (
+from astro_test.acquisition.adapters import (
     MockDaqmxBackend,
     PhysicalDaqmxBackend,
     NIDaqmxAdapter,
@@ -23,11 +23,11 @@ from astra_test.acquisition.adapters import (
     NIDaqmxThermocoupleChannel,
     NIDaqmxVoltageChannel,
 )
-from astra_test.acquisition.adapters.teds import TEDSParser
-from astra_test.acquisition.adapters.tsn_sync import TSNSynchronizer, TSNSyncState
-from astra_test.analytics.turbine_flow_engine import TurbineFlowEngine
-from astra_test.contracts.hardware import AcquisitionState, HardwareTransport, InstrumentProtocol
-from astra_test.contracts.nidaqmx import (
+from astro_test.acquisition.adapters.teds import TEDSParser
+from astro_test.acquisition.adapters.tsn_sync import TSNSynchronizer, TSNSyncState
+from astro_test.analytics.turbine_flow_engine import TurbineFlowEngine
+from astro_test.contracts.hardware import AcquisitionState, HardwareTransport, InstrumentProtocol
+from astro_test.contracts.nidaqmx import (
     BridgeConfiguration,
     CSeriesModuleModel,
     ChassisModel,
@@ -36,8 +36,8 @@ from astra_test.contracts.nidaqmx import (
     RTDWiringConfig,
     VoltageTerminalConfig,
 )
-from astra_test.contracts.turbine_flow import FlowmeterCalibrationPoint, TurbineFlowmeterConfig
-from astra_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.turbine_flow import FlowmeterCalibrationPoint, TurbineFlowmeterConfig
+from astro_test.contracts.quality_status import QualityStatus
 
 
 # ==============================================================================

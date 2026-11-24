@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 import pytest
 
-from astra_test.acquisition.base_source import SourceStatus
-from astra_test.acquisition.simulator_source import SimulatorSource
-from astra_test.acquisition.csv_replay_source import CsvReplaySource
-from astra_test.acquisition.ingestion_pipeline import IngestionPipeline
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.simulator.deterministic_simulator import DeterministicSimulator
+from astro_test.acquisition.base_source import SourceStatus
+from astro_test.acquisition.simulator_source import SimulatorSource
+from astro_test.acquisition.csv_replay_source import CsvReplaySource
+from astro_test.acquisition.ingestion_pipeline import IngestionPipeline
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.simulator.deterministic_simulator import DeterministicSimulator
 
 
 def test_simulator_source_lifecycle():

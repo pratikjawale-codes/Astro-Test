@@ -3,11 +3,11 @@
 from datetime import datetime, timezone, timedelta
 import pytest
 
-from astra_test.contracts.channel import ChannelConfig
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.validation.validation_engine import ValidationEngine
-from astra_test.validation.validation_policy import ValidationPolicy
+from astro_test.contracts.channel import ChannelConfig
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.validation.validation_engine import ValidationEngine
+from astro_test.validation.validation_policy import ValidationPolicy
 
 
 @pytest.fixture
@@ -118,7 +118,7 @@ def test_validation_latency_stale_skew(base_record: MeasurementRecord, channel_c
 
 def test_validation_quality_flags_synchronization(base_record: MeasurementRecord, channel_config: ChannelConfig):
     """Verify that validated record has quality_flags synchronized with bitmask."""
-    from astra_test.contracts.quality_status import QualityFlag
+    from astro_test.contracts.quality_status import QualityFlag
     validator = ValidationEngine()
     oor_record = base_record.model_copy(update={"engineering_value": 99999.0})
     result = validator.validate_record(oor_record, channel_config)

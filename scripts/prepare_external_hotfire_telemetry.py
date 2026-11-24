@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ASTRA-TEST — External Real-World Rocket Static-Fire Telemetry Dataset Generator & Profiler.
+ASTRO-TEST — External Real-World Rocket Static-Fire Telemetry Dataset Generator & Profiler.
 
 Physics Grounding:
 - Test Stand: Static Hot-Fire Ground Test Stand for Liquid/Hybrid Rocket Propulsion.

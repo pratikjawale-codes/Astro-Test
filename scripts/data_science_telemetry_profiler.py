@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ASTRA-TEST — Advanced Data Science Telemetry Profiler & Metrology Validator.
+ASTRO-TEST — Advanced Data Science Telemetry Profiler & Metrology Validator.
 
 Governing Standards & Metrology:
 - ISO/IEC Guide 98-3 (GUM: Evaluation of Measurement Data — Guide to the Expression of Uncertainty in Measurement)
@@ -25,8 +25,8 @@ import numpy as np
 import pandas as pd
 from scipy import signal, integrate, stats
 
-from astra_test.acquisition.csv_replay_source import CsvReplaySource
-from astra_test.interchange.csv_importer import CsvImporter
+from astro_test.acquisition.csv_replay_source import CsvReplaySource
+from astro_test.interchange.csv_importer import CsvImporter
 
 def run_deep_profiling(csv_path: Path) -> dict:
     print(f"Loading and profiling: {csv_path}")

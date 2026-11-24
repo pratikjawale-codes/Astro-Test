@@ -1,14 +1,14 @@
-"""Standalone Endurance Soak Test & Heap Profiler for ASTRA-TEST Workstations."""
+"""Standalone Endurance Soak Test & Heap Profiler for ASTRO-TEST Workstations."""
 
 import argparse
 import sys
 import time
 
-from astra_test.testing.soak_harness import EnduranceSoakHarness, SoakTestConfig
+from astro_test.testing.soak_harness import EnduranceSoakHarness, SoakTestConfig
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="ASTRA-TEST Continuous Endurance Soak & Jitter Harness")
+    parser = argparse.ArgumentParser(description="ASTRO-TEST Continuous Endurance Soak & Jitter Harness")
     parser.add_argument("--channels", type=int, default=16, help="Number of telemetry channels (default: 16)")
     parser.add_argument("--rate", type=float, default=500.0, help="Sample rate in Hz (default: 500.0)")
     parser.add_argument("--seconds", type=float, default=10.0, help="Test duration in seconds (default: 10.0)")
@@ -22,7 +22,7 @@ def main() -> int:
     accelerated = not args.realtime
 
     print("=" * 70)
-    print(" ASTRA-TEST: Continuous Endurance Soak & Heap Profiler")
+    print(" ASTRO-TEST: Continuous Endurance Soak & Heap Profiler")
     print(f" Channels: {args.channels} | Rate: {args.rate:.1f} Hz | Duration: {duration:.1f}s")
     print(f" Execution Mode: {'Accelerated Throughput' if accelerated else 'Real-Time Wall Clock'}")
     print("=" * 70)

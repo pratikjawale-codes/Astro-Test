@@ -1,10 +1,10 @@
-# ASTRA-TEST — Verification & Testing Strategy
+# ASTRO-TEST — Verification & Testing Strategy
 
-**Document ID:** TP-ASTRA-002  
+**Document ID:** TP-ASTRO-002  
 **Version:** 2.0.0-FREEZE  
 **Status:** APPROVED SYSTEM TEST STRATEGY  
 **Date:** 21 November 2026  
-**Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
+**Governing Specification:** ASTRO_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRO-MASTER-PY-DAQ-002`)  
 **Lead Architect:** Lead Software Architect & Systems Engineer  
 **Project Owner:** Pratik Jawale  
 
@@ -12,7 +12,7 @@
 
 ## 1. Testing Philosophy & Zero-Hallucination Governance
 
-The ASTRA-TEST verification framework enforces strict engineering discipline:
+The ASTRO-TEST verification framework enforces strict engineering discipline:
 1. **Never Claim Without Executing:** A test is only reported as passing if it was executed in the target Windows 11 x64 environment and returned exit code 0. No fabricated test results, assumed passes, or unmeasured benchmarks are permitted.
 2. **Explicit Verification Governance (Owner Mandate):**
    * **After Every Stage:** Execute a formal **Two-Pass Verification Protocol**:

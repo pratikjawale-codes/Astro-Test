@@ -1,6 +1,6 @@
-"""Architecture and Layer Boundary Enforcement Tests for ASTRA-TEST.
+"""Architecture and Layer Boundary Enforcement Tests for ASTRO-TEST.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 4 & Section 8).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 4 & Section 8).
 Validates:
 1. Strict Layer Inversion: Contracts, Storage, Acquisition, Processing layers do not bleed into UI or forbidden layers.
 2. Read-Only Safety Boundary (REQ-SAFE-001, REQ-SAFE-002): Zero actuation, relay, valve, ignition, or hardware control methods.
@@ -11,11 +11,11 @@ import ast
 from pathlib import Path
 import pytest
 
-from astra_test.acquisition.base_source import BaseAcquisitionSource, AcquisitionAdapter
-from astra_test.contracts.hardware import DeviceDescriptor, AdapterDiagnostics
+from astro_test.acquisition.base_source import BaseAcquisitionSource, AcquisitionAdapter
+from astro_test.contracts.hardware import DeviceDescriptor, AdapterDiagnostics
 
 
-_SRC_ROOT = Path(__file__).resolve().parent.parent.parent / "src" / "astra_test"
+_SRC_ROOT = Path(__file__).resolve().parent.parent.parent / "src" / "astro_test"
 
 
 def _get_python_files(subdir: str) -> list[Path]:
@@ -45,7 +45,7 @@ def _extract_imported_modules(py_file: Path) -> list[str]:
 
 def test_contracts_layer_has_no_downstream_dependencies():
     """Domain contracts must be pure data objects with zero UI, storage, or external dependencies."""
-    forbidden = {"PySide6", "pyqtgraph", "matplotlib", "astra_test.ui", "astra_test.storage", "astra_test.reporting"}
+    forbidden = {"PySide6", "pyqtgraph", "matplotlib", "astro_test.ui", "astro_test.storage", "astro_test.reporting"}
     contract_files = _get_python_files("contracts")
     assert len(contract_files) > 0, "Contracts directory must contain contract files"
 
@@ -62,7 +62,7 @@ def test_contracts_layer_has_no_downstream_dependencies():
 
 def test_storage_layer_has_no_ui_or_analytics_dependencies():
     """Storage layer must handle persistence only; never import UI widgets or ML analysis."""
-    forbidden = {"PySide6", "pyqtgraph", "astra_test.ui", "astra_test.analytics", "astra_test.ui.views"}
+    forbidden = {"PySide6", "pyqtgraph", "astro_test.ui", "astro_test.analytics", "astro_test.ui.views"}
     storage_files = _get_python_files("storage")
     assert len(storage_files) > 0, "Storage directory must contain python files"
 
@@ -79,7 +79,7 @@ def test_storage_layer_has_no_ui_or_analytics_dependencies():
 
 def test_acquisition_layer_has_no_ui_dependencies():
     """Acquisition and hardware adapters must run outside the UI thread; never import UI."""
-    forbidden = {"PySide6", "pyqtgraph", "astra_test.ui"}
+    forbidden = {"PySide6", "pyqtgraph", "astro_test.ui"}
     acq_files = _get_python_files("acquisition")
     assert len(acq_files) > 0, "Acquisition directory must contain python files"
 
@@ -96,7 +96,7 @@ def test_acquisition_layer_has_no_ui_dependencies():
 
 def test_materials_and_processing_have_no_ui_dependencies():
     """Core engineering formulas and calculation engines must be UI-independent pure logic."""
-    forbidden = {"PySide6", "pyqtgraph", "astra_test.ui"}
+    forbidden = {"PySide6", "pyqtgraph", "astro_test.ui"}
     files = _get_python_files("materials") + _get_python_files("analytics")
 
     violations = []

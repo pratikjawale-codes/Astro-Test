@@ -1,6 +1,6 @@
 """Unit tests for CSV & Channel Integrity.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
 Validates:
 1. Format detection for Tall vs Wide CSV formats.
 2. Semicolon, tab, pipe, and comma delimiter detection.
@@ -17,17 +17,17 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 
-from astra_test.acquisition.csv_replay_source import CsvReplaySource
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityFlag
-from astra_test.interchange.csv_importer import (
+from astro_test.acquisition.csv_replay_source import CsvReplaySource
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityFlag
+from astro_test.interchange.csv_importer import (
     CsvFormatProfile,
     CsvImportPreview,
     CsvImporter,
     InterchangeLossReport,
 )
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
 
 
 @pytest.fixture

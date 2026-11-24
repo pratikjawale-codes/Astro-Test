@@ -1,0 +1,367 @@
+"""Live Telemetry Monitoring View featuring 4-channel pyqtgraph plots with multi-layout display options."""
+
+import logging
+from typing import Any
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import (
+    QComboBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from astro_test.analytics.channel_router import ChannelRole, ChannelRouter
+from astro_test.ui.plots.live_plot_widget import LivePlotWidget
+
+logger = logging.getLogger("astro_test.ui.live_monitoring")
+
+
+class LiveMonitoringView(QWidget):
+    """
+    Real-time multi-channel time-series monitoring dashboard powered by pyqtgraph.
+    Displays rolling time windows, crosshair readouts, pause/inspection controls,
+    and flexible layout modes (2x2 Quad Grid, Stacked Stripcharts, Single Channel Focus).
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.plot_widgets: dict[str, LivePlotWidget] = {}
+        self.primary_plots: list[LivePlotWidget] = []
+        self.auxiliary_plots: dict[str, LivePlotWidget] = {}
+        self._received_sample_counts: dict[str, int] = {}
+        self._is_paused = False
+        self.coordinator: Any = None
+
+        self._build_ui()
+
+        # 30 Hz plot redraw timer
+        self._plot_timer = QTimer(self)
+        self._plot_timer.timeout.connect(self._redraw_plots)
+        self._plot_timer.start(33)
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(10)
+
+        # Toolbar controls row
+        toolbar = QHBoxLayout()
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        toolbar.setSpacing(10)
+
+        title_lbl = QLabel("LIVE TELEMETRY MONITORING // HUD")
+        title_lbl.setStyleSheet("color: #ffffff; font-weight: 800; font-size: 13px; letter-spacing: 1.2px; text-transform: uppercase;")
+        toolbar.addWidget(title_lbl)
+
+        # 1-Click Customer Demonstration Button
+        self.btn_demo = QPushButton("⚡ LAUNCH HOT-FIRE DEMO +")
+        self.btn_demo.setToolTip("Immediately load canonical 7-phase hot-fire test telemetry and start live streaming playback")
+        self.btn_demo.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 184, 41, 0.10);
+                color: #ffb829;
+                border: 1px solid #ffb829;
+                border-radius: 1px;
+                padding: 5px 14px;
+                font-weight: 700;
+                font-size: 11px;
+                letter-spacing: 0.6px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #ffb829;
+                color: #000000;
+                font-weight: 800;
+            }
+            QPushButton:pressed {
+                background-color: #d97706;
+                color: #000000;
+                padding-top: 6px;
+            }
+        """)
+        self.btn_demo.clicked.connect(self._on_launch_hotfire_demo)
+        toolbar.addWidget(self.btn_demo)
+
+        toolbar.addStretch(1)
+
+        # Layout Selector (Display Options)
+        toolbar.addWidget(QLabel("Display Layout:"))
+        self.combo_layout = QComboBox()
+        self.combo_layout.addItems([
+            "2x2 Quad Grid",
+            "Stacked Stripcharts (Wide)",
+            "Focus: CH-001 Chamber Pressure",
+            "Focus: CH-002 Feedline Temp",
+            "Focus: CH-003 Turbopump Vibe",
+            "Focus: CH-004 Propellant Flow",
+        ])
+        self.combo_layout.currentIndexChanged.connect(self._on_layout_changed)
+        toolbar.addWidget(self.combo_layout)
+
+        # Time Window selector
+        toolbar.addWidget(QLabel("Window:"))
+        self.combo_window = QComboBox()
+        self.combo_window.addItems(["5 Seconds", "10 Seconds", "30 Seconds", "60 Seconds"])
+        self.combo_window.setCurrentIndex(1)  # 10s default
+        self.combo_window.currentIndexChanged.connect(self._on_window_changed)
+        toolbar.addWidget(self.combo_window)
+
+        # Unit Toggle (REQ-UI-002: Raw vs. Engineering Unit Toggling)
+        toolbar.addWidget(QLabel("Units:"))
+        self.combo_units = QComboBox()
+        self.combo_units.addItems(["Engineering Units", "Raw Volts (V)"])
+        self.combo_units.currentIndexChanged.connect(self._on_units_changed)
+        toolbar.addWidget(self.combo_units)
+
+        # Auto-range All Y axes
+        btn_autorange = QPushButton("AUTORANGE +")
+        btn_autorange.setStyleSheet("""
+            QPushButton {
+                background-color: #111111;
+                color: #ffffff;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-weight: 700;
+                font-size: 11px;
+            }
+            QPushButton:hover { background-color: #1a1a1a; color: #ffb829; border-color: #ffb829; }
+            QPushButton:pressed { background-color: #222222; }
+        """)
+        btn_autorange.clicked.connect(self.auto_range_all)
+        toolbar.addWidget(btn_autorange)
+
+        # Pause / Inspect Toggle
+        self.btn_pause = QPushButton("PAUSE VIEW")
+        self.btn_pause.setCheckable(True)
+        self.btn_pause.setStyleSheet("""
+            QPushButton {
+                background-color: #111111;
+                color: #ffffff;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-weight: 700;
+                font-size: 11px;
+            }
+            QPushButton:hover { background-color: #1a1a1a; color: #ffb829; border-color: #ffb829; }
+            QPushButton:checked {
+                background-color: #ffb829;
+                color: #000000;
+                border-color: #ffb829;
+            }
+            QPushButton:pressed { background-color: #e5a625; }
+        """)
+        self.btn_pause.toggled.connect(self._on_pause_toggled)
+        toolbar.addWidget(self.btn_pause)
+
+        # Clear Plot Curves
+        btn_clear = QPushButton("CLEAR PLOTS +")
+        btn_clear.setStyleSheet("""
+            QPushButton {
+                background-color: #111111;
+                color: #ffffff;
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-weight: 700;
+                font-size: 11px;
+            }
+            QPushButton:hover { background-color: #1a0808; color: #ef4444; border-color: #ef4444; }
+            QPushButton:pressed { background-color: #2a0c0c; }
+        """)
+        btn_clear.clicked.connect(self.clear_all_plots)
+        toolbar.addWidget(btn_clear)
+
+        layout.addLayout(toolbar)
+
+        # Grid of Live Plots
+        self.grid = QGridLayout()
+        self.grid.setSpacing(10)
+
+        channels_info = [
+            ("CH-001", "Chamber Pressure", "kPa", "#00c0f0", 0, 0),
+            ("CH-002", "Feedline Temperature", "°C", "#ffb829", 0, 1),
+            ("CH-003", "Turbopump Vibration", "m/s²", "#10b981", 1, 0),
+            ("CH-004", "Propellant Flow Rate", "L/min", "#e5bca3", 1, 1),
+        ]
+
+        for cid, name, unit, color, row, col in channels_info:
+            plot_w = LivePlotWidget(
+                channel_id=cid,
+                title=name,
+                unit=unit,
+                raw_unit="V",
+                curve_color=color,
+                parent=self,
+            )
+            self.plot_widgets[cid] = plot_w
+            self.primary_plots.append(plot_w)
+            self.grid.addWidget(plot_w, row, col)
+
+        layout.addLayout(self.grid, 1)
+
+    def _on_layout_changed(self, index: int) -> None:
+        """Dynamically arranges plots based on selected layout mode."""
+        for cid, widget in self.plot_widgets.items():
+            self.grid.removeWidget(widget)
+            widget.setVisible(True)
+
+        if index == 0:  # 2x2 Quad Grid
+            active_list = list(self.plot_widgets.values())
+            for i, pw in enumerate(active_list[:4]):
+                row = i // 2
+                col = i % 2
+                self.grid.addWidget(pw, row, col)
+                pw.setVisible(True)
+            for pw in active_list[4:]:
+                pw.setVisible(False)
+
+        elif index == 1:  # Stacked Stripcharts (Wide)
+            active_list = list(self.plot_widgets.values())
+            for r_idx, pw in enumerate(active_list):
+                self.grid.addWidget(pw, r_idx, 0)
+                pw.setVisible(True)
+
+        else:  # Single Channel Focus
+            target_cid = self.combo_layout.itemData(index)
+            for cid, widget in self.plot_widgets.items():
+                if cid == target_cid:
+                    self.grid.addWidget(widget, 0, 0)
+                    widget.setVisible(True)
+                else:
+                    widget.setVisible(False)
+
+        self.auto_range_all()
+
+    def add_sample(self, channel_id: str, t_offset_s: float, value: float, raw_value: float | None = None) -> None:
+        """Adds a sample point to the target channel plot buffer, dynamically registering if new."""
+        if channel_id not in self.plot_widgets:
+            self._register_new_channel(channel_id)
+
+        if channel_id in self.plot_widgets:
+            self._received_sample_counts[channel_id] = self._received_sample_counts.get(channel_id, 0) + 1
+            self.plot_widgets[channel_id].add_point(t_offset_s, value, raw_value)
+
+    def _register_new_channel(self, channel_id: str) -> None:
+        """Dynamically registers or rebinds a plot widget for an arbitrary custom channel ID."""
+        role = ChannelRouter.classify_channel(channel_id)
+        title = ChannelRouter.format_display_title(channel_id, role)
+        unit = "bar" if role == ChannelRole.PRESSURE else ("°C" if role == ChannelRole.TEMPERATURE else ("m/s²" if role == ChannelRole.VIBRATION else ("kN" if role == ChannelRole.THRUST_FLOW else "V")))
+
+        # Check if any default primary plot has received 0 samples
+        unclaimed_primary = None
+        for p in self.primary_plots:
+            if self._received_sample_counts.get(p.channel_id, 0) == 0:
+                unclaimed_primary = p
+                break
+
+        if unclaimed_primary is not None:
+            old_cid = unclaimed_primary.channel_id
+            if old_cid in self.plot_widgets:
+                del self.plot_widgets[old_cid]
+            unclaimed_primary.set_channel_identity(channel_id, title, unit)
+            self.plot_widgets[channel_id] = unclaimed_primary
+        else:
+            # Allocate auxiliary plot
+            color = ChannelRouter.AUXILIARY_COLORS[len(self.auxiliary_plots) % len(ChannelRouter.AUXILIARY_COLORS)]
+            aux_w = LivePlotWidget(
+                channel_id=channel_id,
+                title=title,
+                unit=unit,
+                raw_unit="V",
+                curve_color=color,
+                parent=self,
+            )
+            self.plot_widgets[channel_id] = aux_w
+            self.auxiliary_plots[channel_id] = aux_w
+
+        self._refresh_layout_combobox()
+
+    def _refresh_layout_combobox(self) -> None:
+        """Refreshes layout dropdown with currently active channels."""
+        curr_idx = self.combo_layout.currentIndex()
+        self.combo_layout.blockSignals(True)
+        self.combo_layout.clear()
+        self.combo_layout.addItem("2x2 Quad Grid")
+        self.combo_layout.addItem("Stacked Stripcharts (Wide)")
+        for cid, pw in self.plot_widgets.items():
+            self.combo_layout.addItem(f"Focus: {cid} — {pw.title_text}", cid)
+        if 0 <= curr_idx < self.combo_layout.count():
+            self.combo_layout.setCurrentIndex(curr_idx)
+        else:
+            self.combo_layout.setCurrentIndex(0)
+        self.combo_layout.blockSignals(False)
+
+    def mark_channels_stale(self, stale_channel_ids: list[str]) -> None:
+        """Flags specified channels as stale upon watchdog dropout (REQ-VAL-004)."""
+        for cid in stale_channel_ids:
+            if cid in self.plot_widgets:
+                self.plot_widgets[cid].mark_stale()
+
+    def set_display_mode(self, mode: str) -> None:
+        """Sets display mode ('ENGINEERING' or 'RAW') across all channel plots."""
+        idx = 0 if mode.upper() == "ENGINEERING" else 1
+        self.combo_units.setCurrentIndex(idx)
+        for widget in self.plot_widgets.values():
+            widget.set_display_mode(mode)
+
+    def auto_range_all(self) -> None:
+        """Auto-ranges the vertical axes across all live plot curves."""
+        for widget in self.plot_widgets.values():
+            if widget.isVisible():
+                widget.auto_range_y()
+
+    def _on_units_changed(self, index: int) -> None:
+        mode = "ENGINEERING" if index == 0 else "RAW"
+        for widget in self.plot_widgets.values():
+            widget.set_display_mode(mode)
+
+    def _redraw_plots(self) -> None:
+        """Periodic 30 Hz timer slot to update pyqtgraph curves."""
+        if self._is_paused:
+            return
+        for widget in self.plot_widgets.values():
+            if not widget.isHidden():
+                widget.update_plot()
+
+    def _on_window_changed(self, index: int) -> None:
+        durations = [5.0, 10.0, 30.0, 60.0]
+        dur = durations[index] if index < len(durations) else 10.0
+        for widget in self.plot_widgets.values():
+            widget.set_time_window(dur)
+
+    def _on_pause_toggled(self, checked: bool) -> None:
+        self._is_paused = checked
+        self.btn_pause.setText("RESUME VIEW" if checked else "PAUSE VIEW")
+        for widget in self.plot_widgets.values():
+            widget.set_paused(checked)
+
+    def clear_all_plots(self) -> None:
+        """Clears all curves in all plot widgets."""
+        for widget in self.plot_widgets.values():
+            widget.clear_plot()
+
+    def set_coordinator(self, coordinator: Any) -> None:
+        """Sets telemetry coordinator reference for interactive toolbar operations."""
+        self.coordinator = coordinator
+
+    def _on_launch_hotfire_demo(self) -> None:
+        """Slot triggered by '⚡ LAUNCH HOT-FIRE DEMO' toolbar button."""
+        if not self.coordinator:
+            logger.warning("Telemetry coordinator not set on LiveMonitoringView.")
+            return
+
+        try:
+            self.clear_all_plots()
+            run_id = self.coordinator.launch_hotfire_demo()
+            self.auto_range_all()
+            logger.info("LiveMonitoringView initiated 1-click hot-fire demo run: %s", run_id)
+        except Exception as exc:
+            logger.error("Failed to launch hot-fire demonstration: %s", exc, exc_info=True)

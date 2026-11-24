@@ -1,6 +1,6 @@
 """Unit tests for Acquisition Pipeline and Queue Backpressure Hardening.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 5, 6, & 8).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 5, 6, & 8).
 Validates:
 1. REQ-ACQ-001: Queue overflow policies (DROP_OLDEST, DROP_NEWEST, RAISE) and backpressure metrics.
 2. REQ-ACQ-001: Queue overflow callback and durable event logging.
@@ -22,23 +22,23 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 
-from astra_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
-from astra_test.acquisition.chunk_buffer import SampleChunkAccumulator
-from astra_test.acquisition.ingestion_pipeline import IngestionPipeline
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.hardware import QueueOverflowPolicy
-from astra_test.contracts.measurement import MeasurementRecord, SampleChunkContract, SequenceOrigin
-from astra_test.contracts.run import (
+from astro_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
+from astro_test.acquisition.chunk_buffer import SampleChunkAccumulator
+from astro_test.acquisition.ingestion_pipeline import IngestionPipeline
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.hardware import QueueOverflowPolicy
+from astro_test.contracts.measurement import MeasurementRecord, SampleChunkContract, SequenceOrigin
+from astro_test.contracts.run import (
     RecoveryJournalContract,
     RunManifestContract,
     RunState,
     TestRunRecord,
 )
-from astra_test.contracts.sensor import CalibrationRecordContract, SensorContract
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.manifest_service import ManifestService
-from astra_test.storage.recovery_service import CrashRecoveryService
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.contracts.sensor import CalibrationRecordContract, SensorContract
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.manifest_service import ManifestService
+from astro_test.storage.recovery_service import CrashRecoveryService
+from astro_test.storage.repository import TelemetryRepository
 
 
 class DummySource(BaseAcquisitionSource):

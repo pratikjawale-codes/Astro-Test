@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ASTRA-TEST Hardware-in-the-Loop (HIL) & Physical Bench Commissioning Utility.
+"""ASTRO-TEST Hardware-in-the-Loop (HIL) & Physical Bench Commissioning Utility.
 
 Phase 1 Production Verification Script.
 Governing Standards:
@@ -35,7 +35,7 @@ WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
 if str(WORKSPACE_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(WORKSPACE_ROOT / "src"))
 
-from astra_test.acquisition.adapters import (
+from astro_test.acquisition.adapters import (
     BaseDaqmxBackend,
     MockDaqmxBackend,
     PhysicalDaqmxBackend,
@@ -47,11 +47,11 @@ from astra_test.acquisition.adapters import (
     NIDaqmxThermocoupleChannel,
     NIDaqmxVoltageChannel,
 )
-from astra_test.acquisition.adapters.teds import TEDSParser
-from astra_test.acquisition.adapters.tsn_sync import TSNSynchronizer, TSNSyncState
-from astra_test.analytics.turbine_flow_engine import TurbineFlowEngine
-from astra_test.contracts.hardware import AcquisitionState, HardwareTransport, InstrumentProtocol
-from astra_test.contracts.nidaqmx import (
+from astro_test.acquisition.adapters.teds import TEDSParser
+from astro_test.acquisition.adapters.tsn_sync import TSNSynchronizer, TSNSyncState
+from astro_test.analytics.turbine_flow_engine import TurbineFlowEngine
+from astro_test.contracts.hardware import AcquisitionState, HardwareTransport, InstrumentProtocol
+from astro_test.contracts.nidaqmx import (
     BridgeConfiguration,
     CSeriesModuleModel,
     ChassisModel,
@@ -60,7 +60,7 @@ from astra_test.contracts.nidaqmx import (
     RTDWiringConfig,
     VoltageTerminalConfig,
 )
-from astra_test.contracts.turbine_flow import TurbineFlowmeterConfig, FlowmeterCalibrationPoint
+from astro_test.contracts.turbine_flow import TurbineFlowmeterConfig, FlowmeterCalibrationPoint
 
 
 def check_physical_driver_presence() -> tuple[bool, str]:
@@ -78,7 +78,7 @@ def check_physical_driver_presence() -> tuple[bool, str]:
 def run_commissioning_audit() -> int:
     """Executes the full Phase 1 Commissioning Audit with unhallucinated reporting."""
     print("=" * 80)
-    print(" ASTRA-TEST: PHYSICAL HARDWARE-IN-THE-LOOP (HIL) BENCH COMMISSIONING AUDIT")
+    print(" ASTRO-TEST: PHYSICAL HARDWARE-IN-THE-LOOP (HIL) BENCH COMMISSIONING AUDIT")
     print(f" Timestamp: {datetime.now(timezone.utc).isoformat()} UTC")
     print(" Governing Standards: REQ-SAFE-001, IEEE 802.1AS, IEEE 1451.4, IEC 60751, NIST 175")
     print("=" * 80)

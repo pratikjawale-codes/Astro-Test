@@ -16,10 +16,10 @@ import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtWidgets import QApplication
 
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.ui.components.channel_card import ChannelCard
-from astra_test.ui.plots.live_plot_widget import LivePlotWidget
-from astra_test.ui.views.live_monitoring_view import LiveMonitoringView
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.ui.components.channel_card import ChannelCard
+from astro_test.ui.plots.live_plot_widget import LivePlotWidget
+from astro_test.ui.views.live_monitoring_view import LiveMonitoringView
 
 
 def test_4channel_high_throughput_plotting(qapp: QApplication):

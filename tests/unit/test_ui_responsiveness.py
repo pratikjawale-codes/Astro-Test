@@ -9,14 +9,14 @@ from PySide6.QtCore import QCoreApplication, QThread
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication
 
-from astra_test.contracts.channel import get_default_synthetic_channels
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.storage.storage_worker import StorageWorker
-from astra_test.ui.main_window import MainWindow
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.contracts.channel import get_default_synthetic_channels
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.storage.storage_worker import StorageWorker
+from astro_test.ui.main_window import MainWindow
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
 
 
 def test_storage_worker_thread_isolation(tmp_path: Path):
@@ -562,8 +562,8 @@ def test_shutdown_timeout_with_overflow_drains_and_retains_db(qapp: QApplication
     assert getattr(coordinator, "_is_closed", False) is True
 
     # 9. Verify that ALL 5 batches (including both overflow batches) were persisted to SQLite
-    from astra_test.storage.connection import DatabaseManager
-    from astra_test.storage.repository import TelemetryRepository
+    from astro_test.storage.connection import DatabaseManager
+    from astro_test.storage.repository import TelemetryRepository
     verify_mgr = DatabaseManager(db_path=db_file)
     verify_repo = TelemetryRepository(db_manager=verify_mgr)
 
@@ -582,8 +582,8 @@ def test_analysis_worker_thread_isolation_and_ui_responsiveness(qtbot, tmp_path:
     3. Keeps the Qt main thread responsive during analysis.
     """
     import math
-    from astra_test.ui.views.analysis_worker import AnalysisWorker
-    from astra_test.ui.views.run_analysis_view import RunAnalysisView
+    from astro_test.ui.views.analysis_worker import AnalysisWorker
+    from astro_test.ui.views.run_analysis_view import RunAnalysisView
 
     db_file = tmp_path / "analysis_worker_thread.db"
     coordinator = TelemetryCoordinator(db_path=db_file)
@@ -721,8 +721,8 @@ def test_report_generation_ui_thread_isolation(qapp: QApplication, tmp_path: Pat
     channels = list(get_default_synthetic_channels().values())
     repo.register_channels(run_id, channels)
 
-    from astra_test.contracts.report import ReportConfig
-    from astra_test.ui.views.report_worker import ReportWorker
+    from astro_test.contracts.report import ReportConfig
+    from astro_test.ui.views.report_worker import ReportWorker
 
     out_pdf = tmp_path / "thread_test_report.pdf"
     config = ReportConfig(run_id=run_id, output_path=out_pdf)

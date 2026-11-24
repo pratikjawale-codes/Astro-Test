@@ -1,7 +1,7 @@
 """Comprehensive verification test suite for National Instruments DAQmx adapter.
 
 Governing Specifications:
-- ASTRA-MASTER-PY-DAQ-002, Section 8.1 & Decision 4 (DEC-004)
+- ASTRO-MASTER-PY-DAQ-002, Section 8.1 & Decision 4 (DEC-004)
 - REQ-SAFE-001 (Negative Safety Allowlist: Strictly Read-Only)
 - REQ-SAFE-002 (Advisory Data Capture Only: No Equipment Shutdown / Actuation)
 - REQ-ACQ-001 & REQ-DATA-001 (Chunk Telemetry Ingestion & Cryptographic Hashing)
@@ -25,8 +25,8 @@ from datetime import datetime, timezone
 import numpy as np
 import pytest
 
-from astra_test.acquisition.base_source import AcquisitionAdapter, SourceStatus
-from astra_test.acquisition.adapters import (
+from astro_test.acquisition.base_source import AcquisitionAdapter, SourceStatus
+from astro_test.acquisition.adapters import (
     BaseDaqmxBackend,
     MockDaqmxBackend,
     PhysicalDaqmxBackend,
@@ -38,13 +38,13 @@ from astra_test.acquisition.adapters import (
     NIDaqmxThermocoupleChannel,
     NIDaqmxVoltageChannel,
 )
-from astra_test.contracts.hardware import (
+from astro_test.contracts.hardware import (
     AcquisitionState,
     HardwareTransport,
     InputConfiguration,
     InstrumentProtocol,
 )
-from astra_test.contracts.nidaqmx import (
+from astro_test.contracts.nidaqmx import (
     BridgeConfiguration,
     CSeriesModuleModel,
     ChassisModel,
@@ -53,12 +53,12 @@ from astra_test.contracts.nidaqmx import (
     RTDWiringConfig,
     VoltageTerminalConfig,
 )
-from astra_test.contracts.sensor import (
+from astro_test.contracts.sensor import (
     BridgeTopology,
     CalibrationRecordContract,
     SensorContract,
 )
-from astra_test.contracts.measurement import MeasurementRecord, SampleChunkContract
+from astro_test.contracts.measurement import MeasurementRecord, SampleChunkContract
 
 
 # ==============================================================================

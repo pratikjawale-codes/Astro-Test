@@ -1,4 +1,4 @@
-# ASTRA-TEST — Demonstration Runbook & Operational Verification Manual
+# ASTRO-TEST — Demonstration Runbook & Operational Verification Manual
 **Document Version:** 1.0.0 (Production Deliverable)  
 **System Classification:** PASSIVE TELEMETRY MONITORING & ADVISORY DIAGNOSTICS  
 **Date:** 18 November 2026  
@@ -9,13 +9,13 @@
 > [!CAUTION]
 > **SAFETY & METROLOGICAL SEPARATION BOUNDARY**  
 > **INDEPENDENT PROTOTYPE • SYNTHETIC DATA FIRST • ADVISORY MONITORING ONLY • NO ENGINE CONTROL / SHUTDOWN AUTHORITY**  
-> ASTRA-TEST is strictly an advisory telemetry visualization, signal analysis, and engineering reporting suite. It possesses **zero** actuation authority, **zero** abort commanding authority, and **zero** physical test-stand control interfaces. All telemetry evaluated in this runbook is generated via deterministic synthetic models.
+> ASTRO-TEST is strictly an advisory telemetry visualization, signal analysis, and engineering reporting suite. It possesses **zero** actuation authority, **zero** abort commanding authority, and **zero** physical test-stand control interfaces. All telemetry evaluated in this runbook is generated via deterministic synthetic models.
 
 ---
 
 ## 1. System Overview & Technology Stack
 
-ASTRA-TEST is an enterprise-grade desktop DAQ telemetry suite engineered with a 100% Free & Open-Source ($0 FOSS) budget:
+ASTRO-TEST is an enterprise-grade desktop DAQ telemetry suite engineered with a 100% Free & Open-Source ($0 FOSS) budget:
 - **GUI & Visualization:** PySide6 (Qt 6.8+) + pyqtgraph (OpenGL/Qt-accelerated streaming plots).
 - **Core Runtime:** Python 3.11+ / 3.12+ / 3.15+ (strictly verified on Python 3.15.2 AMD64).
 - **Database Engine:** SQLite 3 in Write-Ahead Logging (`WAL`) mode with strict `PRAGMA foreign_keys = ON` and append-only database triggers.
@@ -62,7 +62,7 @@ Start the interactive Qt desktop application using the canonical entry point:
 ```bash
 python main.py
 # Or if installed as a package in your environment:
-astra-test
+astro-test
 ```
 The application opens displaying the persistent top safety banner:
 `INDEPENDENT PROTOTYPE • SYNTHETIC DATA FIRST • ADVISORY MONITORING ONLY • NO ENGINE CONTROL / SHUTDOWN AUTHORITY`
@@ -235,8 +235,8 @@ When a channel exceeds an operational threshold (e.g. chamber pressure > 5,500 k
 - **Decision Status:** **APPROVED & CLOSED**.
 
 ### OD-009: Windows Packaging & Distribution
-- **Evaluation:** ASTRA-TEST runs reliably from virtual environment source (`python main.py`). For standalone deployment without Python installed, standard PyInstaller packaging is supported:
+- **Evaluation:** ASTRO-TEST runs reliably from virtual environment source (`python main.py`). For standalone deployment without Python installed, standard PyInstaller packaging is supported:
   ```bash
-  pyinstaller --noconfirm --onedir --windowed --add-data "src/astra_test;astra_test" main.py
+  pyinstaller --noconfirm --onedir --windowed --add-data "src/astro_test;astro_test" main.py
   ```
 - **Decision Status:** **APPROVED & CLOSED**.

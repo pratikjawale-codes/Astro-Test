@@ -13,12 +13,12 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.report import ReportConfig, ReportManifest, ReportTemplateType
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.contracts.workflow import (
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.report import ReportConfig, ReportManifest, ReportTemplateType
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.contracts.workflow import (
     ReviewStatusEnum,
     RunReviewRecord,
     WorkflowSequence,
@@ -26,15 +26,15 @@ from astra_test.contracts.workflow import (
     WorkflowStepStatus,
     WorkflowStepType,
 )
-from astra_test.reporting.pdf_generator import PDFReportGenerator
-from astra_test.services.run_review_service import RunReviewService
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
-from astra_test.ui.views.reports_view import ReportsView
-from astra_test.ui.views.test_runs_view import TestRunsView
-from astra_test.ui.views.workflows_view import WorkflowsView
-from astra_test.workflows.sequencer import (
+from astro_test.reporting.pdf_generator import PDFReportGenerator
+from astro_test.services.run_review_service import RunReviewService
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.ui.views.reports_view import ReportsView
+from astro_test.ui.views.test_runs_view import TestRunsView
+from astro_test.ui.views.workflows_view import WorkflowsView
+from astro_test.workflows.sequencer import (
     NonControllingSequencer,
     create_rocket_test_stand_sequence,
 )
@@ -316,7 +316,7 @@ class TestReportRebuildExitGate:
             run_id=run_id,
             template_type=ReportTemplateType.DETAILED_ENGINEERING,
             operator="Pratik Jawale",
-            title="ASTRA-TEST Rebuild Verification Report",
+            title="ASTRO-TEST Rebuild Verification Report",
             include_plots=True,
             generation_timestamp=fixed_time,
             output_path=out_pdf,

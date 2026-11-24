@@ -27,21 +27,21 @@ import pytest
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication
 
-from astra_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
-from astra_test.contracts.annotation import RunAnnotation
-from astra_test.contracts.audit import AuditEvent
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
-from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.report import ReportConfig, ReportManifest
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.reporting.csv_exporter import CSVBundleExporter
-from astra_test.reporting.pdf_generator import PDFReportGenerator
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.views.report_worker import ReportWorker
-from astra_test.ui.views.reports_view import ReportsView
+from astro_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
+from astro_test.contracts.annotation import RunAnnotation
+from astro_test.contracts.audit import AuditEvent
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+from astro_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.report import ReportConfig, ReportManifest
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.reporting.csv_exporter import CSVBundleExporter
+from astro_test.reporting.pdf_generator import PDFReportGenerator
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.views.report_worker import ReportWorker
+from astro_test.ui.views.reports_view import ReportsView
 
 
 def _extract_pdf_text(pdf_path: Path) -> str:
@@ -265,7 +265,7 @@ def test_pdf_report_generation(repo: TelemetryRepository, populated_run: str, tm
     config = ReportConfig(
         run_id=populated_run,
         operator="Pratik Jawale",
-        title="ASTRA-TEST Verification Report",
+        title="ASTRO-TEST Verification Report",
         include_plots=True,
         include_events=True,
         include_stats=True,
@@ -1210,7 +1210,7 @@ def test_pdf_report_canonical_si_generation(repo: TelemetryRepository, populated
     config = ReportConfig(
         run_id=populated_run,
         operator="Pratik Jawale",
-        title="ASTRA-TEST Canonical SI Engineering Report",
+        title="ASTRO-TEST Canonical SI Engineering Report",
         include_plots=True,
         include_events=True,
         include_stats=True,
@@ -1228,5 +1228,5 @@ def test_pdf_report_canonical_si_generation(repo: TelemetryRepository, populated
     assert len(manifest.sha256_checksum) == 64
 
     pdf_text = _extract_pdf_text(out_pdf)
-    assert "ASTRA-TEST Canonical SI Engineering Report" in pdf_text
+    assert "ASTRO-TEST Canonical SI Engineering Report" in pdf_text
     assert "SYNTHETIC DATA FIRST" in pdf_text

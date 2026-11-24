@@ -1,7 +1,7 @@
 import sqlite3
 
 def check_db():
-    con = sqlite3.connect("data/astra_telemetry.db")
+    con = sqlite3.connect("data/astro_telemetry.db")
     cur = con.cursor()
     cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
     tables = [r[0] for r in cur.fetchall()]

@@ -1,4 +1,4 @@
-# ASTRA-TEST
+# ASTRO-TEST
 
 **Python-First Aerospace DAQ, Real-Time Telemetry Monitoring, Metrology, Digital Signal Processing & Compliance Reporting Platform**
 
@@ -21,7 +21,7 @@ Get up and running immediately on any Windows 11 x64 machine. No external hardwa
 ### Option 1: Air-Gapped Standalone Executable (Zero Install)
 If evaluating via the compiled standalone package:
 ```powershell
-.\dist\standalone\ASTRA-TEST\ASTRA-TEST.exe
+.\dist\standalone\ASTRO-TEST\ASTRO-TEST.exe
 ```
 *Zero Python runtime or driver installation required. Bundles all scientific libraries (NumPy, SciPy, PySide6, PyArrow, asammdf, ReportLab).*
 
@@ -54,9 +54,9 @@ python main.py --test-launch
 
 ## 1. Executive Overview & Mission Mandate
 
-**ASTRA-TEST** is an aerospace-grade, Python-first desktop engineering suite engineered for high-integrity telemetry acquisition, real-time stripchart monitoring, deterministic signal quality validation, structural/thermal metrology, and automated compliance report generation. 
+**ASTRO-TEST** is an aerospace-grade, Python-first desktop engineering suite engineered for high-integrity telemetry acquisition, real-time stripchart monitoring, deterministic signal quality validation, structural/thermal metrology, and automated compliance report generation. 
 
-Tailored specifically for rocket engine test stands (liquid LOX/RP-1, LOX/Methane, solid rocket motors), cryogenic fluid systems, pressure vessel qualification benches (ASME Sec VIII / ISO 11439), and Ground Vibration Testing (GVT), ASTRA-TEST provides an auditable, deterministic metrology platform running on Windows 11 x64 with a $0 commercial licensing footprint.
+Tailored specifically for rocket engine test stands (liquid LOX/RP-1, LOX/Methane, solid rocket motors), cryogenic fluid systems, pressure vessel qualification benches (ASME Sec VIII / ISO 11439), and Ground Vibration Testing (GVT), ASTRO-TEST provides an auditable, deterministic metrology platform running on Windows 11 x64 with a $0 commercial licensing footprint.
 
 ```mermaid
 flowchart LR
@@ -87,7 +87,7 @@ flowchart LR
 
 > [!CAUTION]
 > ### STRICT SAFETY BOUNDARY: PASSIVE SUPERVISORY MONITORING ONLY
-> * **Zero Actuator Authority:** ASTRA-TEST possesses **zero actuator command capability**. It does not command valves, energize ignition circuits, trip relays, or actuate hardware.
+> * **Zero Actuator Authority:** ASTRO-TEST possesses **zero actuator command capability**. It does not command valves, energize ignition circuits, trip relays, or actuate hardware.
 > * **Advisory Only:** All visual annunciators, chimes, events, and machine learning notices are strictly **advisory metrology alerts** for human test directors and data analysis.
 > * **Independent Physical Abort Mandate:** Real-world rocket test stand redline cuts and emergency shutdown (ESD) systems must execute on an autonomous, hard-real-time certified controller (e.g. National Instruments CompactRIO running NI-Linux RT + FPGA, Beckhoff TwinCAT, or an Allen-Bradley Safety PLC) with deterministic $<1\text{ ms}$ response and hardware-wired fail-safe valves.
 
@@ -104,25 +104,25 @@ flowchart TD
         PLC["Hardware Safety Controller / FPGA (cRIO / Beckhoff)\n• Hard real-time cycle: < 1 millisecond\n• Autonomous hardware redline abort logic\n• Direct-wired de-energize to fail-close dump valves"]
     end
 
-    subgraph AstraBase_Station["SUPERVISORY & TELEMETRY LAYER (ASTRA-TEST on PC)"]
+    subgraph AstroBase_Station["SUPERVISORY & TELEMETRY LAYER (ASTRO-TEST on PC)"]
         NIDAQ["NI CompactDAQ Chassis (USB / Ethernet)\n(Read-Only Analog Input Scanning)"]
-        ASTRA_APP["ASTRA-TEST Workstation Application\n• Real-Time Stripcharts & Digital Meters (30 Hz)\n• High-Level Advisory Alarms & Warnings\n• Tamper-Evident Storage (SQLite WAL / MDF4 / Parquet)\n• Automated Cryptographic PDF Compliance Reports"]
+        ASTRO_APP["ASTRO-TEST Workstation Application\n• Real-Time Stripcharts & Digital Meters (30 Hz)\n• High-Level Advisory Alarms & Warnings\n• Tamper-Evident Storage (SQLite WAL / MDF4 / Parquet)\n• Automated Cryptographic PDF Compliance Reports"]
     end
 
     Transducers --> PLC
     PLC --> Valves
     Transducers --> NIDAQ
-    NIDAQ --> ASTRA_APP
+    NIDAQ --> ASTRO_APP
 
     style Hard_Realtime fill:#7f1d1d,stroke:#ef4444,color:#fff
-    style AstraBase_Station fill:#0f172a,stroke:#2563eb,color:#fff
+    style AstroBase_Station fill:#0f172a,stroke:#2563eb,color:#fff
 ```
 
 ---
 
 ## 3. Detailed System Architecture & Data Flow
 
-ASTRA-TEST is partitioned into decoupled layers to guarantee deterministic throughput, zero telemetry loss under queue saturation, and responsive 30 Hz graphical visualization.
+ASTRO-TEST is partitioned into decoupled layers to guarantee deterministic throughput, zero telemetry loss under queue saturation, and responsive 30 Hz graphical visualization.
 
 ```mermaid
 flowchart TD
@@ -190,7 +190,7 @@ Every single incoming telemetry record is evaluated against a 9-bit bitmask (`Qu
 
 ## 5. Advisory Alarm Engine & 4-Stage Lifecycle
 
-Alarms in ASTRA-TEST follow a strict 4-stage lifecycle ensuring complete operator accountability:
+Alarms in ASTRO-TEST follow a strict 4-stage lifecycle ensuring complete operator accountability:
 
 ```mermaid
 stateDiagram-v2
@@ -213,7 +213,7 @@ To prevent false-alarm chatter in noisy test environments:
 
 ## 6. Multi-Regime 7-Phase Rocket Propulsion Test Profile
 
-ASTRA-TEST includes a researched liquid rocket engine hot-fire dataset (`sample_data/seven_phase_hotfire_test.csv`) reflecting real aerospace thermodynamics across 7 distinct regimes:
+ASTRO-TEST includes a researched liquid rocket engine hot-fire dataset (`sample_data/seven_phase_hotfire_test.csv`) reflecting real aerospace thermodynamics across 7 distinct regimes:
 
 $$\text{Normal} \longrightarrow \text{Normal} \longrightarrow \text{High} \longrightarrow \text{Risky} \longrightarrow \text{High} \longrightarrow \text{Normal} \longrightarrow \text{Normal (Cutoff)}$$
 
@@ -306,7 +306,7 @@ Standardized on **National Instruments (NI) CompactDAQ & C Series** instrumentat
 
 ## 9. Technology Stack ($0 Total Spend / 100% FOSS)
 
-| Layer | Library / Engine | License | Role in ASTRA-TEST |
+| Layer | Library / Engine | License | Role in ASTRO-TEST |
 | :--- | :--- | :---: | :--- |
 | **Language Runtime** | Python 3.12 LTS / 3.15 | PSF | Core execution engine |
 | **Desktop GUI Shell** | PySide6 (Qt 6.12) | LGPLv3 | Cross-platform hardware-accelerated desktop UI |
@@ -342,7 +342,7 @@ uv run pytest -n auto tests/unit/
 ### 10.3 Launch Interactive Desktop Application
 ```powershell
 # Launch GUI
-uv run astra-test
+uv run astro-test
 # Or via root launcher:
 python main.py
 ```
@@ -366,7 +366,7 @@ uv run python main.py --test-launch
 ```
 AstroBase/
 ├── data/                        # Local SQLite WAL database & imported artifacts
-│   └── astra_telemetry.db
+│   └── astro_telemetry.db
 ├── docs/                        # Formal engineering requirements & specifications
 │   ├── architecture/            # Architecture blueprints & flowcharts
 │   ├── requirements/            # SRS, Data Contracts, Traceability Matrix
@@ -374,7 +374,7 @@ AstroBase/
 ├── sample_data/                 # Verified test datasets
 │   └── seven_phase_hotfire_test.csv  # 21.0s, 7-phase multi-regime research dataset
 ├── src/
-│   └── astra_test/
+│   └── astro_test/
 │       ├── acquisition/         # IngestionPipeline, NI DAQmx & CSV Sources
 │       ├── alarms/              # AlarmEngine, rules, and lifecycle evaluators
 │       ├── analytics/           # DSP algorithms, Welch PSD, FFT, moments

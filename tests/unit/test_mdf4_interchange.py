@@ -1,6 +1,6 @@
 """Unit tests for ASAM MDF4 File Interoperability (REQ-IO-001).
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
 Validates:
 1. ASAM MDF4 export with exact timestamps, channel names, and units.
 2. Loss report generation with cryptographic SHA-256 file digest.
@@ -16,18 +16,18 @@ from pathlib import Path
 import pytest
 import numpy as np
 
-from astra_test.contracts.channel import ChannelConfig
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.interchange.mdf4_interchange import (
+from astro_test.contracts.channel import ChannelConfig
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.interchange.mdf4_interchange import (
     Mdf4ExportConfig,
     Mdf4ExportResult,
     Mdf4ImportPreview,
     Mdf4Interchange,
 )
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
 
 
 @pytest.fixture

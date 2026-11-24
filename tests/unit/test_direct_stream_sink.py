@@ -19,22 +19,22 @@ import pytest
 from asammdf import MDF
 import pyarrow.parquet as pq
 
-from astra_test.acquisition.chunk_buffer import SampleChunkAccumulator
-from astra_test.acquisition.ingestion_pipeline import IngestionPipeline
-from astra_test.acquisition.simulator_source import SimulatorSource
-from astra_test.contracts.channel import ChannelConfig
-from astra_test.contracts.hardware import QueueOverflowPolicy
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.streaming import (
+from astro_test.acquisition.chunk_buffer import SampleChunkAccumulator
+from astro_test.acquisition.ingestion_pipeline import IngestionPipeline
+from astro_test.acquisition.simulator_source import SimulatorSource
+from astro_test.contracts.channel import ChannelConfig
+from astro_test.contracts.hardware import QueueOverflowPolicy
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.streaming import (
     DecimationMethod,
     StreamDecimatedRecord,
     StreamSinkConfig,
     StreamStorageFormat,
     StreamingSessionSummary,
 )
-from astra_test.contracts.unit import CanonicalQuantity
-from astra_test.storage.direct_stream_sink import DirectStreamSink
+from astro_test.contracts.unit import CanonicalQuantity
+from astro_test.storage.direct_stream_sink import DirectStreamSink
 
 
 @pytest.fixture

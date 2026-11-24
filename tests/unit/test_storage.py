@@ -7,15 +7,15 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 
-from astra_test.contracts.annotation import RunAnnotation
-from astra_test.contracts.audit import AuditEvent
-from astra_test.contracts.channel import get_default_synthetic_channels
-from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
-from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.contracts.annotation import RunAnnotation
+from astro_test.contracts.audit import AuditEvent
+from astro_test.contracts.channel import get_default_synthetic_channels
+from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+from astro_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
 
 
 @pytest.fixture
@@ -890,7 +890,7 @@ def test_storage_worker_strict_fifo_under_queue_saturation(tmp_path: Path):
         channel_id="CH-001",
     )
 
-    from astra_test.storage.storage_worker import StorageWorker
+    from astro_test.storage.storage_worker import StorageWorker
 
     # Small queue capacity = 2
     worker = StorageWorker(repository=repo, max_queue_size=2)
@@ -1067,7 +1067,7 @@ def test_analysis_results_persistence(repo: TelemetryRepository):
     Verify that Signal Analysis summaries (RunAnalysisSummary) can be persisted to SQLite
     in the analysis_results table (schema v1.3.0) and retrieved intact.
     """
-    from astra_test.contracts.analysis import (
+    from astro_test.contracts.analysis import (
         CrossChannelCorrelationResult,
         RunAnalysisSummary,
         SignalStatisticsResult,
@@ -1207,7 +1207,7 @@ def test_derived_measurements_query(repo: TelemetryRepository):
 
 def test_reports_manifest_persistence(repo: TelemetryRepository):
     """Verify storing and querying ReportManifest records."""
-    from astra_test.contracts.report import ReportManifest
+    from astro_test.contracts.report import ReportManifest
 
     run_id = "RUN-REPORT-TEST"
     run = TestRunRecord(

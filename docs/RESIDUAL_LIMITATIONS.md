@@ -1,9 +1,9 @@
-# ASTRA-TEST — Explicit Residual Limitations & Operational Boundaries
+# ASTRO-TEST — Explicit Residual Limitations & Operational Boundaries
 
-**Document ID:** LIM-ASTRA-001  
+**Document ID:** LIM-ASTRO-001  
 **Version:** 1.0.0-RELEASE  
 **Date:** 22 November 2026  
-**Governing Specification:** `ASTRA_TEST_Development_Ready_Master_Specification_v2.0.pdf` (Page 18 Exit Gate, Section 15, Section 26)  
+**Governing Specification:** `ASTRO_TEST_Development_Ready_Master_Specification_v2.0.pdf` (Page 18 Exit Gate, Section 15, Section 26)  
 **Classification:** Controlled Operational Safety & System Boundary Document  
 **Lead Systems Engineer:** Lead Software Architect & Systems Engineer  
 
@@ -11,17 +11,17 @@
 
 ## 1. Scope & Purpose
 
-In accordance with the Release Readiness Gate (*"release scorecard signed; all residual limitations explicit"*), this document formally identifies, enumerates, and defines the technical boundaries, unverified operational zones, hardware limitations, and non-negotiable safety restrictions of ASTRA-TEST v1.0.0.
+In accordance with the Release Readiness Gate (*"release scorecard signed; all residual limitations explicit"*), this document formally identifies, enumerates, and defines the technical boundaries, unverified operational zones, hardware limitations, and non-negotiable safety restrictions of ASTRO-TEST v1.0.0.
 
-Engineers, test conductors, and operators **must review and respect these boundaries** prior to deploying ASTRA-TEST on any rocket test stand, pressure vessel test bay, or thermal-vacuum facility.
+Engineers, test conductors, and operators **must review and respect these boundaries** prior to deploying ASTRO-TEST on any rocket test stand, pressure vessel test bay, or thermal-vacuum facility.
 
 ---
 
 ## 2. Master Residual Limitations Register
 
 ### 2.1 Hardware Safety & Actuation Prohibition (`REQ-SAFE-001`, `REQ-SAFE-002`)
-* **Strict Read-Only Acquisition:** ASTRA-TEST contains **zero actuator, valve, relay, or motor control endpoints**. It possesses no hardware commanding authority.
-* **Prohibited Safety Authority:** ASTRA-TEST must **NEVER** be relied upon as an emergency shutdown, abort, or interlock system. Hardware safety interlocks must operate independently on certified, deterministic PLC/FPGA hardware.
+* **Strict Read-Only Acquisition:** ASTRO-TEST contains **zero actuator, valve, relay, or motor control endpoints**. It possesses no hardware commanding authority.
+* **Prohibited Safety Authority:** ASTRO-TEST must **NEVER** be relied upon as an emergency shutdown, abort, or interlock system. Hardware safety interlocks must operate independently on certified, deterministic PLC/FPGA hardware.
 * **Non-Controlling Sequencer:** The operational workflow sequencer (`NonControllingSequencer`) guides human operator checklists only. Any attempt to invoke hardware actuation raises a non-negotiable safety `RuntimeError`.
 
 ### 2.2 National Instruments Hardware Adapter Scope
@@ -29,7 +29,7 @@ Engineers, test conductors, and operators **must review and respect these bounda
   - Chassis: NI CompactDAQ Ethernet/USB (cDAQ-9177, cDAQ-9187, cDAQ-9189).
   - Modules: NI 9205 (Voltage), NI 9213 (Thermocouple), NI 9237 (Bridge/Strain), NI 9216/9217 (RTD), NI 9234 (IEPE Vibration).
 * **Unsupported Hardware:** PXI/PXIe chassis, SCXI chassis, FieldPoint, and third-party unsupported proprietary DAQ hardware are **not supported** in v1.0.0.
-* **Driver Prerequisite:** Hardware streaming requires the National Instruments NI-DAQmx Runtime driver (v21.0 or higher) installed on the host OS. When the driver or chassis is absent, ASTRA-TEST gracefully falls back to deterministic simulation.
+* **Driver Prerequisite:** Hardware streaming requires the National Instruments NI-DAQmx Runtime driver (v21.0 or higher) installed on the host OS. When the driver or chassis is absent, ASTRO-TEST gracefully falls back to deterministic simulation.
 
 ### 2.3 Timing & Synchronization Boundaries
 * **Hardware Clock Precision:** Physical hardware timebase synchronization is bounded by the capabilities of the connected NI cDAQ chassis (internal chassis master timebase, or IEEE 802.1AS TSN where supported by cDAQ-9189).
@@ -38,12 +38,12 @@ Engineers, test conductors, and operators **must review and respect these bounda
 
 ### 2.4 Machine Learning & Prognostics Boundaries (`Section 15`)
 * **Advisory Decision Support Only:** Isolation Forest and Statistical Z-Score anomaly detectors are exploratory tools. Anomaly scores do not represent physical component failure probabilities or structural risk.
-* **Prognostics / RUL Blocked:** Remaining Useful Life (RUL) and component degradation forecasting are strictly **BLOCKED** (`PrognosticsBlockedError`). ASTRA-TEST prohibits unvalidated failure prediction in the absence of certified multi-run flight failure datasets.
+* **Prognostics / RUL Blocked:** Remaining Useful Life (RUL) and component degradation forecasting are strictly **BLOCKED** (`PrognosticsBlockedError`). ASTRO-TEST prohibits unvalidated failure prediction in the absence of certified multi-run flight failure datasets.
 * **Run-Level Partitioning:** Models must be trained on distinct, clean baseline runs (`is_held_out = True`). Same-run evaluation is flagged as exploratory self-evaluation with sample leakage present.
 
 ### 2.5 Storage & Ingestion Performance Boundaries
 * **Maximum Continuous Workload:** Validated up to 50,000 samples/sec continuous aggregate ingestion throughput across 32 active channels. Workloads exceeding 100,000 samples/sec may encounter bounded queue drops under slow disk I/O.
-* **Queue Overflow Accounting:** When bounded ingestion queues (capacity 50,000 samples) experience backpressure, samples are counted and logged as `QUEUE_OVERFLOW` audit events. ASTRA-TEST never silently drops data.
+* **Queue Overflow Accounting:** When bounded ingestion queues (capacity 50,000 samples) experience backpressure, samples are counted and logged as `QUEUE_OVERFLOW` audit events. ASTRO-TEST never silently drops data.
 * **Database Concurrency:** Storage relies on SQLite WAL mode (`PRAGMA journal_mode = WAL`). Multi-threaded reads are concurrent; writes are serialized via `DatabaseManager` connection locks.
 
 ### 2.6 Engineering Calculations & Physical Stress Validity
@@ -55,7 +55,7 @@ Engineers, test conductors, and operators **must review and respect these bounda
 
 ## 3. Residual Limitations Sign-Off
 
-I hereby certify that all known operational boundaries, hardware constraints, and safety limitations of ASTRA-TEST v1.0.0 have been explicitly disclosed, tested, and documented.
+I hereby certify that all known operational boundaries, hardware constraints, and safety limitations of ASTRO-TEST v1.0.0 have been explicitly disclosed, tested, and documented.
 
 **Signed:**  
 *Lead Software Architect & DAQ Systems Engineer*  

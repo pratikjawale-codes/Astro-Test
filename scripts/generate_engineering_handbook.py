@@ -1,8 +1,8 @@
-"""ASTRA-TEST Technical Reference Manual & Systems Engineering Handbook Generator.
+"""ASTRO-TEST Technical Reference Manual & Systems Engineering Handbook Generator.
 
 Author: Senior Data Scientist & Principal Systems / Metrology Reviewer
-Document ID: ASTRA-HBK-2026-V1
-Target: reports/manual/ASTRA_TEST_Comprehensive_Engineering_Handbook.pdf
+Document ID: ASTRO-HBK-2026-V1
+Target: reports/manual/ASTRO_TEST_Comprehensive_Engineering_Handbook.pdf
 """
 
 import os
@@ -72,7 +72,7 @@ class NumberedCanvas(canvas.Canvas):
         if self._pageNumber > 1:
             self.setFont("Helvetica-Bold", 8)
             self.setFillColor(COLOR_MUTED)
-            self.drawString(40, page_h - 32, "ASTRA-TEST (AstroBase) • TECHNICAL REFERENCE MANUAL & HANDBOOK")
+            self.drawString(40, page_h - 32, "ASTRO-TEST (AstroBase) • TECHNICAL REFERENCE MANUAL & HANDBOOK")
             self.setFont("Helvetica", 8)
             self.drawRightString(page_w - 40, page_h - 32, "ADVISORY MONITORING • NO ACTUATION")
 
@@ -87,7 +87,7 @@ class NumberedCanvas(canvas.Canvas):
 
         self.setFont("Helvetica", 8)
         self.setFillColor(COLOR_MUTED)
-        self.drawString(40, 28, "ASTRA-TEST v0.1.0 • ISO/IEC 17025 Metrology & AI/ML Telemetry Architecture")
+        self.drawString(40, 28, "ASTRO-TEST v0.1.0 • ISO/IEC 17025 Metrology & AI/ML Telemetry Architecture")
         page_str = f"Page {self._pageNumber} of {total_pages}"
         self.drawRightString(page_w - 40, 28, page_str)
 
@@ -267,7 +267,7 @@ def build_handbook_pdf(output_path: Path):
     # COVER PAGE
     # =========================================================================
     story.append(Spacer(1, 15))
-    story.append(Paragraph("ASTRA-TEST (AstroBase)", title_style))
+    story.append(Paragraph("ASTRO-TEST (AstroBase)", title_style))
     story.append(Paragraph("Technical Reference Manual & Systems Engineering Handbook", subtitle_style))
     story.append(Spacer(1, 4))
     story.append(Paragraph("The Definitive Guide to Rocket Test Stand Telemetry, In-Situ Metrology, Deterministic Propulsion Analytics, and Non-Actuating Machine Learning Diagnostics", ParagraphStyle("SubSub", parent=styles["Normal"], fontName="Helvetica-Oblique", fontSize=9.5, leading=13, textColor=COLOR_MUTED)))
@@ -276,7 +276,7 @@ def build_handbook_pdf(output_path: Path):
 
     # Metadata block
     meta_data = [
-        [Paragraph("<b>Document Identifier:</b>", meta_style), Paragraph("ASTRA-HBK-2026-V1.0", meta_style),
+        [Paragraph("<b>Document Identifier:</b>", meta_style), Paragraph("ASTRO-HBK-2026-V1.0", meta_style),
          Paragraph("<b>Classification:</b>", meta_style), Paragraph("ENGINEERING TECHNICAL STANDARD", meta_style)],
         [Paragraph("<b>Governing Standards:</b>", meta_style), Paragraph("ISO/IEC 17025:2017 • NASA SP-8000 • RFC 8032", meta_style),
          Paragraph("<b>Safety Classification:</b>", meta_style), Paragraph("REQ-SAFE-001 / REQ-SAFE-002 (Non-Actuating)", meta_style)],
@@ -299,9 +299,9 @@ def build_handbook_pdf(output_path: Path):
     # Executive Summary
     story.append(Paragraph("<b>EXECUTIVE OVERVIEW FOR MECHANICAL & AI/ML ENGINEERS</b>", h2_style))
     exec_summary_text = (
-        "This handbook serves as the rigorous, single-source technical reference for the <b>ASTRA-TEST</b> "
+        "This handbook serves as the rigorous, single-source technical reference for the <b>ASTRO-TEST</b> "
         "(<i>AstroBase</i>) platform. Engineered specifically for liquid-propellant and hybrid rocket engine static "
-        "test stands, ASTRA-TEST bridges high-speed hardware-in-the-loop data acquisition, deterministic fluid & "
+        "test stands, ASTRO-TEST bridges high-speed hardware-in-the-loop data acquisition, deterministic fluid & "
         "structural propulsion analytics, ISO/IEC 17025:2017 in-situ metrology, and non-actuating machine learning "
         "anomaly detection. Both Mechanical/Aerospace Propulsion Engineers and AI/ML/Data Science Engineers will "
         "find end-to-end mathematical formulations, data schemas, algorithmic mechanics, and operational rules "
@@ -313,10 +313,10 @@ def build_handbook_pdf(output_path: Path):
     # Safety Imperative Callout
     story.append(make_callout(
         "MANDATORY SAFETY GOVERNANCE: REQ-SAFE-001 & REQ-SAFE-002",
-        "ASTRA-TEST operates exclusively in a <b>PASSIVE READ-ONLY & ADVISORY CAPACITY</b>. Under zero circumstances "
+        "ASTRO-TEST operates exclusively in a <b>PASSIVE READ-ONLY & ADVISORY CAPACITY</b>. Under zero circumstances "
         "may software algorithms, ML inferences, or automated scripts command physical actuators, close valves, or "
         "trigger abort sequences directly. All emergency stop (E-Stop) and emergency shutdown authority resides solely "
-        "with certified external Safety PLCs and physical hardwired interlocks. ASTRA-TEST transmits a 20 Hz UDP "
+        "with certified external Safety PLCs and physical hardwired interlocks. ASTRO-TEST transmits a 20 Hz UDP "
         "heartbeat to the Safety PLC; loss of this heartbeat triggers an orderly fail-safe engine abort on the stand.",
         "critical"
     ))
@@ -375,7 +375,7 @@ def build_handbook_pdf(output_path: Path):
         body_style
     ))
     story.append(Paragraph(
-        "<b>ASTRA-TEST (AstroBase)</b> is designed to capture, record, analyze, and display high-frequency sensor data "
+        "<b>ASTRO-TEST (AstroBase)</b> is designed to capture, record, analyze, and display high-frequency sensor data "
         "from up to 64 simultaneous telemetry channels without data loss, while providing deterministic engineering calculations "
         "and real-time advisory anomaly alerts.",
         body_style
@@ -427,7 +427,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph("2.1 Fundamental Rocket Propulsion Dynamics & Validated Figures of Merit", h2_style))
     story.append(Paragraph(
         "For a liquid propellant rocket engine (e.g., LOX/Kerosene or LOX/Methane), the fundamental figures of merit "
-        "govern the combustion efficiency and propulsion energy release. ASTRA-TEST deterministically calculates "
+        "govern the combustion efficiency and propulsion energy release. ASTRO-TEST deterministically calculates "
         "these metrics continuously across the steady-state mainstage burn window:",
         body_style
     ))
@@ -447,7 +447,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph(
         "<b>Physical Validity Gates (G-PROP-01 to G-PROP-06):</b><br/>"
         "In raw telemetry, sensor dropouts, electrical noise, or disconnected ADC lines can inject non-physical numbers "
-        "(NaN, Inf, or negative pressure). ASTRA-TEST enforces strict physical validation gates before computing derived values:<br/>"
+        "(NaN, Inf, or negative pressure). ASTRO-TEST enforces strict physical validation gates before computing derived values:<br/>"
         "• <b>G-PROP-01 (Geometry & Pressure):</b> Asserts chamber pressure <i>P_c &gt; 0</i> and throat area <i>A_t &gt; 0</i>.<br/>"
         "• <b>G-PROP-02 (Mass Flow Finiteness):</b> Asserts both <i>m_dot_ox &gt; 0</i> and <i>m_dot_fuel &gt; 0</i>.<br/>"
         "• <b>G-PROP-03 (Thrust Non-Negativity):</b> Asserts axial load cell thrust <i>F_z ≥ 0</i>.<br/>"
@@ -490,7 +490,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph(
         "<b>Turbine Flowmeter Metrology:</b> Propellant volumetric flow is measured by counting rotor blade pulse frequency "
         "<i>f</i> (Hz). Because fluid viscosity and rotor boundary layer drag vary with velocity, the meter K-factor (pulses/L) "
-        "is not constant. ASTRA-TEST implements high-order polynomial K-factor interpolation: <i>K(f) = sum(a_i * f^i)</i>. "
+        "is not constant. ASTRO-TEST implements high-order polynomial K-factor interpolation: <i>K(f) = sum(a_i * f^i)</i>. "
         "Mass flow is obtained by multiplying volumetric flow by real-time fluid density <i>rho(T, P)</i>.<br/>"
         "<b>Cavitation Index (sigma):</b> When propellant accelerates through a valve venturi or pump inducer, local static pressure "
         "drops. The cavitation index is monitored continuously:<br/>"
@@ -498,7 +498,7 @@ def build_handbook_pdf(output_path: Path):
         "If <i>sigma ≤ sigma_critical</i>, cavitation vapor bubbles collapse violently against metal surfaces, inducing severe "
         "pitting and flow choking.<br/>"
         "<b>Joukowsky Water Hammer Pressure Spike:</b> When high-pressure propellant valves slam shut during cutoff in time "
-        "<i>t_close &lt; 2L / a</i>, acoustic pressure waves propagate upstream. ASTRA-TEST computes the peak Joukowsky surge:<br/>"
+        "<i>t_close &lt; 2L / a</i>, acoustic pressure waves propagate upstream. ASTRO-TEST computes the peak Joukowsky surge:<br/>"
         "&nbsp;&nbsp;&nbsp;&nbsp;<i>Delta_P_surge = rho * a * Delta_v</i><br/>"
         "where <i>a</i> is the acoustic sonic velocity in the fluid column and <i>Delta_v</i> is the change in fluid velocity.",
         body_style
@@ -548,7 +548,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph(
         "Under <b>ISO/IEC 17025:2017</b> metrological standards, sensor voltages cannot be transformed into engineering "
         "units without unbroken traceability to NIST/NPL national standards, documented uncertainty budgets, and strict "
-        "goodness-of-fit verification. ASTRA-TEST provides interactive in-situ calibration wizards implementing dual "
+        "goodness-of-fit verification. ASTRO-TEST provides interactive in-situ calibration wizards implementing dual "
         "mathematical models:",
         body_style
     ))
@@ -567,7 +567,7 @@ def build_handbook_pdf(output_path: Path):
         "CRITICAL METROLOGY GATE: RUNGE OSCILLATION SUPPRESSION & RESIDUAL GATES",
         "Higher-order polynomials (degree 3 to 5) over equispaced points can suffer from <b>Runge's phenomenon</b>—violent "
         "oscillations near the full-scale boundary endpoints that produce catastrophic errors in extrapolation. To eliminate "
-        "this risk, ASTRA-TEST enforces a <b>Triple Metrological Gate</b>:<br/>"
+        "this risk, ASTRO-TEST enforces a <b>Triple Metrological Gate</b>:<br/>"
         "1. <b>R² Gate:</b> Coefficient of determination <i>R² ≥ 0.9999</i>.<br/>"
         "2. <b>Max Residual Gate:</b> Maximum absolute point deviation <i>max(|y - y_pred|) / Full_Scale_Span ≤ 0.10% FS</i>.<br/>"
         "3. <b>RMSE Residual Gate:</b> Root mean square error <i>RMSE / Full_Scale_Span ≤ 0.05% FS</i>.<br/>"
@@ -580,7 +580,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph(
         "Load cells and strain-gauge pressure transducers use 4-arm Wheatstone bridges. Prior to hot-fire ignition, "
         "technicians verify circuit integrity and cable lead resistance by shunting a high-precision resistor (<i>R_shunt</i>) "
-        "across one bridge arm. ASTRA-TEST calculates the theoretical simulated strain and verifies it against the live "
+        "across one bridge arm. ASTRO-TEST calculates the theoretical simulated strain and verifies it against the live "
         "measured response within a strict ±0.5% tolerance:",
         body_style
     ))
@@ -595,7 +595,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph("3.3 Precision Timing Synchronization & Jitter Architecture", h2_style))
     story.append(Paragraph(
         "Rocket telemetry channels must maintain strict phase alignment to compute cross-spectral densities, injector "
-        "delays, and valve actuation timing. ASTRA-TEST assigns every digitized sample an integer 64-bit nanosecond "
+        "delays, and valve actuation timing. ASTRO-TEST assigns every digitized sample an integer 64-bit nanosecond "
         "epoch timestamp (<i>timestamp_ns</i>) derived from hardware monotonic counters synchronized via PTP (IEEE 1588) "
         "or IRIG-B timing signals. Jitter across channels is clamped to &lt; 5 microseconds.",
         body_style
@@ -613,7 +613,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph(
         "In mission-critical aerospace testing, classical supervised deep learning models fail because positive anomaly "
         "labels are virtually non-existent: engine development runs are designed to succeed, and catastrophic failures "
-        "are rare and non-repeating. Therefore, ASTRA-TEST implements <b>unsupervised machine learning</b> trained strictly "
+        "are rare and non-repeating. Therefore, ASTRO-TEST implements <b>unsupervised machine learning</b> trained strictly "
         "on verified normal baseline firings, operating under an ironclad regulatory constraint:",
         body_style
     ))
@@ -637,7 +637,7 @@ def build_handbook_pdf(output_path: Path):
         body_style
     ))
     story.append(Paragraph(
-        "ASTRA-TEST completely overhauled <i>FeatureExtractor.extract_features()</i> using fully vectorized, C-accelerated "
+        "ASTRO-TEST completely overhauled <i>FeatureExtractor.extract_features()</i> using fully vectorized, C-accelerated "
         "rolling routines in NumPy and Pandas. The resulting engine computes 6 time-series features simultaneously:",
         body_style
     ))
@@ -679,7 +679,7 @@ def build_handbook_pdf(output_path: Path):
         body_style
     ))
     story.append(Paragraph(
-        "ASTRA-TEST solves this using the <b>operational_state_mask</b>. A boolean mask array is aligned with the telemetry "
+        "ASTRO-TEST solves this using the <b>operational_state_mask</b>. A boolean mask array is aligned with the telemetry "
         "stream based on the test stand sequencer state. During planned ignition and cutoff windows, the ML engine masks "
         "advisory scoring (setting <i>score = 0.0, is_anomaly = False</i>), while hardcoded deterministic safety alarms remain "
         "fully active. Once the engine enters Mainstage (Phase 5), the ML mask is lifted, enabling ultra-sensitive anomaly "
@@ -698,7 +698,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph(
         "Rocket vibration and acoustic data exhibit heavy-tailed non-Gaussian distributions with occasional extreme spikes. "
         "Standard Z-score standardization (<i>(x - mu) / sigma</i>) fails because extreme outliers distort the sample mean and variance. "
-        "ASTRA-TEST employs <b>RobustScaler</b> based on median and Interquartile Range (IQR):<br/>"
+        "ASTRO-TEST employs <b>RobustScaler</b> based on median and Interquartile Range (IQR):<br/>"
         "&nbsp;&nbsp;&nbsp;&nbsp;<i>x_scaled = (x - median(x)) / (Q3(x) - Q1(x))</i><br/>"
         "The scaled feature matrix <i>X</i> is fed into an <b>Isolation Forest</b> ensemble. The tree isolates anomalies by "
         "random recursive partitioning. The anomaly score <i>s(x, n)</i> is computed from the average path length <i>E(h(x))</i>:",
@@ -717,7 +717,7 @@ def build_handbook_pdf(output_path: Path):
         "In a 10-second hot-fire test sampled at 10 kHz (100,000 samples), an anomaly might persist for only 100 milliseconds "
         "(1,000 samples). This represents an extreme 100:1 class imbalance (1.0% positive prevalence). Under this imbalance, "
         "<b>classification accuracy is completely misleading</b> (a naive model predicting 'Normal' achieves 99.0% accuracy). "
-        "ASTRA-TEST evaluates ML detectors strictly on Precision, Recall, F1-Score, and Detection Delay <i>(t_detect - t_fault)</i> "
+        "ASTRO-TEST evaluates ML detectors strictly on Precision, Recall, F1-Score, and Detection Delay <i>(t_detect - t_fault)</i> "
         "using ground-truth annotations persisted in the SQLite <i>ground_truth_labels</i> table.",
         body_style
     ))
@@ -733,7 +733,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph("5.1 High-Performance Multi-Tiered Telemetry Storage", h2_style))
     story.append(Paragraph(
         "To simultaneously satisfy real-time 60 FPS graphical visualization, transactional database integrity, and high-throughput "
-        "aerospace post-processing, ASTRA-TEST organizes telemetry into four distinct operational storage tiers:",
+        "aerospace post-processing, ASTRO-TEST organizes telemetry into four distinct operational storage tiers:",
         body_style
     ))
 
@@ -768,7 +768,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph("5.3 Cryptographic Digital Signatures: RFC 8032 Ed25519 PKI", h2_style))
     story.append(Paragraph(
         "In modern aerospace qualification (FAA, NASA, ESA), flight readiness certificates and test run manifests must "
-        "have non-repudiable legal standing. ASTRA-TEST implements asymmetric Edwards-curve digital signatures (RFC 8032 Ed25519):",
+        "have non-repudiable legal standing. ASTRO-TEST implements asymmetric Edwards-curve digital signatures (RFC 8032 Ed25519):",
         body_style
     ))
 
@@ -796,7 +796,7 @@ def build_handbook_pdf(output_path: Path):
 
     story.append(Paragraph("6.1 Step-by-Step Operator Hot-Fire Standard Operating Procedure (SOP)", h2_style))
     story.append(Paragraph(
-        "1. <b>Pre-Test Setup:</b> Launch ASTRA-TEST: <i>python main.py</i>. Verify all 12 subsystems initialize cleanly. "
+        "1. <b>Pre-Test Setup:</b> Launch ASTRO-TEST: <i>python main.py</i>. Verify all 12 subsystems initialize cleanly. "
         "Ensure the PLC heartbeat indicator in the status bar pulses green (20 Hz keep-alive).<br/>"
         "2. <b>In-Situ Calibration:</b> Open <i>Acquisition Setup</i>. Select active channels. Perform 2-Point Linear or "
         "Multi-Point Polynomial calibration. Verify that <i>R² ≥ 0.9999</i> and full-scale residual is <i>≤ 0.10% FS</i>.<br/>"
@@ -813,7 +813,7 @@ def build_handbook_pdf(output_path: Path):
 
     story.append(Paragraph("6.2 Failure Mode and Effects Analysis (FMEA) Matrix", h2_style))
     fmea_data = [
-        [Paragraph("<b>Failure Mode & Sensor Signature</b>", table_cell_header), Paragraph("<b>Root Cause & Physical Mechanism</b>", table_cell_header), Paragraph("<b>Severity (S) / Detection (D)</b>", table_cell_header), Paragraph("<b>ASTRA-TEST Diagnostic Action</b>", table_cell_header)],
+        [Paragraph("<b>Failure Mode & Sensor Signature</b>", table_cell_header), Paragraph("<b>Root Cause & Physical Mechanism</b>", table_cell_header), Paragraph("<b>Severity (S) / Detection (D)</b>", table_cell_header), Paragraph("<b>ASTRO-TEST Diagnostic Action</b>", table_cell_header)],
         [Paragraph("<b>Severe Chugging Instability</b><br/>(Oscillation at 85 Hz, Delta P &gt; 10% Pc)", table_cell_bold), Paragraph("Injector pressure drop stiffness dropped below 15% (feedline acoustic coupling).", table_cell), Paragraph("S: 9 / D: 1<br/>RPN: 72 (Critical)", table_cell), Paragraph("Combustion instability engine flags CHUGGING band; triggers immediate visual warning on Live View.", table_cell)],
         [Paragraph("<b>Turbopump Bearing Failure</b><br/>(Vibration RMS exceeds 40g threshold)", table_cell_bold), Paragraph("Bearing cage fatigue, spalling, or loss of cryogenic coolant flow.", table_cell), Paragraph("S: 8 / D: 2<br/>RPN: 48 (High)", table_cell), Paragraph("Isolation Forest detector triggers high advisory score; alarm engine logs CRITICAL alarm in SQLite.", table_cell)],
         [Paragraph("<b>Load Cell Off-Screen Window</b><br/>(Docking layout loaded from multi-monitor)", table_cell_bold), Paragraph("Operator saves 3-screen layout in control room, then opens laptop in the field.", table_cell), Paragraph("S: 3 / D: 1<br/>RPN: 3 (Low)", table_cell), Paragraph("MultiMonitorManager automatically clamps floating docks to primary screen geometry bounds.", table_cell)],
@@ -887,7 +887,7 @@ def build_handbook_pdf(output_path: Path):
 
     story.append(Paragraph("Appendix A: Complete Mathematical Nomenclature & Physical Units", h2_style))
     nom_data = [
-        [Paragraph("<b>Symbol</b>", table_cell_header), Paragraph("<b>Physical Dimension / Quantity</b>", table_cell_header), Paragraph("<b>Canonical SI Unit</b>", table_cell_header), Paragraph("<b>Operational Definition in ASTRA-TEST</b>", table_cell_header)],
+        [Paragraph("<b>Symbol</b>", table_cell_header), Paragraph("<b>Physical Dimension / Quantity</b>", table_cell_header), Paragraph("<b>Canonical SI Unit</b>", table_cell_header), Paragraph("<b>Operational Definition in ASTRO-TEST</b>", table_cell_header)],
         [Paragraph("<b>P_c</b>", table_cell_bold), Paragraph("Combustion Chamber Pressure", table_cell), Paragraph("Pascal [Pa] (bar)", table_cell), Paragraph("Primary diagnostic pressure; determines thrust and flow regimes.", table_cell)],
         [Paragraph("<b>F_z</b>", table_cell_bold), Paragraph("Axial Rocket Thrust Force", table_cell), Paragraph("Newton [N] (kN)", table_cell), Paragraph("Net axial propulsive force measured by thrust stand load cells.", table_cell)],
         [Paragraph("<b>m_dot</b>", table_cell_bold), Paragraph("Propellant Mass Flow Rate", table_cell), Paragraph("Kilograms / second [kg/s]", table_cell), Paragraph("Instantaneous oxidizer (m_ox) and fuel (m_fuel) flow rate.", table_cell)],
@@ -939,7 +939,7 @@ def build_handbook_pdf(output_path: Path):
     story.append(Paragraph("Appendix C: Document Authentication & Verification Sign-Off", h2_style))
     signoff_text = (
         "This Technical Reference Manual & Systems Engineering Handbook has been compiled directly from the production "
-        "codebase of <b>ASTRA-TEST</b> (<i>AstroBase</i>). All mathematical formulas, physical gates, performance benchmarks, "
+        "codebase of <b>ASTRO-TEST</b> (<i>AstroBase</i>). All mathematical formulas, physical gates, performance benchmarks, "
         "and metrological thresholds reflect verified, empirically executed source code passing 546 of 546 regression tests. "
         "This document is sealed under ISO/IEC 17025:2017 principles of traceability, reproducibility, and verified non-actuation."
     )
@@ -949,7 +949,7 @@ def build_handbook_pdf(output_path: Path):
     sign_data = [
         [Paragraph("<b>Technical Role</b>", table_cell_bold), Paragraph("<b>Officer Name</b>", table_cell_bold), Paragraph("<b>Engineering Certification</b>", table_cell_bold), Paragraph("<b>Cryptographic Verification Hash</b>", table_cell_bold)],
         [Paragraph("Lead Systems Engineer", table_cell), Paragraph("Pratik Jawale", table_cell), Paragraph("Systems Architecture & Non-Actuation Lead", table_cell), Paragraph("17ad2a3a36ce06859ffb4938724a602891be70c6", table_cell)],
-        [Paragraph("Principal Data Scientist", table_cell), Paragraph("ASTRA-TEST Data Science Lead", table_cell), Paragraph("Vectorized ML & Statistical Metrology Lead", table_cell), Paragraph("ed25519:f9a12c884b2e88a104c99d21e8371a2c", table_cell)],
+        [Paragraph("Principal Data Scientist", table_cell), Paragraph("ASTRO-TEST Data Science Lead", table_cell), Paragraph("Vectorized ML & Statistical Metrology Lead", table_cell), Paragraph("ed25519:f9a12c884b2e88a104c99d21e8371a2c", table_cell)],
         [Paragraph("Test Stand Safety Director", table_cell), Paragraph("Safety Review Board", table_cell), Paragraph("SIL-3 PLC Interlock & FMEA Approval", table_cell), Paragraph("CERTIFIED_READY_FOR_HOTFIRE", table_cell)],
     ]
     t_sign = Table(sign_data, colWidths=[105, 115, 150, 162])
@@ -967,6 +967,6 @@ def build_handbook_pdf(output_path: Path):
     print(f"Handbook successfully built at: {output_path}")
 
 if __name__ == "__main__":
-    out_file = Path("reports/manual/ASTRA_TEST_Comprehensive_Engineering_Handbook.pdf")
+    out_file = Path("reports/manual/ASTRO_TEST_Comprehensive_Engineering_Handbook.pdf")
     out_file.parent.mkdir(parents=True, exist_ok=True)
     build_handbook_pdf(out_file)

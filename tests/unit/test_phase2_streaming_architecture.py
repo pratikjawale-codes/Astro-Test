@@ -17,17 +17,17 @@ from datetime import datetime, timezone
 import numpy as np
 import pytest
 
-from astra_test.acquisition.dma_shared_memory import DmaSharedMemoryRingBuffer
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.streaming import (
+from astro_test.acquisition.dma_shared_memory import DmaSharedMemoryRingBuffer
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.streaming import (
     DecimationMethod,
     StreamDecimatedRecord,
     StreamSinkConfig,
     StreamStorageFormat,
 )
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.direct_stream_sink import DirectStreamSink, HAS_ASAMMDF, HAS_PYARROW
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.direct_stream_sink import DirectStreamSink, HAS_ASAMMDF, HAS_PYARROW
 
 
 # ==============================================================================

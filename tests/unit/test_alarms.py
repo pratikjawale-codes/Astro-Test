@@ -3,10 +3,10 @@
 from datetime import datetime, timezone, timedelta
 import pytest
 
-from astra_test.alarms.alarm_engine import AlarmEngine
-from astra_test.contracts.alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
-from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
-from astra_test.contracts.measurement import MeasurementRecord
+from astro_test.alarms.alarm_engine import AlarmEngine
+from astro_test.contracts.alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
+from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+from astro_test.contracts.measurement import MeasurementRecord
 
 
 def make_sample(

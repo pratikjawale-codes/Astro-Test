@@ -16,13 +16,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from astra_test.contracts.thrust_stand import (
+from astro_test.contracts.thrust_stand import (
     DecoupledThrustVector,
     ThrustStandCalibrationMatrix,
     ThrustStandCapacity,
     ThrustStandTare,
 )
-from astra_test.analytics.thrust_stand_decoupler import ThrustStandDecoupler
+from astro_test.analytics.thrust_stand_decoupler import ThrustStandDecoupler
 
 
 class TestThrustStandDecoupler:

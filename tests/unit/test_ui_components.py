@@ -6,21 +6,21 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.audit import AuditEvent
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.components.channel_card import ChannelCard
-from astra_test.ui.components.run_control_widget import RunControlWidget
-from astra_test.ui.plots.live_plot_widget import LivePlotWidget
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
-from astra_test.ui.views.acquisition_setup_view import AcquisitionSetupView
-from astra_test.ui.views.admin_view import AdminAuditView
-from astra_test.ui.views.live_monitoring_view import LiveMonitoringView
-from astra_test.ui.views.operations_view import OperationsOverviewView
-from astra_test.ui.views.sensor_registry_view import SensorRegistryView
-from astra_test.ui.views.test_runs_view import TestRunsView
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.audit import AuditEvent
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.components.channel_card import ChannelCard
+from astro_test.ui.components.run_control_widget import RunControlWidget
+from astro_test.ui.plots.live_plot_widget import LivePlotWidget
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.ui.views.acquisition_setup_view import AcquisitionSetupView
+from astro_test.ui.views.admin_view import AdminAuditView
+from astro_test.ui.views.live_monitoring_view import LiveMonitoringView
+from astro_test.ui.views.operations_view import OperationsOverviewView
+from astro_test.ui.views.sensor_registry_view import SensorRegistryView
+from astro_test.ui.views.test_runs_view import TestRunsView
 
 
 def test_channel_card_update_and_stale(qapp: QApplication):

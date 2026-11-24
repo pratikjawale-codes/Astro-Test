@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from astra_test.ui.main_window import MainWindow
+from astro_test.ui.main_window import MainWindow
 
 out_dir = Path("reports/manual/figures")
 out_dir.mkdir(parents=True, exist_ok=True)

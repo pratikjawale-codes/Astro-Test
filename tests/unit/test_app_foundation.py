@@ -1,43 +1,43 @@
-"""Foundation tests for ASTRA-TEST shell and 11-screen navigation."""
+"""Foundation tests for ASTRO-TEST shell and 11-screen navigation."""
 
 import logging
 from pathlib import Path
 from PySide6.QtWidgets import QApplication, QWidget
 
-import astra_test
-from astra_test.config.logging_config import setup_logging
-from astra_test.ui.main_window import MainWindow
-from astra_test.ui.views.base_placeholder import BasePlaceholderView
-from astra_test.ui.views.alarm_centre_view import AlarmCentreView
-from astra_test.ui.views.home_dashboard_view import HomeDashboardView
-from astra_test.ui.views.operations_view import OperationsOverviewView
-from astra_test.ui.views.live_monitoring_view import LiveMonitoringView
-from astra_test.ui.views.acquisition_setup_view import AcquisitionSetupView
-from astra_test.ui.views.sensor_registry_view import SensorRegistryView
-from astra_test.ui.views.material_registry_view import MaterialRegistryView
-from astra_test.ui.views.run_analysis_view import RunAnalysisView
-from astra_test.ui.views.run_comparison_view import RunComparisonView
-from astra_test.ui.views.ml_advisory_view import MLAdvisoryView
-from astra_test.ui.views.reports_view import ReportsView
-from astra_test.ui.views.test_runs_view import TestRunsView
-from astra_test.ui.views.admin_view import AdminAuditView
+import astro_test
+from astro_test.config.logging_config import setup_logging
+from astro_test.ui.main_window import MainWindow
+from astro_test.ui.views.base_placeholder import BasePlaceholderView
+from astro_test.ui.views.alarm_centre_view import AlarmCentreView
+from astro_test.ui.views.home_dashboard_view import HomeDashboardView
+from astro_test.ui.views.operations_view import OperationsOverviewView
+from astro_test.ui.views.live_monitoring_view import LiveMonitoringView
+from astro_test.ui.views.acquisition_setup_view import AcquisitionSetupView
+from astro_test.ui.views.sensor_registry_view import SensorRegistryView
+from astro_test.ui.views.material_registry_view import MaterialRegistryView
+from astro_test.ui.views.run_analysis_view import RunAnalysisView
+from astro_test.ui.views.run_comparison_view import RunComparisonView
+from astro_test.ui.views.ml_advisory_view import MLAdvisoryView
+from astro_test.ui.views.reports_view import ReportsView
+from astro_test.ui.views.test_runs_view import TestRunsView
+from astro_test.ui.views.admin_view import AdminAuditView
 
 
 def test_package_metadata():
     """Verify package version and license metadata."""
-    assert astra_test.__version__ == "0.1.0"
-    assert astra_test.__author__ == "Pratik Jawale"
-    assert astra_test.__license__ == "LGPLv3"
+    assert astro_test.__version__ == "0.1.0"
+    assert astro_test.__author__ == "Pratik Jawale"
+    assert astro_test.__license__ == "LGPLv3"
 
 
 def test_logging_setup(tmp_path: Path):
     """Verify structured logging config creates directory and log file."""
     test_log_dir = tmp_path / "test_logs"
     logger = setup_logging(log_level="DEBUG", log_dir=test_log_dir)
-    assert logger.name == "astra_test"
+    assert logger.name == "astro_test"
     assert test_log_dir.exists()
     logger.info("Test logging message for verification.")
-    log_file = test_log_dir / "astra_test.log"
+    log_file = test_log_dir / "astro_test.log"
     assert log_file.exists()
     content = log_file.read_text(encoding="utf-8")
     assert "Test logging message for verification." in content
@@ -46,7 +46,7 @@ def test_logging_setup(tmp_path: Path):
 def test_main_window_instantiation(qapp: QApplication):
     """Verify MainWindow initializes with correct titles, banners, and default properties."""
     window = MainWindow()
-    assert "ASTRA-TEST" in window.windowTitle()
+    assert "ASTRO-TEST" in window.windowTitle()
     assert "SYNTHETIC" in window.windowTitle()
     assert window.minimumWidth() >= 1024
     assert window.minimumHeight() >= 680
@@ -142,11 +142,11 @@ def test_material_registry_view_calculation_readiness_honesty(qapp: QApplication
 
 def test_ml_advisory_view_truthful_state_and_evaluation(tmp_path: Path, qapp: QApplication):
     """Verify MLAdvisoryView initial empty states (no hardcoded metrics) and real execution."""
-    from astra_test.storage.connection import DatabaseManager
-    from astra_test.storage.repository import TelemetryRepository
-    from astra_test.contracts.measurement import MeasurementRecord
-    from astra_test.contracts.channel import get_default_synthetic_channels
-    from astra_test.contracts.run import TestRunRecord, RunState
+    from astro_test.storage.connection import DatabaseManager
+    from astro_test.storage.repository import TelemetryRepository
+    from astro_test.contracts.measurement import MeasurementRecord
+    from astro_test.contracts.channel import get_default_synthetic_channels
+    from astro_test.contracts.run import TestRunRecord, RunState
     from datetime import datetime, timezone, timedelta
 
     db_path = tmp_path / "ml_view_test.db"
@@ -184,7 +184,7 @@ def test_ml_advisory_view_truthful_state_and_evaluation(tmp_path: Path, qapp: QA
         start_time=t0,
     )
     repo.create_run(run_eval)
-    from astra_test.contracts.channel import get_default_synthetic_channels
+    from astro_test.contracts.channel import get_default_synthetic_channels
     repo.register_channels("RUN-EVAL-01", list(get_default_synthetic_channels().values()))
 
     records = []
@@ -223,11 +223,11 @@ def test_ml_advisory_view_truthful_state_and_evaluation(tmp_path: Path, qapp: QA
 
 def test_run_comparison_view_real_data_and_comparability(tmp_path: Path, qapp: QApplication):
     """Verify RunComparisonView checks comparability and compares true data without fake waveforms."""
-    from astra_test.storage.connection import DatabaseManager
-    from astra_test.storage.repository import TelemetryRepository
-    from astra_test.contracts.measurement import MeasurementRecord
-    from astra_test.contracts.channel import get_default_synthetic_channels
-    from astra_test.contracts.run import TestRunRecord, RunState
+    from astro_test.storage.connection import DatabaseManager
+    from astro_test.storage.repository import TelemetryRepository
+    from astro_test.contracts.measurement import MeasurementRecord
+    from astro_test.contracts.channel import get_default_synthetic_channels
+    from astro_test.contracts.run import TestRunRecord, RunState
     from datetime import datetime, timezone, timedelta
 
     db_path = tmp_path / "comp_view_test.db"

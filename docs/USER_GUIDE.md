@@ -1,23 +1,23 @@
-# ASTRA-TEST — Operational User Guide & Runbook
+# ASTRO-TEST — Operational User Guide & Runbook
 
 **Document ID:** DOC-USER-001  
 **Version:** 1.0.0-RELEASE  
 **Date:** 22 November 2026  
-**Governing Specification:** `ASTRA_TEST_Development_Ready_Master_Specification_v2.0.pdf`  
+**Governing Specification:** `ASTRO_TEST_Development_Ready_Master_Specification_v2.0.pdf`  
 
 ---
 
 ## 1. Quick Start & Launch
 
 ### 1.1 Installation & Startup
-ASTRA-TEST requires Windows 11 x64 and Python 3.11+.
+ASTRO-TEST requires Windows 11 x64 and Python 3.11+.
 
 ```powershell
 # Option A: Run directly in workspace via uv
 uv run python main.py
 
 # Option B: Run via console script
-uv run astra-test
+uv run astro-test
 
 # Option C: Non-GUI smoke test launch
 uv run python main.py --test-launch
@@ -74,7 +74,7 @@ The desktop application features 11 formal views accessible from the primary sid
 
 ### 2.5 Crash Recovery Procedures
 If the host workstation experiences unexpected power loss or process termination:
-1. Re-launch ASTRA-TEST: `astra-test` (or `python main.py`)
+1. Re-launch ASTRO-TEST: `astro-test` (or `python main.py`)
 2. `CrashRecoveryService` executes automatically during startup.
 3. Interrupted runs are detected from SQLite WAL, marked as `ABORTED`, and durable recovery journals are written.
 4. All telemetry persisted up to the last transaction commit is 100% preserved.
@@ -87,4 +87,4 @@ If the host workstation experiences unexpected power loss or process termination
    - Click **Inspect CSV**: Review the SHA-256 hash, verified row count, and any Advisory Warnings (Synthetic Clock Reconstruction or Nyquist Acoustic Limits).
 3. Click **Activate CSV Replay Source** to configure the coordinator for live playback.
 4. For ultra-high-rate telemetry ($10\text{ kHz}$ to $100\text{ kHz}$), use the **Min-Max Envelope Decimator** (`envelope_decimator.py`) to guarantee 100% peak capture of acoustic shockwaves and water-hammer spikes.
-5. Refer to `reports/ASTRA_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf` (SOP-ASTRA-001) for detailed test stand operating procedures.
+5. Refer to `reports/ASTRO_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf` (SOP-ASTRO-001) for detailed test stand operating procedures.

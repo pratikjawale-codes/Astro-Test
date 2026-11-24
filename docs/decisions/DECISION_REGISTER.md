@@ -1,10 +1,10 @@
-# ASTRA-TEST — Engineering Decisions & Hardware Baseline Register
+# ASTRO-TEST — Engineering Decisions & Hardware Baseline Register
 
-**Document ID:** DR-ASTRA-002  
+**Document ID:** DR-ASTRO-002  
 **Version:** 2.0.0-FREEZE  
 **Status:** APPROVED DECISION REGISTER  
 **Date:** 21 November 2026  
-**Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
+**Governing Specification:** ASTRO_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRO-MASTER-PY-DAQ-002`)  
 **Lead Architect:** Lead Software Architect & Systems Engineer  
 **Project Owner:** Pratik Jawale  
 

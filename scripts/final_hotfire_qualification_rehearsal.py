@@ -1,11 +1,11 @@
 """
 End-to-End Live Hot-Fire Qualification Rehearsal & Acceptance Gate.
-Validates the entire unified ASTRA-TEST architecture across all 8 phases:
+Validates the entire unified ASTRO-TEST architecture across all 8 phases:
 - Stage 1: Pre-Fire Hardware & Metrology Invariants (GUM U95, PreFireReadinessEngine GO_FOR_HOTFIRE)
 - Stage 2: Real-Time Streaming & Direct Binary Sinks (Parquet/MDF4, Zero Drop, 20Hz PLC Heartbeat)
 - Stage 3: Propulsion & Combustion Instability Engines (c*, eta_c*, Isp, Chug/Buzz/Screech, 6x6 Decoupling)
 - Stage 4: Cryptographic Qualification Certificate & Ed25519 Signing (RFC 8032 PKI)
-- Stage 5: Production Database Cleanliness Audit (data/astra_telemetry.db == 0 operational rows)
+- Stage 5: Production Database Cleanliness Audit (data/astro_telemetry.db == 0 operational rows)
 """
 
 import os
@@ -22,8 +22,8 @@ import numpy as np
 workspace_root = Path(".").resolve()
 sys.path.insert(0, str(workspace_root / "src"))
 
-from astra_test.acquisition.adapters.nidaqmx_backend import PhysicalDaqmxBackend
-from astra_test.metrology import (
+from astro_test.acquisition.adapters.nidaqmx_backend import PhysicalDaqmxBackend
+from astro_test.metrology import (
     CalibrationWizardEngine,
     DistributionType,
     GUMUncertaintyEngine,
@@ -32,30 +32,30 @@ from astra_test.metrology import (
     UncertaintyBudget,
     UncertaintyComponent,
 )
-from astra_test.analytics.readiness_engine import PreFireReadinessEngine
-from astra_test.contracts.readiness import ReadinessVerdict
-from astra_test.storage.direct_stream_sink import DirectStreamSink
-from astra_test.contracts.streaming import StreamSinkConfig, StreamStorageFormat
-from astra_test.safety.plc_heartbeat import PlcHeartbeatEmitter, HeartbeatHealthFlags
-from astra_test.contracts.measurement import SampleChunkContract, SequenceOrigin
-from astra_test.contracts.rocket_propulsion import (
+from astro_test.analytics.readiness_engine import PreFireReadinessEngine
+from astro_test.contracts.readiness import ReadinessVerdict
+from astro_test.storage.direct_stream_sink import DirectStreamSink
+from astro_test.contracts.streaming import StreamSinkConfig, StreamStorageFormat
+from astro_test.safety.plc_heartbeat import PlcHeartbeatEmitter, HeartbeatHealthFlags
+from astro_test.contracts.measurement import SampleChunkContract, SequenceOrigin
+from astro_test.contracts.rocket_propulsion import (
     PropellantCombination,
     RocketPropulsionInput,
     RocketPropulsionMetrics,
 )
-from astra_test.analytics.rocket_propulsion import RocketPropulsionEngine
-from astra_test.analytics.combustion_instability import CombustionInstabilityEngine
-from astra_test.contracts.combustion_instability import CombustionInstabilityConfig, InstabilitySeverity
-from astra_test.contracts.thrust_stand import ThrustStandCalibrationMatrix
-from astra_test.analytics.thrust_stand_decoupler import ThrustStandDecoupler
-from astra_test.safety.rbac_manager import RBACManager, UserRole
-from astra_test.reporting.digital_signature import DigitalSignatureService
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.analytics.rocket_propulsion import RocketPropulsionEngine
+from astro_test.analytics.combustion_instability import CombustionInstabilityEngine
+from astro_test.contracts.combustion_instability import CombustionInstabilityConfig, InstabilitySeverity
+from astro_test.contracts.thrust_stand import ThrustStandCalibrationMatrix
+from astro_test.analytics.thrust_stand_decoupler import ThrustStandDecoupler
+from astro_test.safety.rbac_manager import RBACManager, UserRole
+from astro_test.reporting.digital_signature import DigitalSignatureService
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
 
 def run_qualification_rehearsal() -> dict:
     print("=" * 80)
-    print("🚀 ASTRA-TEST: LIVE HOT-FIRE QUALIFICATION REHEARSAL & ACCEPTANCE GATE")
+    print("🚀 ASTRO-TEST: LIVE HOT-FIRE QUALIFICATION REHEARSAL & ACCEPTANCE GATE")
     print("=" * 80)
     
     out_dir = workspace_root / "reports" / "qualification_rehearsal"
@@ -237,7 +237,7 @@ def run_qualification_rehearsal() -> dict:
     print(f"  ✓ Combustion Instability Tracker: Fluctuation Ratio = {instab_report.fluctuation_ratio_pct:.2f}% (Severity: {instab_report.severity.value}, Dominant: {instab_report.dominant_frequency_hz:.1f} Hz).")
 
     # 3.3 Multi-Axis Thrust Stand 6x6 Crosstalk Decoupling
-    from astra_test.contracts.thrust_stand import ThrustStandCapacity
+    from astro_test.contracts.thrust_stand import ThrustStandCapacity
     
     diag_matrix = np.diag([1000.0, 1000.0, 10000.0, 50.0, 50.0, 50.0]).tolist()
     capacity = ThrustStandCapacity(
@@ -301,7 +301,7 @@ def run_qualification_rehearsal() -> dict:
         "rbac_tier": user.role.value,
     }
     report_bytes = json.dumps(report_doc, indent=2).encode("utf-8")
-    cert_path = out_dir / "ASTRA_Flight_Qualification_Certificate.json"
+    cert_path = out_dir / "ASTRO_Flight_Qualification_Certificate.json"
     cert_path.write_bytes(report_bytes)
 
     sig_record = DigitalSignatureService.sign_pdf_bytes(
@@ -312,7 +312,7 @@ def run_qualification_rehearsal() -> dict:
     )
     
     # Save signature sidecar
-    sig_sidecar = out_dir / "ASTRA_Flight_Qualification_Certificate.sig.json"
+    sig_sidecar = out_dir / "ASTRO_Flight_Qualification_Certificate.sig.json"
     sig_sidecar.write_text(json.dumps(sig_record.model_dump(), indent=2), encoding="utf-8")
 
     # Verify signature
@@ -333,7 +333,7 @@ def run_qualification_rehearsal() -> dict:
     # STAGE 5: Production Database Cleanliness Audit
     # -------------------------------------------------------------------------
     print("\n[STAGE 5/5] Production Database Cleanliness Audit...")
-    prod_db = workspace_root / "data" / "astra_telemetry.db"
+    prod_db = workspace_root / "data" / "astro_telemetry.db"
     assert prod_db.exists(), f"Production DB not found at {prod_db}"
     
     prod_mgr = DatabaseManager(db_path=prod_db)
@@ -353,7 +353,7 @@ def run_qualification_rehearsal() -> dict:
     
     total_op_rows = sum(op_counts.values())
     assert total_op_rows == 0, f"Production database contains {total_op_rows} rows: {op_counts}"
-    print(f"  ✓ Production Database Audit (data/astra_telemetry.db): Exactly 0 operational rows across all {len(op_tables)} tables.")
+    print(f"  ✓ Production Database Audit (data/astro_telemetry.db): Exactly 0 operational rows across all {len(op_tables)} tables.")
     print("    - Cleanliness verified: Zero lingering rehearsal or synthetic data in production storage.")
 
     print("\n" + "=" * 80)

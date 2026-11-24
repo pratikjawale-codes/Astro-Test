@@ -11,8 +11,8 @@ Governing Specifications:
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.readiness_engine import PreFireReadinessEngine
-from astra_test.contracts.readiness import (
+from astro_test.analytics.readiness_engine import PreFireReadinessEngine
+from astro_test.contracts.readiness import (
     CheckStatus,
     ReadinessCheckItem,
     ReadinessEvaluationConfig,
@@ -20,8 +20,8 @@ from astra_test.contracts.readiness import (
     ReadinessSubsystem,
     ReadinessVerdict,
 )
-from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig, WidgetPosition
-from astra_test.ui.widgets.readiness_inspector import ReadinessInspectorWidget
+from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig, WidgetPosition
+from astro_test.ui.widgets.readiness_inspector import ReadinessInspectorWidget
 
 
 @pytest.fixture

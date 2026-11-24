@@ -13,8 +13,8 @@ import pytest
 import numpy as np
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.valve_engine import ValveDiagnosticEngine
-from astra_test.contracts.valve import (
+from astro_test.analytics.valve_engine import ValveDiagnosticEngine
+from astro_test.contracts.valve import (
     CurrentCuspFeatures,
     SeatBounceMetrics,
     ValveActuationDirection,
@@ -24,8 +24,8 @@ from astra_test.contracts.valve import (
     ValveTimingMetrics,
     ValveType,
 )
-from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig
-from astra_test.ui.widgets.valve_inspector import ValveInspectorWidget
+from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+from astro_test.ui.widgets.valve_inspector import ValveInspectorWidget
 
 
 @pytest.fixture(scope="session")

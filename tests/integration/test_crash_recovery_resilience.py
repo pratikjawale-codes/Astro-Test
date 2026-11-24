@@ -23,25 +23,25 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.signal_analyzer import SignalAnalyzer
-from astra_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
-from astra_test.contracts.annotation import RunAnnotation
-from astra_test.contracts.audit import AuditEvent
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.ml import MLModelConfig, MLModelType
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.report import ReportConfig
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.reporting.csv_exporter import CSVBundleExporter
-from astra_test.reporting.pdf_generator import PDFReportGenerator
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.storage.storage_worker import StorageWorker
-from astra_test.ui.views.ml_worker import MLEvaluationWorker
-from astra_test.validation.validation_engine import ValidationEngine
-from astra_test.validation.validation_policy import ValidationPolicy
+from astro_test.analytics.signal_analyzer import SignalAnalyzer
+from astro_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
+from astro_test.contracts.annotation import RunAnnotation
+from astro_test.contracts.audit import AuditEvent
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.ml import MLModelConfig, MLModelType
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.report import ReportConfig
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.reporting.csv_exporter import CSVBundleExporter
+from astro_test.reporting.pdf_generator import PDFReportGenerator
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.storage.storage_worker import StorageWorker
+from astro_test.ui.views.ml_worker import MLEvaluationWorker
+from astro_test.validation.validation_engine import ValidationEngine
+from astro_test.validation.validation_policy import ValidationPolicy
 
 
 # ============================================================================
@@ -112,12 +112,12 @@ src_path = r"{src_dir}"
 if src_path not in sys.path:
     sys.path.insert(0, src_path)
 
-from astra_test.contracts.run import TestRunRecord, RunState
-from astra_test.contracts.channel import get_default_synthetic_channels
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.contracts.run import TestRunRecord, RunState
+from astro_test.contracts.channel import get_default_synthetic_channels
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
 
 db = DatabaseManager(db_path=r"{db_file}")
 repo = TelemetryRepository(db_manager=db)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ASTRA-TEST — Generate High-Resolution Telemetry Profiling Figure for External Hotfire Dataset.
+ASTRO-TEST — Generate High-Resolution Telemetry Profiling Figure for External Hotfire Dataset.
 """
 
 from pathlib import Path
@@ -57,7 +57,7 @@ def generate_telemetry_figure(csv_path: Path, output_path: Path):
     ax1.axvspan(15.5, 18.0, color="#7755ff", alpha=0.10, label="GN2 Purge")
     ax1.axvspan(18.0, 22.0, color="#33cc66", alpha=0.10, label="Thermal Soakback")
     ax1.set_ylabel("Pc (kPa)", fontsize=10, color="#cccccc", fontweight="bold")
-    ax1.set_title("ASTRA-TEST External Hotfire Telemetry Profile — CH-001 Chamber Pressure (4.13 MPa Plateau)", fontsize=11, color="#ffb829", fontweight="bold", loc="left")
+    ax1.set_title("ASTRO-TEST External Hotfire Telemetry Profile — CH-001 Chamber Pressure (4.13 MPa Plateau)", fontsize=11, color="#ffb829", fontweight="bold", loc="left")
     ax1.grid(True, color="#222228", ls="--", lw=0.5)
     ax1.legend(loc="upper right", fontsize=8, facecolor="#111115", edgecolor="#333339")
 

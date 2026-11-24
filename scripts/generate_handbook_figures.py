@@ -1,4 +1,4 @@
-"""Generates high-resolution engineering figures for the ASTRA-TEST Handbook."""
+"""Generates high-resolution engineering figures for the ASTRO-TEST Handbook."""
 
 import os
 from pathlib import Path
@@ -264,7 +264,7 @@ ax_masked.plot(t_eval, masked_score, color="#16a34a", lw=1.3)
 ax_masked.axhline(0.6, color="#ef4444", ls="--", lw=1.0, label="Decision Threshold (0.6)")
 ax_masked.set_ylabel("Masked Score", fontweight="bold", fontsize=8.5)
 ax_masked.set_xlabel("Test Elapsed Time [seconds]", fontweight="bold", fontsize=8.5)
-ax_masked.set_title("ASTRA-TEST with operational_state_mask: Zero False Positives, 100% True Detection", fontweight="bold", fontsize=8.5, color="#15803d")
+ax_masked.set_title("ASTRO-TEST with operational_state_mask: Zero False Positives, 100% True Detection", fontweight="bold", fontsize=8.5, color="#15803d")
 ax_masked.grid(True)
 ax_masked.legend(loc="upper right", fontsize=7.5)
 
@@ -281,7 +281,7 @@ ax.axis("off")
 ax.set_xlim(0, 10)
 ax.set_ylim(0, 10)
 
-ax.text(5, 9.4, "ASTRA-TEST Software, Metrology & Multi-Tier Storage Architecture", ha="center", fontweight="bold", fontsize=11, color="#0f172a")
+ax.text(5, 9.4, "ASTRO-TEST Software, Metrology & Multi-Tier Storage Architecture", ha="center", fontweight="bold", fontsize=11, color="#0f172a")
 
 # Tier boxes
 def draw_box(x, y, w, h, title, subtitle, color, edge):

@@ -1,16 +1,16 @@
-# ASTRA-TEST v1.0.0 — Official Release Notes
+# ASTRO-TEST v1.0.0 — Official Release Notes
 
 **Release Date:** 22 November 2026  
 **Release Tag:** `v1.0.0-release`  
-**Governing Document:** `ASTRA_TEST_Development_Ready_Master_Specification_v2.0.pdf`  
+**Governing Document:** `ASTRO_TEST_Development_Ready_Master_Specification_v2.0.pdf`  
 **Target Platform:** Windows 11 x64 (Python 3.11/3.12/3.15, Qt 6.12 / PySide6 6.12)  
-**Distribution:** Standalone Wheel (`dist/astra_test-0.1.0-py3-none-any.whl`) & FOSS Source Repository  
+**Distribution:** Standalone Wheel (`dist/astro_test-0.1.0-py3-none-any.whl`) & FOSS Source Repository  
 
 ---
 
 ## 1. Release Highlights
 
-ASTRA-TEST v1.0.0 is the first production-hardened engineering release of the Python-first Data Acquisition (DAQ), real-time monitoring, signal processing, and technical reporting platform. Engineered specifically for rocket engine test stands, high-pressure fluid networks, and structural test bays, ASTRA-TEST provides reliable acquisition with zero proprietary licensing costs.
+ASTRO-TEST v1.0.0 is the first production-hardened engineering release of the Python-first Data Acquisition (DAQ), real-time monitoring, signal processing, and technical reporting platform. Engineered specifically for rocket engine test stands, high-pressure fluid networks, and structural test bays, ASTRO-TEST provides reliable acquisition with zero proprietary licensing costs.
 
 ### Key Capabilities
 

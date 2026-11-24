@@ -13,15 +13,15 @@ import pytest
 import numpy as np
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.hydrostatic_engine import HydrostaticDiagnosticEngine
-from astra_test.contracts.hydrostatic import (
+from astro_test.analytics.hydrostatic_engine import HydrostaticDiagnosticEngine
+from astro_test.contracts.hydrostatic import (
     HydrostaticInspectionReport,
     HydrostaticTestConfig,
     HydrostaticTestType,
     HydrostaticTestVerdict,
 )
-from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig
-from astra_test.ui.widgets.hydrostatic_inspector import HydrostaticInspectorWidget
+from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+from astro_test.ui.widgets.hydrostatic_inspector import HydrostaticInspectorWidget
 
 
 @pytest.fixture(scope="session")

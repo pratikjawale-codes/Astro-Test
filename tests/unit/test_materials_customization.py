@@ -6,9 +6,9 @@ Governing Specification: REQ-MAT-001 & Material Registry Expansion.
 from pathlib import Path
 import pytest
 
-from astra_test.contracts.material import MaterialFamily, MaterialPropertyType
-from astra_test.materials.seed_catalogue import get_seed_materials, get_material_record
-from astra_test.materials.custom_materials_manager import (
+from astro_test.contracts.material import MaterialFamily, MaterialPropertyType
+from astro_test.materials.seed_catalogue import get_seed_materials, get_material_record
+from astro_test.materials.custom_materials_manager import (
     CustomMaterialsManager,
     UnitConverter,
     UnitSystem,

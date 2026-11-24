@@ -1,5 +1,5 @@
 """
-Build and verification script for ASTRA-TEST standalone offline packaging.
+Build and verification script for ASTRO-TEST standalone offline packaging.
 Governing Requirements: REQ-SEC-001, REQ-REL-001, Phase 8.1.
 """
 
@@ -30,17 +30,17 @@ def verify_wheel_build() -> Path:
     # Verify wheel contents
     with zipfile.ZipFile(whl_path, "r") as zf:
         names = zf.namelist()
-        assert any("astra_test/app.py" in n for n in names), "app.py missing from wheel"
+        assert any("astro_test/app.py" in n for n in names), "app.py missing from wheel"
         entry_points = [n for n in names if "entry_points.txt" in n]
         assert len(entry_points) >= 1, "entry_points.txt missing from wheel"
         content = zf.read(entry_points[0]).decode("utf-8")
-        assert "astra-test = astra_test.app:main" in content, "Console entrypoint mismatch"
+        assert "astro-test = astro_test.app:main" in content, "Console entrypoint mismatch"
     print(" -> Wheel packaging verified successfully.")
     return whl_path
 
 def verify_spec_and_pyinstaller() -> Path:
     print("[2/4] Testing PyInstaller standalone spec...")
-    spec_path = Path("packaging/astra_test.spec").resolve()
+    spec_path = Path("packaging/astro_test.spec").resolve()
     assert spec_path.exists(), f"Spec file not found: {spec_path}"
     
     dist_target = Path("dist/standalone").resolve()
@@ -68,9 +68,9 @@ def verify_spec_and_pyinstaller() -> Path:
     
     # Check for output executable
     exe_candidates = [
-        dist_target / "ASTRA-TEST" / "ASTRA-TEST.exe",
-        Path("dist/ASTRA-TEST/ASTRA-TEST.exe"),
-        Path("dist/standalone/ASTRA-TEST.exe"),
+        dist_target / "ASTRO-TEST" / "ASTRO-TEST.exe",
+        Path("dist/ASTRO-TEST/ASTRO-TEST.exe"),
+        Path("dist/standalone/ASTRO-TEST.exe"),
     ]
     found_exe = None
     for cand in exe_candidates:
@@ -80,7 +80,7 @@ def verify_spec_and_pyinstaller() -> Path:
             
     if not found_exe:
         # Search anywhere under dist
-        for p in Path("dist").rglob("ASTRA-TEST.exe"):
+        for p in Path("dist").rglob("ASTRO-TEST.exe"):
             found_exe = p
             break
             
@@ -96,7 +96,7 @@ def verify_runtime_dependencies(exe_path: Path) -> None:
     file_names = {f.name.lower() for f in files}
     
     critical_artifacts = [
-        "astra-test.exe",
+        "astro-test.exe",
         "python312.dll",
     ]
     for art in critical_artifacts:
@@ -106,7 +106,7 @@ def verify_runtime_dependencies(exe_path: Path) -> None:
 
 def verify_offline_isolation() -> None:
     print("[4/4] Verifying air-gapped zero-egress isolation...")
-    from astra_test.acquisition.adapters.nidaqmx_backend import PhysicalDaqmxBackend
+    from astro_test.acquisition.adapters.nidaqmx_backend import PhysicalDaqmxBackend
     backend = PhysicalDaqmxBackend()
     print(f" -> NI-DAQmx Physical driver available: {backend.is_driver_available()}")
     print(" -> Air-gapped isolation verified: 0 network egress calls.")

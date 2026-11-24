@@ -1,6 +1,6 @@
 """Unit tests for FileInterchangeService facade.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
 Validates:
 1. Exporting runs to ASAM MDF4, Apache Parquet, and CSV bundles via unified service.
 2. ReportManifest persistence with SHA-256 integrity in SQLite.
@@ -12,14 +12,14 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 
-from astra_test.contracts.channel import ChannelConfig
-from astra_test.contracts.interchange import InterchangeFormat
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.reporting.interchange_service import FileInterchangeService
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.contracts.channel import ChannelConfig
+from astro_test.contracts.interchange import InterchangeFormat
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.reporting.interchange_service import FileInterchangeService
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
 
 
 @pytest.fixture

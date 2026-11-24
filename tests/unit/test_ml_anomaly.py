@@ -27,30 +27,30 @@ import pytest
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.anomaly_detector import (
+from astro_test.analytics.anomaly_detector import (
     FeatureExtractor,
     IsolationForestDetector,
     ModelEvaluator,
     StatisticalBaselineDetector,
 )
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.ml import (
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.ml import (
     MANDATORY_ML_DISCLAIMER,
     MLModelConfig,
     MLModelType,
     AnomalyScoreRecord,
     MLEvaluationMetrics,
 )
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.report import ReportConfig
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.reporting.csv_exporter import CSVBundleExporter
-from astra_test.reporting.pdf_generator import PDFReportGenerator
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.views.ml_worker import MLEvaluationWorker
-from astra_test.ui.views.run_analysis_view import RunAnalysisView
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.report import ReportConfig
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.reporting.csv_exporter import CSVBundleExporter
+from astro_test.reporting.pdf_generator import PDFReportGenerator
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.views.ml_worker import MLEvaluationWorker
+from astro_test.ui.views.run_analysis_view import RunAnalysisView
 
 
 @pytest.fixture(scope="session")

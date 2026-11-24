@@ -21,30 +21,30 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.acquisition.csv_replay_source import (
+from astro_test.acquisition.csv_replay_source import (
     CsvReplaySource,
     archive_source_file,
     compute_file_sha256,
 )
-from astra_test.acquisition.ingestion_pipeline import IngestionPipeline
-from astra_test.acquisition.simulator_source import SimulatorSource
-from astra_test.analytics.signal_analyzer import SignalAnalyzer
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.calculation import CalculationStatus, CalculationType
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.contracts.unit import CanonicalQuantity
-from astra_test.materials.calculation_engine import EngineeringCalculationEngine
-from astra_test.materials.seed_catalogue import get_seed_materials
-from astra_test.reporting.pdf_generator import PDFReportGenerator, ReportConfig
-from astra_test.reporting.csv_exporter import CSVBundleExporter
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
-from astra_test.ui.views.admin_view import AdminAuditView
-from astra_test.ui.views.acquisition_setup_view import AcquisitionSetupView
-from astra_test.ui.views.sensor_registry_view import SensorRegistryView
-from astra_test.validation.validation_engine import ValidationEngine
+from astro_test.acquisition.ingestion_pipeline import IngestionPipeline
+from astro_test.acquisition.simulator_source import SimulatorSource
+from astro_test.analytics.signal_analyzer import SignalAnalyzer
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.calculation import CalculationStatus, CalculationType
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.contracts.unit import CanonicalQuantity
+from astro_test.materials.calculation_engine import EngineeringCalculationEngine
+from astro_test.materials.seed_catalogue import get_seed_materials
+from astro_test.reporting.pdf_generator import PDFReportGenerator, ReportConfig
+from astro_test.reporting.csv_exporter import CSVBundleExporter
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.ui.views.admin_view import AdminAuditView
+from astro_test.ui.views.acquisition_setup_view import AcquisitionSetupView
+from astro_test.ui.views.sensor_registry_view import SensorRegistryView
+from astro_test.validation.validation_engine import ValidationEngine
 
 
 # ==============================================================================
@@ -655,7 +655,7 @@ def test_csv_replay_timezone_handling_local_vs_utc(tmp_path: Path) -> None:
 
 def test_deterministic_simulator_si_precision_unrounded() -> None:
     """Verifies that DeterministicSimulator canonical SI conversions preserve IEEE 754 precision."""
-    from astra_test.simulator.deterministic_simulator import DeterministicSimulator
+    from astro_test.simulator.deterministic_simulator import DeterministicSimulator
 
     sim = DeterministicSimulator(run_id="RUN-PRECISION", seed=42)
     recs = sim.generate_step(0.01)
@@ -716,7 +716,7 @@ def test_coordinator_links_csv_source_provenance_to_run_and_manifest(tmp_path: P
 
 def test_csv_replay_imported_records_retain_source_id_and_sequence_origin_in_storage(tmp_path: Path) -> None:
     """Verifies that imported measurements carry source_id and sequence_origin=IMPORT through SQLite round trip."""
-    from astra_test.contracts.measurement import SequenceOrigin
+    from astro_test.contracts.measurement import SequenceOrigin
 
     db_file = tmp_path / "test_import_prov.db"
     db_mgr = DatabaseManager(db_path=db_file)

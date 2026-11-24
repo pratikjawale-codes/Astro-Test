@@ -1,4 +1,4 @@
-"""Pytest configuration and shared fixtures for ASTRA-TEST."""
+"""Pytest configuration and shared fixtures for ASTRO-TEST."""
 
 import os
 import pytest

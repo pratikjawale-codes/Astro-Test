@@ -1,17 +1,17 @@
-# ASTRA-TEST — SQLite Database Schema & Persistence Design
+# ASTRO-TEST — SQLite Database Schema & Persistence Design
 
-**Document ID:** DB-ASTRA-001  
+**Document ID:** DB-ASTRO-001  
 **Version:** 1.0.0-APPROVED  
 **Status:** CONFIRMED & APPROVED  
 **Date:** 18 November 2026  
 **Author:** Lead Software & Systems Engineer (Coding Agent)  
-**Governance Authority:** ASTRA-TEST Persistence Architecture Baseline
+**Governance Authority:** ASTRO-TEST Persistence Architecture Baseline
 
 ---
 
 ## 1. Persistence Overview & Integrity Principles
 
-ASTRA-TEST uses local **SQLite3** for all run metadata, configuration snapshots, advisory events, audit logs, and telemetry time-series storage.
+ASTRO-TEST uses local **SQLite3** for all run metadata, configuration snapshots, advisory events, audit logs, and telemetry time-series storage.
 
 ### Core Database Rules:
 1. **Append-Only Raw Data**: The `measurements_raw` table is strictly append-only. No `UPDATE` or `DELETE` operations are executed during normal application operation.
@@ -25,7 +25,7 @@ ASTRA-TEST uses local **SQLite3** for all run metadata, configuration snapshots,
 
 ```sql
 -- ============================================================================
--- ASTRA-TEST Local Telemetry Persistence Schema
+-- ASTRO-TEST Local Telemetry Persistence Schema
 -- Version: 1.0.0
 -- ============================================================================
 

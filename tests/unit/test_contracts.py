@@ -4,10 +4,10 @@ from datetime import datetime, timezone
 import pytest
 from pydantic import ValidationError
 
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.measurement import MeasurementRecord, DerivedMeasurementRecord
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.fault import FaultConfig, FaultType
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.measurement import MeasurementRecord, DerivedMeasurementRecord
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.fault import FaultConfig, FaultType
 
 
 def test_quality_status_bitmask():

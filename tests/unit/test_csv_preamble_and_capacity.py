@@ -13,8 +13,8 @@ import tempfile
 from pathlib import Path
 import pytest
 
-from astra_test.contracts.quality_status import QualityFlag
-from astra_test.interchange.csv_importer import (
+from astro_test.contracts.quality_status import QualityFlag
+from astro_test.interchange.csv_importer import (
     CsvImporter,
     MAX_CSV_FILE_SIZE_BYTES,
     MAX_CSV_ROW_COUNT,
@@ -30,7 +30,7 @@ def test_capacity_constants():
 def test_preamble_and_metadata_skipping(tmp_path: Path):
     """Scenario 5: Embedded metadata preambles and comment lines before headers."""
     csv_content = (
-        "# AstraBase Static Test Stand DAQ Log\n"
+        "# AstroBase Static Test Stand DAQ Log\n"
         "# Facility: Stand Alpha, Test Article: EVEREST Engine\n"
         "# Operator: Lead Test Engineer\n"
         "Test Date: 2026-11-23\n"

@@ -16,15 +16,15 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.anomaly_detector import (
+from astro_test.analytics.anomaly_detector import (
     IsolationForestDetector,
     StatisticalBaselineDetector,
 )
-from astra_test.contracts.annotation import RunAnnotation
-from astra_test.contracts.audit import AuditEvent
-from astra_test.contracts.channel import get_default_synthetic_channels
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.ml import (
+from astro_test.contracts.annotation import RunAnnotation
+from astro_test.contracts.audit import AuditEvent
+from astro_test.contracts.channel import get_default_synthetic_channels
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.ml import (
     MANDATORY_ML_DISCLAIMER,
     DataLineageRecord,
     MLEvaluationMetrics,
@@ -36,15 +36,15 @@ from astra_test.contracts.ml import (
     PrognosticsGateStatus,
     RULStatusRecord,
 )
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.report import ReportConfig
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.reporting.pdf_generator import PDFReportGenerator
-from astra_test.services.historian_service import HistorianService
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
-from astra_test.ui.views.ml_advisory_view import MLAdvisoryView
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.report import ReportConfig
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.reporting.pdf_generator import PDFReportGenerator
+from astro_test.services.historian_service import HistorianService
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.ui.views.ml_advisory_view import MLAdvisoryView
 
 
 @pytest.fixture(scope="session")

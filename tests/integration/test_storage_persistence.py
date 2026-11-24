@@ -18,16 +18,16 @@ import time
 import numpy as np
 import pytest
 
-from astra_test.contracts.annotation import RunAnnotation
-from astra_test.contracts.audit import AuditEvent
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
-from astra_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.storage.storage_worker import StorageWorker
+from astro_test.contracts.annotation import RunAnnotation
+from astro_test.contracts.audit import AuditEvent
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+from astro_test.contracts.measurement import DerivedMeasurementRecord, MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.storage.storage_worker import StorageWorker
 
 
 # -----------------------------------------------------------------------------

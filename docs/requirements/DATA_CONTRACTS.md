@@ -1,10 +1,10 @@
-# ASTRA-TEST — Data Contracts & Schemas Specification
+# ASTRO-TEST — Data Contracts & Schemas Specification
 
-**Document ID:** DC-ASTRA-002  
+**Document ID:** DC-ASTRO-002  
 **Version:** 2.0.0-FREEZE  
 **Status:** APPROVED CONTRACT SPECIFICATION  
 **Date:** 21 November 2026  
-**Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
+**Governing Specification:** ASTRO_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRO-MASTER-PY-DAQ-002`)  
 **Lead Architect:** Lead Software Architect & Systems Engineer  
 **Project Owner:** Pratik Jawale  
 
@@ -12,7 +12,7 @@
 
 ## 1. Overview and Invariants
 
-This document establishes the typed data contracts, binary chunk formats, time semantics, quality flag bitmasks, and metadata schemas for **ASTRA-TEST**. All contracts enforce strict separation between:
+This document establishes the typed data contracts, binary chunk formats, time semantics, quality flag bitmasks, and metadata schemas for **ASTRO-TEST**. All contracts enforce strict separation between:
 1. **Raw measurements:** Append-only, immutable at application and database layers.
 2. **Derived engineering values:** Versioned transformations with complete calculation provenance.
 3. **Hardware & Calibration metadata:** Auditable, immutable historical records.
@@ -185,7 +185,7 @@ class RunManifestContract(BaseModel):
     run_status: str = Field(..., description="COMPLETE, INCOMPLETE, ABORTED_OPERATOR, CRASH_RECOVERED")
     start_time_utc: str = Field(..., description="ISO-8601 acquisition start instant")
     stop_time_utc: str = Field(..., description="ISO-8601 acquisition stop instant")
-    software_version: str = Field(..., description="ASTRA-TEST software release version")
+    software_version: str = Field(..., description="ASTRO-TEST software release version")
     git_commit_hash: str = Field(..., description="Exact git commit hash of software build")
     devices: list[dict[str, Any]] = Field(..., description="List of connected acquisition devices and serials")
     channels: list[dict[str, Any]] = Field(..., description="Snapshot of active channel definitions")

@@ -1,9 +1,9 @@
-# ASTRA-TEST — Official Release Scorecard (v1.0.0-RELEASE)
+# ASTRO-TEST — Official Release Scorecard (v1.0.0-RELEASE)
 
-**Document ID:** SCORECARD-ASTRA-001  
+**Document ID:** SCORECARD-ASTRO-001  
 **Version:** 1.0.0-RELEASE-FINAL  
 **Date:** 24 November 2026  
-**Governing Specification:** ASTRA_TEST Development Ready Master Specification v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
+**Governing Specification:** ASTRO_TEST Development Ready Master Specification v2.0 (Doc ID: `ASTRO-MASTER-PY-DAQ-002`)  
 **Target Platform:** Windows 11 x64 / Python 3.12 LTS / PySide6 6.8+  
 **Test Suite Verdict:** 561 passed, 0 failed, 0 warnings (100% Pass Rate across Complete Suite)  
 **Lead Systems Engineer:** Lead Software Architect & Systems Engineer  
@@ -13,7 +13,7 @@
 
 ## 1. Executive Summary & Release Readiness Sign-Off
 
-The ASTRA-TEST platform has achieved 100% completion against the governing **Master Specification v2.0**. All functional, non-functional, security, and metrological requirements across all subsystems have been implemented, verified by automated tests, hardened, and documented.
+The ASTRO-TEST platform has achieved 100% completion against the governing **Master Specification v2.0**. All functional, non-functional, security, and metrological requirements across all subsystems have been implemented, verified by automated tests, hardened, and documented.
 
 All residual limitations have been formally recorded in `docs/RESIDUAL_LIMITATIONS.md`.
 
@@ -89,7 +89,7 @@ All residual limitations have been formally recorded in `docs/RESIDUAL_LIMITATIO
 
 ## 6. Official Sign-Off
 
-I hereby certify that ASTRA-TEST v1.0.0 has satisfied all exit criteria, safety constraints, performance targets, and metrological standards established by Master Specification v2.0.
+I hereby certify that ASTRO-TEST v1.0.0 has satisfied all exit criteria, safety constraints, performance targets, and metrological standards established by Master Specification v2.0.
 
 **Lead Systems Engineer:**  
 *Lead Software Architect & DAQ Systems Engineer*  

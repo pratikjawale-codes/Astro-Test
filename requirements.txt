@@ -1,5 +1,5 @@
 # ==============================================================================
-# ASTRA-TEST / AstroBase — Production & Assessment Dependencies
+# ASTRO-TEST / AstroBase — Production & Assessment Dependencies
 # ==============================================================================
 # Install all required dependencies via:
 #     pip install -r requirements.txt

@@ -1,6 +1,6 @@
 """Unit tests for Deterministic Trigger Engine.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 8.2).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 8.2).
 Validates:
 1. REQ-TRIG-001: Pre/post trigger circular ring buffer FIFO eviction and bounded capacity.
 2. REQ-TRIG-001: Deterministic rising and falling edge triggers with hysteresis.
@@ -17,20 +17,20 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.contracts.trigger import (
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.contracts.trigger import (
     TriggerCaptureRecord,
     TriggerConfig,
     TriggerRearmMode,
     TriggerState,
     TriggerType,
 )
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.trigger.ring_buffer import CircularRingBuffer
-from astra_test.trigger.trigger_engine import TriggerDetector, TriggerEngine
-from astra_test.trigger.trigger_service import TriggerService
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.trigger.ring_buffer import CircularRingBuffer
+from astro_test.trigger.trigger_engine import TriggerDetector, TriggerEngine
+from astro_test.trigger.trigger_service import TriggerService
 
 
 def _sample(

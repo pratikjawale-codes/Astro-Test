@@ -13,12 +13,12 @@ import math
 import numpy as np
 import pytest
 
-from astra_test.contracts.rocket_propulsion import (
+from astro_test.contracts.rocket_propulsion import (
     PropellantCombination,
     RocketPropulsionInput,
     RocketPropulsionMetrics,
 )
-from astra_test.analytics.rocket_propulsion import RocketPropulsionEngine
+from astro_test.analytics.rocket_propulsion import RocketPropulsionEngine
 
 
 class TestRocketPropulsionEngine:

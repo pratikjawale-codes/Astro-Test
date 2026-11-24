@@ -3,7 +3,7 @@
 Governing Specifications:
 - ISO/IEC Guide 98-3:2008 (GUM: Guide to the Expression of Uncertainty in Measurement)
 - ISO/IEC 17025:2017 Section 7.6 (Evaluation of Measurement Uncertainty)
-- ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 9.2)
+- ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 9.2)
 - Requirements: SEN-01, SEN-02, SEN-03, SEN-04, REQ-ENG-001, REQ-DATA-001
 """
 
@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 import pytest
 
-from astra_test.contracts.sensor import CalibrationRecordContract
-from astra_test.metrology import (
+from astro_test.contracts.sensor import CalibrationRecordContract
+from astro_test.metrology import (
     CalibrationWizardEngine,
     DistributionType,
     GUMUncertaintyEngine,
@@ -21,7 +21,7 @@ from astra_test.metrology import (
     UncertaintyBudget,
     UncertaintyComponent,
 )
-from astra_test.services.calibration_service import CalibrationService, CalibrationStatusEnum
+from astro_test.services.calibration_service import CalibrationService, CalibrationStatusEnum
 
 
 def test_sensor_calibration_registry_hardening_and_sha256():

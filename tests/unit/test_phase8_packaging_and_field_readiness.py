@@ -8,11 +8,11 @@ import os
 from pathlib import Path
 import pytest
 
-from astra_test.acquisition.adapters.nidaqmx_backend import PhysicalDaqmxBackend
-from astra_test.safety.rbac_manager import RBACManager, UserRole
-from astra_test.reporting.digital_signature import DigitalSignatureService
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
+from astro_test.acquisition.adapters.nidaqmx_backend import PhysicalDaqmxBackend
+from astro_test.safety.rbac_manager import RBACManager, UserRole
+from astro_test.reporting.digital_signature import DigitalSignatureService
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
 
 
 # =============================================================================
@@ -21,11 +21,11 @@ from astra_test.storage.repository import TelemetryRepository
 
 def test_pyinstaller_spec_and_bundle_configuration():
     """Verifies PyInstaller spec defines hermetic offline packaging (REQ-SEC-001, Phase 8.1)."""
-    spec_path = Path("packaging/astra_test.spec")
-    assert spec_path.exists(), "packaging/astra_test.spec must exist."
+    spec_path = Path("packaging/astro_test.spec")
+    assert spec_path.exists(), "packaging/astro_test.spec must exist."
 
     content = spec_path.read_text(encoding="utf-8")
-    assert "astra_test/app.py" in content or "app.py" in content
+    assert "astro_test/app.py" in content or "app.py" in content
     
     # Verify critical hidden imports for compiled C-extensions
     critical_imports = [
@@ -43,7 +43,7 @@ def test_pyinstaller_spec_and_bundle_configuration():
         assert ci in content, f"PyInstaller spec missing critical hidden import: {ci}"
 
     # Verify standalone build output executable or build script readiness
-    exe_candidates = list(Path("dist").rglob("ASTRA-TEST.exe"))
+    exe_candidates = list(Path("dist").rglob("ASTRO-TEST.exe"))
     if exe_candidates:
         assert any(e.exists() and e.stat().st_size > 10_000 for e in exe_candidates)
     else:
@@ -100,7 +100,7 @@ def test_cyclonedx_sbom_schema_and_component_coverage():
 
     # Verify valid PURL schema
     for c in components:
-        assert "purl" in c or c["name"] == "astra-test"
+        assert "purl" in c or c["name"] == "astro-test"
         if "purl" in c:
             assert c["purl"].startswith("pkg:pypi/")
 
@@ -123,9 +123,9 @@ def test_sbom_licenses_human_readable_documentation():
 # =============================================================================
 
 def test_operator_field_manual_structure_and_coverage():
-    """Verifies Operator Field Manual (SOP-ASTRA-001) covers all mandatory operational domains."""
-    sop_path = Path("docs/SOP-ASTRA-001_Operator_Field_Manual.md")
-    assert sop_path.exists(), "docs/SOP-ASTRA-001_Operator_Field_Manual.md must exist."
+    """Verifies Operator Field Manual (SOP-ASTRO-001) covers all mandatory operational domains."""
+    sop_path = Path("docs/SOP-ASTRO-001_Operator_Field_Manual.md")
+    assert sop_path.exists(), "docs/SOP-ASTRO-001_Operator_Field_Manual.md must exist."
 
     content = sop_path.read_text(encoding="utf-8")
     
@@ -170,7 +170,7 @@ def test_operator_field_manual_structure_and_coverage():
 # =============================================================================
 
 def test_software_safety_fmea_completeness_and_bounds():
-    """Verifies Software Safety FMEA (FMEA-ASTRA-001) thoroughly evaluates all critical failure modes."""
+    """Verifies Software Safety FMEA (FMEA-ASTRO-001) thoroughly evaluates all critical failure modes."""
     fmea_path = Path("docs/FMEA_Software_Safety_Analysis.md")
     assert fmea_path.exists(), "docs/FMEA_Software_Safety_Analysis.md must exist."
 

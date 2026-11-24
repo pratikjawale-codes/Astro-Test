@@ -1,0 +1,484 @@
+"""CSV Replay acquisition source adapter."""
+
+import csv
+import hashlib
+import logging
+import shutil
+import threading
+import time
+from datetime import datetime, timezone, tzinfo
+from pathlib import Path
+from typing import Any, Callable
+
+from astro_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
+from astro_test.contracts.channel import ChannelConfig
+from astro_test.contracts.hardware import AcquisitionState, AdapterDiagnostics
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.interchange.csv_importer import CsvFormatProfile, CsvImporter, InterchangeLossReport
+
+logger = logging.getLogger("astro_test.acquisition.csv_replay")
+
+MAX_CSV_FILE_SIZE_BYTES: int = 500 * 1024 * 1024  # 500 MB safety limit
+MAX_CSV_ROW_COUNT: int = 1_000_000                # 1,000,000 row safety limit
+
+
+def compute_file_sha256(path: Path) -> str:
+    """Computes hexadecimal SHA-256 hash for file content verification."""
+    hasher = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(65536):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def archive_source_file(
+    source_path: Path | str,
+    run_id: str,
+    archive_dir: Path | str = "data/imported_sources",
+    expected_hash: str | None = None,
+) -> Path:
+    """
+    Saves a byte-for-byte controlled archival copy of the source CSV file
+    alongside its SHA-256 hash so provenance can be reconstructed.
+    If expected_hash is provided, verifies that source_path matches expected_hash
+    (e.g., matching the hash computed when replay data was loaded into memory).
+    If they differ, raises ValueError to prevent divergent provenance.
+    """
+    src_p = Path(source_path)
+    if not src_p.exists():
+        raise FileNotFoundError(f"Source file not found: {src_p}")
+    dest_dir = Path(archive_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    file_hash = compute_file_sha256(src_p)
+    if expected_hash and file_hash != expected_hash:
+        raise ValueError(
+            f"Source file content changed on disk since connection/loading: "
+            f"expected SHA-256 {expected_hash}, found {file_hash} at archive time. "
+            f"Run creation blocked to prevent provenance divergence; please reconnect or reload source."
+        )
+
+    dest_file = dest_dir / f"{run_id}_{file_hash[:12]}_{src_p.name}"
+    if dest_file.exists() and compute_file_sha256(dest_file) == file_hash:
+        logger.info("Controlled archival copy already exists: %s", dest_file)
+        return dest_file
+
+    shutil.copy2(src_p, dest_file)
+    dest_hash = compute_file_sha256(dest_file)
+    if dest_hash != file_hash:
+        dest_file.unlink(missing_ok=True)
+        raise RuntimeError("Source archival failed: SHA-256 checksum mismatch after copy")
+    logger.info("Archived controlled copy of CSV source to: %s (SHA-256: %s)", dest_file, file_hash)
+    return dest_file
+
+
+class CsvReplaySource(BaseAcquisitionSource):
+    """
+    Acquisition adapter that replays previously recorded telemetry CSV files.
+    Enforces file size and row limits, computes and retains SHA-256 hashes,
+    and handles explicit timezone mapping, encoding, and delimiter options.
+    """
+
+    MANDATORY_CSV_COLUMNS = {
+        "run_id",
+        "channel_id",
+        "sensor_id",
+        "sequence_number",
+        "source_timestamp",
+        "receive_timestamp",
+        "raw_value",
+        "raw_unit",
+        "engineering_value",
+        "engineering_unit",
+        "quality_status",
+    }
+
+    def __init__(
+        self,
+        csv_path: Path | str,
+        playback_speed: float = 1.0,
+        source_id: str = "CSV_REPLAY_01",
+        default_timezone: tzinfo = timezone.utc,
+        override_run_id: str | None = None,
+        delimiter: str = ",",
+        encoding: str = "utf-8",
+        column_mapping: dict[str, str] | None = None,
+        is_synthetic: bool = False,
+        archived_copy_path: Path | None = None,
+    ) -> None:
+        super().__init__(source_id=source_id, source_name="CSV Telemetry Replay")
+        self.csv_path = Path(csv_path)
+        self.playback_speed = playback_speed
+        self.default_timezone = default_timezone
+        self.override_run_id = override_run_id
+        self.delimiter = delimiter
+        self.encoding = encoding
+        self.column_mapping = column_mapping or {}
+        self.is_synthetic = is_synthetic
+        self.archived_copy_path = archived_copy_path
+        self.channel_configs: list[ChannelConfig] = []
+        self.loss_report: InterchangeLossReport | None = None
+        self.format_profile: CsvFormatProfile | None = None
+        self.file_hash: str | None = None
+        self.file_size_bytes: int = 0
+        self.row_count: int = 0
+        self._thread: threading.Thread | None = None
+        self._stop_event = threading.Event()
+        self._callback: Callable[[MeasurementRecord], None] | None = None
+        self._lock = threading.Lock()
+        self._rows: list[MeasurementRecord] = []
+
+    def connect(self) -> bool:
+        with self._lock:
+            if not self.csv_path.exists():
+                logger.error("CSV file not found: %s", self.csv_path)
+                self._status = SourceStatus.ERROR
+                return False
+
+            self.file_size_bytes = self.csv_path.stat().st_size
+            if self.file_size_bytes > MAX_CSV_FILE_SIZE_BYTES:
+                logger.error(
+                    "CSV file size (%d bytes) exceeds maximum limit (%d bytes)",
+                    self.file_size_bytes,
+                    MAX_CSV_FILE_SIZE_BYTES,
+                )
+                self._status = SourceStatus.ERROR
+                raise ValueError(
+                    f"CSV file exceeds maximum allowed size of {MAX_CSV_FILE_SIZE_BYTES // (1024 * 1024)} MB "
+                    f"({self.file_size_bytes / (1024 * 1024):.2f} MB)"
+                )
+
+            self.file_hash = compute_file_sha256(self.csv_path)
+            logger.info("Computed SHA-256 for replay file %s: %s", self.csv_path.name, self.file_hash)
+
+            try:
+                self._rows = self._load_and_validate_csv()
+                self.row_count = len(self._rows)
+                self._samples_emitted = 0
+                self._status = SourceStatus.CONNECTED
+                logger.info("CSV replay loaded %d records successfully (SHA-256: %s).", self.row_count, self.file_hash[:16])
+                return True
+            except Exception as exc:
+                logger.exception("Failed to parse CSV replay file: %s", exc)
+                self._status = SourceStatus.ERROR
+                return False
+
+    def reload(self) -> bool:
+        """Reloads the CSV file from disk, updates SHA-256 hash, and re-validates rows."""
+        return self.connect()
+
+    def disconnect(self) -> None:
+        self.stop_stream()
+        with self._lock:
+            self._rows.clear()
+            self._status = SourceStatus.DISCONNECTED
+
+    def start_stream(self, callback: Callable[[MeasurementRecord], None]) -> None:
+        with self._lock:
+            if self._status != SourceStatus.CONNECTED:
+                if not self.connect():
+                    raise RuntimeError(f"Cannot start replay: failed to connect to {self.csv_path}")
+
+            self._callback = callback
+            self._stop_event.clear()
+            self._status = SourceStatus.STREAMING
+            self._thread = threading.Thread(
+                target=self._replay_worker,
+                name=f"CsvReplayWorker-{self.source_id}",
+                daemon=True,
+            )
+            self._thread.start()
+
+    def stop_stream(self) -> None:
+        self._stop_event.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=1.0)
+        with self._lock:
+            if self._status == SourceStatus.STREAMING:
+                self._status = SourceStatus.CONNECTED
+
+    @property
+    def diagnostics(self) -> AdapterDiagnostics:
+        """Operational diagnostics and health status for CSV replay adapter."""
+        state_map = {
+            SourceStatus.DISCONNECTED: AcquisitionState.DISCONNECTED,
+            SourceStatus.CONNECTING: AcquisitionState.CONFIG_VALIDATED,
+            SourceStatus.CONNECTED: AcquisitionState.ARMED,
+            SourceStatus.STREAMING: AcquisitionState.ACQUIRING,
+            SourceStatus.PAUSED: AcquisitionState.ARMED,
+            SourceStatus.ERROR: AcquisitionState.ERROR,
+            SourceStatus.COMPLETED: AcquisitionState.CLOSED,
+        }
+        hash_tag = self.file_hash[:8] if self.file_hash else "UNLOADED"
+        return AdapterDiagnostics(
+            adapter_id=self.source_id,
+            device_identity_verified=True,
+            connection_state=state_map.get(self._status, AcquisitionState.DISCONNECTED),
+            read_only_capability_confirmed=True,
+            driver_version=f"CSV_PARSER_2.0_{hash_tag}",
+            firmware_version=None,
+            buffer_overrun_count=0,
+            clock_sync_status="SYNCHRONIZED_UTC",
+            eligible_for_physical_acquisition=False,
+        )
+
+    def _load_and_validate_csv(self) -> list[MeasurementRecord]:
+        # 1. Detect format profile (wide matrix vs tall normalized) with alias map support
+        profile = CsvImporter.detect_format(self.csv_path, alias_map=self.column_mapping)
+        self.format_profile = profile
+
+        # 2. If wide format, execute wide unpivoting (GAP-01)
+        if profile.is_wide:
+            effective_run_id = self.override_run_id or f"RUN-{self.csv_path.stem.upper()}"
+            records, channel_configs, loss_report = CsvImporter.unpivot_wide_csv(
+                self.csv_path,
+                profile=profile,
+                run_id=effective_run_id,
+                alias_map=self.column_mapping,
+            )
+            self.channel_configs = channel_configs
+            self.loss_report = loss_report
+            return records
+
+        # 3. Tall normalized format ingestion
+        records: list[MeasurementRecord] = []
+        with open(self.csv_path, mode="r", encoding=self.encoding, newline="") as f:
+            reader = csv.DictReader(f, delimiter=self.delimiter)
+            raw_headers = set(reader.fieldnames or [])
+            mapped_headers = set(self.column_mapping.get(h, h) for h in raw_headers)
+            missing = self.MANDATORY_CSV_COLUMNS - mapped_headers
+            if missing:
+                raise ValueError(f"CSV missing mandatory columns: {missing}")
+
+            for row_idx, raw_row in enumerate(reader, start=1):
+                if row_idx > MAX_CSV_ROW_COUNT:
+                    raise ValueError(f"CSV row count exceeds maximum allowed limit of {MAX_CSV_ROW_COUNT}")
+
+                row = {self.column_mapping.get(k, k): v for k, v in raw_row.items()}
+
+                src_ts = datetime.fromisoformat(row["source_timestamp"])
+                if src_ts.tzinfo is None:
+                    src_ts = src_ts.replace(tzinfo=self.default_timezone).astimezone(timezone.utc)
+                else:
+                    src_ts = src_ts.astimezone(timezone.utc)
+
+                rx_ts = datetime.fromisoformat(row["receive_timestamp"])
+                if rx_ts.tzinfo is None:
+                    rx_ts = rx_ts.replace(tzinfo=self.default_timezone).astimezone(timezone.utc)
+                else:
+                    rx_ts = rx_ts.astimezone(timezone.utc)
+
+                can_val = float(row["canonical_value"]) if row.get("canonical_value") is not None and row.get("canonical_value") != "" else None
+                can_unit = row.get("canonical_unit") or None
+
+                seq_orig = SequenceOrigin.IMPORT
+                if "sequence_origin" in row and row["sequence_origin"]:
+                    try:
+                        seq_orig = SequenceOrigin(row["sequence_origin"])
+                    except Exception:
+                        seq_orig = SequenceOrigin.IMPORT
+
+                rec = MeasurementRecord(
+                    run_id=row["run_id"],
+                    channel_id=row["channel_id"],
+                    sensor_id=row["sensor_id"],
+                    source_id=row.get("source_id") or self.source_id,
+                    sequence_number=int(row["sequence_number"]),
+                    sequence_origin=seq_orig,
+                    source_timestamp=src_ts,
+                    receive_timestamp=rx_ts,
+                    raw_value=float(row["raw_value"]),
+                    raw_unit=row["raw_unit"],
+                    engineering_value=float(row["engineering_value"]),
+                    engineering_unit=row["engineering_unit"],
+                    canonical_value=can_val,
+                    canonical_unit=can_unit,
+                    raw_payload_hash=self.file_hash,
+                    quality_status=int(row["quality_status"]),
+                    calibration_version=row.get("calibration_version", "CAL-V1"),
+                    acquisition_source=row.get("acquisition_source", "CSV_REPLAY"),
+                    schema_version=row.get("schema_version", "2.0.0"),
+                )
+                records.append(rec)
+        return records
+
+    @classmethod
+    def inspect_csv(
+        cls,
+        csv_path: Path | str,
+        max_preview: int = 5,
+        delimiter: str = ",",
+        encoding: str = "utf-8",
+        default_timezone: tzinfo = timezone.utc,
+        column_mapping: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Inspects and validates a CSV file without full streaming load:
+        - File size and row limit checks
+        - SHA-256 file hash computation
+        - Header schema validation with optional column mapping
+        - Full row-by-row parsing to detect malformed numeric/timestamp rows before activation
+        - First N preview rows
+        """
+        path = Path(csv_path)
+        if not path.exists():
+            return {"valid": False, "error": f"File does not exist: {path}"}
+
+        size = path.stat().st_size
+        if size > MAX_CSV_FILE_SIZE_BYTES:
+            max_mb = MAX_CSV_FILE_SIZE_BYTES // (1024 * 1024)
+            return {
+                "valid": False,
+                "error": f"File size ({size / (1024*1024):.1f} MB) exceeds maximum allowed limit ({max_mb} MB)",
+                "file_size_bytes": size,
+            }
+
+        file_hash = compute_file_sha256(path)
+        preview_rows: list[dict[str, Any]] = []
+        malformed_rows: list[dict[str, Any]] = []
+        total_rows = 0
+        col_map = column_mapping or {}
+
+        try:
+            # Check for wide-format CSV matrix first (GAP-01) with alias mapping
+            profile = CsvImporter.detect_format(path, alias_map=col_map)
+            if profile.is_wide:
+                preview_obj = CsvImporter.preview(path, profile=profile, max_rows=max_preview, alias_map=col_map)
+                return {
+                    "valid": preview_obj.is_valid,
+                    "file_hash": file_hash,
+                    "file_size_bytes": size,
+                    "headers": profile.cleaned_headers,
+                    "preview_rows": preview_obj.preview_rows,
+                    "total_rows": preview_obj.total_rows_estimated,
+                    "malformed_rows": [],
+                    "is_wide": True,
+                    "channels": profile.channel_columns,
+                    "channel_units": profile.channel_units,
+                    "estimated_sample_rate_hz": profile.estimated_sample_rate_hz,
+                    "validation_warnings": preview_obj.validation_warnings,
+                }
+
+            with open(path, mode="r", encoding=encoding, newline="") as f:
+                reader = csv.DictReader(f, delimiter=delimiter)
+                headers = reader.fieldnames or []
+                effective_headers = set(col_map.get(h, h) for h in headers)
+                missing = cls.MANDATORY_CSV_COLUMNS - effective_headers
+                if missing:
+                    return {
+                        "valid": False,
+                        "error": f"CSV missing mandatory columns: {missing}",
+                        "file_hash": file_hash,
+                        "file_size_bytes": size,
+                        "headers": headers,
+                        "missing_columns": list(missing),
+                    }
+
+                for row_idx, raw_row in enumerate(reader, start=1):
+                    total_rows += 1
+                    if total_rows > MAX_CSV_ROW_COUNT:
+                        return {
+                            "valid": False,
+                            "error": f"File exceeds maximum allowed row limit ({MAX_CSV_ROW_COUNT})",
+                            "file_hash": file_hash,
+                            "file_size_bytes": size,
+                        }
+
+                    row = {col_map.get(k, k): v for k, v in raw_row.items()}
+
+                    if len(preview_rows) < max_preview:
+                        preview_rows.append(row)
+
+                    # Validate row fields
+                    try:
+                        src_str = row.get("source_timestamp")
+                        if not src_str:
+                            raise ValueError("Missing source_timestamp")
+                        src_ts = datetime.fromisoformat(src_str)
+                        if src_ts.tzinfo is None:
+                            src_ts = src_ts.replace(tzinfo=default_timezone).astimezone(timezone.utc)
+                        else:
+                            src_ts = src_ts.astimezone(timezone.utc)
+
+                        rx_str = row.get("receive_timestamp")
+                        if not rx_str:
+                            raise ValueError("Missing receive_timestamp")
+                        rx_ts = datetime.fromisoformat(rx_str)
+                        if rx_ts.tzinfo is None:
+                            rx_ts = rx_ts.replace(tzinfo=default_timezone).astimezone(timezone.utc)
+                        else:
+                            rx_ts = rx_ts.astimezone(timezone.utc)
+
+                        int(row["sequence_number"])
+                        float(row["raw_value"])
+                        float(row["engineering_value"])
+                        int(row["quality_status"])
+                        if row.get("canonical_value") is not None and row.get("canonical_value") != "":
+                            float(row["canonical_value"])
+                    except Exception as row_exc:
+                        if len(malformed_rows) < 50:
+                            malformed_rows.append({
+                                "row_index": row_idx,
+                                "error": str(row_exc),
+                                "row_data": dict(list(raw_row.items())[:6]),
+                            })
+
+        except Exception as exc:
+            return {
+                "valid": False,
+                "error": f"Failed reading CSV: {exc}",
+                "file_hash": file_hash,
+                "file_size_bytes": size,
+            }
+
+        if malformed_rows:
+            first_err = malformed_rows[0]
+            return {
+                "valid": False,
+                "error": f"CSV preflight detected {len(malformed_rows)} malformed row(s) (Row {first_err['row_index']}: {first_err['error']})",
+                "file_hash": file_hash,
+                "file_size_bytes": size,
+                "headers": headers,
+                "total_rows": total_rows,
+                "malformed_rows": malformed_rows,
+                "preview_rows": preview_rows,
+            }
+
+        return {
+            "valid": True,
+            "file_hash": file_hash,
+            "file_size_bytes": size,
+            "headers": headers,
+            "total_rows": total_rows,
+            "preview_rows": preview_rows,
+            "malformed_rows": [],
+        }
+
+    def _replay_worker(self) -> None:
+        try:
+            for i, record in enumerate(self._rows):
+                if self._stop_event.is_set():
+                    break
+
+                if self._callback:
+                    emit_rec = record
+                    if self.override_run_id and record.run_id != self.override_run_id:
+                        emit_rec = record.model_copy(update={"run_id": self.override_run_id})
+                    self._callback(emit_rec)
+                    self._samples_emitted += 1
+
+                # If pacing is enabled and there is a next record, pause accordingly
+                if self.playback_speed > 0 and i < len(self._rows) - 1:
+                    next_rec = self._rows[i + 1]
+                    delta_s = (next_rec.source_timestamp - record.source_timestamp).total_seconds()
+                    if delta_s > 0:
+                        sleep_s = delta_s / self.playback_speed
+                        time.sleep(min(sleep_s, 1.0))
+
+            with self._lock:
+                if not self._stop_event.is_set():
+                    self._status = SourceStatus.COMPLETED
+                    logger.info("CSV replay completed. Emitted %d samples.", self._samples_emitted)
+        except Exception as exc:
+            logger.exception("Error during CSV replay streaming: %s", exc)
+            with self._lock:
+                self._status = SourceStatus.ERROR

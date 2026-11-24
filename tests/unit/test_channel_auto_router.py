@@ -5,7 +5,7 @@ Governing Specification: Problem 1 Auto-Routing & Dynamic Live Readings Display.
 
 import pytest
 
-from astra_test.analytics.channel_router import ChannelRole, ChannelRouter
+from astro_test.analytics.channel_router import ChannelRole, ChannelRouter
 
 
 def test_channel_semantic_classification():

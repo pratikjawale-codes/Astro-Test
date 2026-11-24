@@ -1,11 +1,11 @@
 """
 Master Acceptance Gate & Final Qualification Test.
-Verifies the complete unified ASTRA-TEST architecture in an end-to-end hot-fire rehearsal:
+Verifies the complete unified ASTRO-TEST architecture in an end-to-end hot-fire rehearsal:
 - Stage 1: Pre-Fire Hardware & Metrology Invariants (GUM U95, GO_FOR_HOTFIRE sweep)
 - Stage 2: Real-Time Streaming & Direct Sinks (Parquet, 50,000 samples, 0 drops, 20Hz PLC Heartbeat)
 - Stage 3: Propulsion & Instability Engines (c*, eta_c*, Isp, Chug/Buzz, 6x6 Thrust Decoupling)
 - Stage 4: Cryptographic Flight Qualification Certificate (RFC 8032 Ed25519 asymmetric PKI)
-- Stage 5: Production Database Zero-Data Integrity Audit (data/astra_telemetry.db == 0 operational rows)
+- Stage 5: Production Database Zero-Data Integrity Audit (data/astro_telemetry.db == 0 operational rows)
 """
 
 import sys

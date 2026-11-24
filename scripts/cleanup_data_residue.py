@@ -60,13 +60,13 @@ def cleanup_data_residue():
     print("[5/5] Resetting logs/ and checkpointing SQLite database...")
     logs_dir = workspace / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
-    log_file = logs_dir / "astra_test.log"
+    log_file = logs_dir / "astro_test.log"
     if log_file.exists():
         log_file.unlink()
     (logs_dir / ".gitkeep").touch()
-    print("  ✓ Cleared developer log file (logs/astra_test.log)")
+    print("  ✓ Cleared developer log file (logs/astro_test.log)")
 
-    db_file = workspace / "data" / "astra_telemetry.db"
+    db_file = workspace / "data" / "astro_telemetry.db"
     if db_file.exists():
         con = sqlite3.connect(str(db_file))
         cur = con.cursor()
@@ -80,10 +80,10 @@ def cleanup_data_residue():
         # If operational records exist (e.g. from smoke/demo tests), recreate clean pristine database
         if total_op_rows > 0:
             for ext in ["", "-wal", "-shm"]:
-                p = workspace / "data" / f"astra_telemetry.db{ext}"
+                p = workspace / "data" / f"astro_telemetry.db{ext}"
                 if p.exists():
                     p.unlink()
-            from astra_test.storage.connection import DatabaseManager
+            from astro_test.storage.connection import DatabaseManager
             mgr = DatabaseManager(db_path=str(db_file))
             mgr.close()
 

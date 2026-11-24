@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-ASTRA-TEST — Comprehensive Lecture Notes PDF Generator.
-Compiles the complete lecture on ASTRA-TEST architecture, mathematics, physics,
+ASTRO-TEST — Comprehensive Lecture Notes PDF Generator.
+Compiles the complete lecture on ASTRO-TEST architecture, mathematics, physics,
 and Astrobase integration into an authoritative, publication-grade PDF document.
 """
 
@@ -73,7 +73,7 @@ class NumberedCanvas(canvas.Canvas):
         if self._pageNumber > 1:
             self.setFont("Helvetica-Bold", 8)
             self.setFillColor(COLOR_SECONDARY)
-            self.drawString(40, page_h - 28, "ASTRA-TEST // ASTROBASE")
+            self.drawString(40, page_h - 28, "ASTRO-TEST // ASTROBASE")
             self.setFont("Helvetica", 8)
             self.setFillColor(COLOR_MUTED)
             self.drawString(165, page_h - 28, "• LECTURE NOTES: DEMYSTIFYING AEROSPACE TELEMETRY & FFSC")
@@ -91,7 +91,7 @@ class NumberedCanvas(canvas.Canvas):
 
         self.setFont("Helvetica", 8)
         self.setFillColor(COLOR_MUTED)
-        self.drawString(40, 24, "ASTRA-TEST Telemetry Suite • AstroBase Space Technologies • ISO/IEC 17025 & GUM")
+        self.drawString(40, 24, "ASTRO-TEST Telemetry Suite • AstroBase Space Technologies • ISO/IEC 17025 & GUM")
         page_str = f"Page {self._pageNumber} of {total_pages}"
         self.drawRightString(page_w - 40, 24, page_str)
 
@@ -237,7 +237,7 @@ def build_lecture_notes_pdf(output_path: Path):
     # -------------------------------------------------------------------------
     # COVER / HEADER BLOCK
     # -------------------------------------------------------------------------
-    story.append(Paragraph("Lecture Notes: Demystifying ASTRA-TEST", style_title))
+    story.append(Paragraph("Lecture Notes: Demystifying ASTRO-TEST", style_title))
     story.append(Paragraph("A Deep-Dive into Aerospace Static Test Telemetry, Physics, Mathematics & Software Logic", style_subtitle))
     story.append(HRFlowable(width="100%", thickness=2, color=COLOR_ACCENT, spaceAfter=10))
 
@@ -246,7 +246,7 @@ def build_lecture_notes_pdf(output_path: Path):
             Paragraph("<b>Instructor:</b>", style_meta_label),
             Paragraph("Lead Aerospace Data Scientist", style_meta_val),
             Paragraph("<b>Entity:</b>", style_meta_label),
-            Paragraph("ASTRA-TEST // AstroBase Space Technologies", style_meta_val),
+            Paragraph("ASTRO-TEST // AstroBase Space Technologies", style_meta_val),
         ],
         [
             Paragraph("<b>Audience:</b>", style_meta_label),
@@ -256,7 +256,7 @@ def build_lecture_notes_pdf(output_path: Path):
         ],
         [
             Paragraph("<b>Codebase:</b>", style_meta_label),
-            Paragraph("<font face='Courier'>src/astra_test/</font> (Master Architecture v2.0)", style_meta_val),
+            Paragraph("<font face='Courier'>src/astro_test/</font> (Master Architecture v2.0)", style_meta_val),
             Paragraph("<b>Standards:</b>", style_meta_label),
             Paragraph("ISO/IEC 17025, GUM Guide 98-3, RFC 8032, ASAM MDF4", style_meta_val),
         ],
@@ -292,7 +292,7 @@ def build_lecture_notes_pdf(output_path: Path):
     story.append(Paragraph(
         "If your data acquisition software drops a packet, lags by 200 milliseconds, or miscalculates the pressure oscillation inside that "
         "combustion chamber, you won't know the engine is about to tear itself apart until you see the fireball on the monitor. "
-        "This is the grand challenge that <b>ASTRA-TEST</b> (Aerospace Static Test Recording & Analysis) was built to solve. "
+        "This is the grand challenge that <b>ASTRO-TEST</b> (Aerospace Static Test Recording & Analysis) was built to solve. "
         "Today, we break down this system piece by piece: <b>what it is</b>, <b>what it offers</b>, <b>the logic and architecture behind it</b>, "
         "<b>the mathematical physics driving its algorithms</b>, and <b>its real-world industrial use cases</b>.",
         style_body
@@ -302,9 +302,9 @@ def build_lecture_notes_pdf(output_path: Path):
     # -------------------------------------------------------------------------
     # SECTION 1: THE BIG PICTURE
     # -------------------------------------------------------------------------
-    story.append(Paragraph("1. The Big Picture: What is ASTRA-TEST?", style_h1))
+    story.append(Paragraph("1. The Big Picture: What is ASTRO-TEST?", style_h1))
     story.append(Paragraph(
-        "At its core, <b>ASTRA-TEST</b> is a high-performance, real-time desktop telemetry suite and metrology workstation designed "
+        "At its core, <b>ASTRO-TEST</b> is a high-performance, real-time desktop telemetry suite and metrology workstation designed "
         "specifically for ground static testing of rocket engines, spacecraft thrusters, and turbomachinery. It bridges the physical realm "
         "of high-pressure fluids, violent combustion, and load-cell strains with the digital realm of real-time diagnostics and certified records.",
         style_body
@@ -319,7 +319,7 @@ def build_lecture_notes_pdf(output_path: Path):
     fail_reasons = [
         "<b>1. Determinism and Sub-Millisecond Latency:</b> When an acoustic combustion instability starts developing at 600 Hz, an engine can destroy itself in under 50 milliseconds. Python garbage-collection pauses or browser WebSocket rendering lags will miss the emergency abort window.",
         "<b>2. Multi-Axis Metrology Decoupling:</b> When a rocket pushes against a test stand, the structural steel flexes. A load cell measuring vertical thrust also feels artificial side forces caused by mechanical bending. You cannot read raw sensor volts; you must perform real-time linear algebraic matrix decoupling (6x6 cross-talk matrix inversion).",
-        "<b>3. Regulatory Non-Repudiation (ISO/IEC 17025 & RFC 8032):</b> In spaceflight qualification, test data is a legal artifact. If a rocket fails in flight, investigators demand mathematically verifiable proof that ground test telemetry was never edited. ASTRA-TEST cryptographically signs every dataset using Ed25519 asymmetric cryptography."
+        "<b>3. Regulatory Non-Repudiation (ISO/IEC 17025 & RFC 8032):</b> In spaceflight qualification, test data is a legal artifact. If a rocket fails in flight, investigators demand mathematically verifiable proof that ground test telemetry was never edited. ASTRO-TEST cryptographically signs every dataset using Ed25519 asymmetric cryptography."
     ]
     for r in fail_reasons:
         story.append(Paragraph(f"• {r}", style_body))
@@ -385,7 +385,7 @@ def build_lecture_notes_pdf(output_path: Path):
     story.append(PageBreak())
     story.append(Paragraph("3. The Mathematical Foundations: The Seven Pillars", style_h1))
     story.append(Paragraph(
-        "Inside ASTRA-TEST's analytics modules, data science meets physical rocket dynamics. Seven distinct mathematical pillars govern the system:",
+        "Inside ASTRO-TEST's analytics modules, data science meets physical rocket dynamics. Seven distinct mathematical pillars govern the system:",
         style_body
     ))
 
@@ -393,7 +393,7 @@ def build_lecture_notes_pdf(output_path: Path):
     story.append(Paragraph("Pillar 1: Sensor Calibration Polynomials & ADC Conversion", style_h2))
     story.append(Paragraph(
         "Sensors output analog electrical potential (volts or millivolts). To convert raw voltages <i>x</i> into physical engineering units <i>y</i>, "
-        "ASTRA-TEST applies polynomial calibration equations:",
+        "ASTRO-TEST applies polynomial calibration equations:",
         style_body
     ))
     callout_p1 = [
@@ -432,7 +432,7 @@ def build_lecture_notes_pdf(output_path: Path):
     story.append(Paragraph(
         "<i>Example:</i> If a combustion chamber vibrates at 125 Hz, but the DAQ samples at only 100 Hz, the Nyquist limit is 50 Hz. "
         "The signal aliases to |125 - 100| = 25 Hz. The software would show a gentle 25 Hz wave while the engine is actually experiencing "
-        "destructive 125 Hz acoustic tearing. ASTRA-TEST enforces hardware antialiasing filters and validates sample rates.",
+        "destructive 125 Hz acoustic tearing. ASTRO-TEST enforces hardware antialiasing filters and validates sample rates.",
         style_body
     ))
     story.append(Spacer(1, 6))
@@ -440,7 +440,7 @@ def build_lecture_notes_pdf(output_path: Path):
     # Pillar 3
     story.append(Paragraph("Pillar 3: Discrete Fourier Transform (DFT) & Welch PSD", style_h2))
     story.append(Paragraph(
-        "To identify resonant acoustic modes buried inside raw telemetry, ASTRA-TEST transforms the time-domain signal <i>x</i>[<i>n</i>] into the frequency domain <i>X</i>[<i>k</i>]:",
+        "To identify resonant acoustic modes buried inside raw telemetry, ASTRO-TEST transforms the time-domain signal <i>x</i>[<i>n</i>] into the frequency domain <i>X</i>[<i>k</i>]:",
         style_body
     ))
     callout_p3 = [
@@ -552,12 +552,12 @@ def build_lecture_notes_pdf(output_path: Path):
     story.append(Spacer(1, 10))
 
     # -------------------------------------------------------------------------
-    # SECTION 4: WHAT ASTRA-TEST HAS TO OFFER
+    # SECTION 4: WHAT ASTRO-TEST HAS TO OFFER
     # -------------------------------------------------------------------------
     story.append(PageBreak())
-    story.append(Paragraph("4. What ASTRA-TEST Has to Offer (The Feature Suite)", style_h1))
+    story.append(Paragraph("4. What ASTRO-TEST Has to Offer (The Feature Suite)", style_h1))
     story.append(Paragraph(
-        "ASTRA-TEST provides eleven dedicated operator views styled in a high-contrast AstroBase aerospace theme:",
+        "ASTRO-TEST provides eleven dedicated operator views styled in a high-contrast AstroBase aerospace theme:",
         style_body
     ))
 
@@ -645,7 +645,7 @@ def build_lecture_notes_pdf(output_path: Path):
     story.append(Paragraph(
         "• <b>The Scenario:</b> During a 20-second static hot-fire of a methane/LOX engine, ice partially obstructs a propellant feedline valve at <i>t</i> = 8.2 s.<br/>"
         "• <b>What Happens Physically:</b> Propellant flow drops, causing chamber pressure <i>P<sub>c</sub></i> to drop. The pressure drop causes fuel to rush in, triggering an acoustic chug oscillation at 22.5 Hz.<br/>"
-        "• <b>How ASTRA-TEST Responds:</b> <font face='Courier'>combustion_instability.py</font> extracts a 512-sample sliding window of dynamic pressure. The Welch PSD detects an amplitude spike of 30.18 kPa centered at 22.53 Hz. The fluctuation ratio hits 6.2% (exceeding the 5.0% safety limit). The Alarm Centre triggers an automated abort trip in under 15 milliseconds, safely shutting down the engine before the injector face melts.",
+        "• <b>How ASTRO-TEST Responds:</b> <font face='Courier'>combustion_instability.py</font> extracts a 512-sample sliding window of dynamic pressure. The Welch PSD detects an amplitude spike of 30.18 kPa centered at 22.53 Hz. The fluctuation ratio hits 6.2% (exceeding the 5.0% safety limit). The Alarm Centre triggers an automated abort trip in under 15 milliseconds, safely shutting down the engine before the injector face melts.",
         style_body
     ))
 
@@ -654,7 +654,7 @@ def build_lecture_notes_pdf(output_path: Path):
     story.append(Paragraph(
         "• <b>The Scenario:</b> A new rocket engine is placed on a test stand to verify whether its thrust vector points straight down (Z-axis).<br/>"
         "• <b>What Happens Physically:</b> The vertical load cell measures 28.7 kN. However, horizontal load cells measure raw voltages suggesting 1.2 kN of side force. Is the engine crooked, or is the test stand bending?<br/>"
-        "• <b>How ASTRA-TEST Responds:</b> <font face='Courier'>thrust_stand_decoupler.py</font> multiplies the 6-component raw voltage vector by the calibrated 6x6 decoupling matrix <b>C</b>. It separates true mechanical side force from structural cross-talk, revealing that the true side force is only 0.18 kN, producing a misalignment angle &theta; = 0.36° (within the allowable 0.5° launch envelope).",
+        "• <b>How ASTRO-TEST Responds:</b> <font face='Courier'>thrust_stand_decoupler.py</font> multiplies the 6-component raw voltage vector by the calibrated 6x6 decoupling matrix <b>C</b>. It separates true mechanical side force from structural cross-talk, revealing that the true side force is only 0.18 kN, producing a misalignment angle &theta; = 0.36° (within the allowable 0.5° launch envelope).",
         style_body
     ))
 
@@ -663,7 +663,7 @@ def build_lecture_notes_pdf(output_path: Path):
     story.append(Paragraph(
         "• <b>The Scenario:</b> Liquid nitrogen is pumped through feedlines to cool the hardware down to -180°C prior to ignition. At shutdown, high-speed valves close in 35 milliseconds.<br/>"
         "• <b>What Happens Physically:</b> Propellant traveling at 15 m/s hits closed valve gates, causing a hydraulic Joukowsky water-hammer shockwave.<br/>"
-        "• <b>How ASTRA-TEST Responds:</b> <font face='Courier'>cryogenic_engine.py</font> tracks the thermocouple chilldown rate, verifying that film-boiling has ended and the injector dome has reached -182.9°C. At cutoff, the high-rate DAQ captures the +480 kPa water-hammer pressure spike, while the material stress engine verifies that transient stress remained safely below the yield strength of the stainless-steel manifold.",
+        "• <b>How ASTRO-TEST Responds:</b> <font face='Courier'>cryogenic_engine.py</font> tracks the thermocouple chilldown rate, verifying that film-boiling has ended and the injector dome has reached -182.9°C. At cutoff, the high-rate DAQ captures the +480 kPa water-hammer pressure spike, while the material stress engine verifies that transient stress remained safely below the yield strength of the stainless-steel manifold.",
         style_body
     ))
     story.append(Spacer(1, 8))
@@ -673,7 +673,7 @@ def build_lecture_notes_pdf(output_path: Path):
     # -------------------------------------------------------------------------
     story.append(Paragraph("6. Summary: Key Takeaways for Students", style_h1))
     story.append(Paragraph(
-        "When you build software for aerospace or mission-critical industries, remember these four golden rules embodied in ASTRA-TEST:",
+        "When you build software for aerospace or mission-critical industries, remember these four golden rules embodied in ASTRO-TEST:",
         style_body
     ))
     takeaways = [
@@ -688,10 +688,10 @@ def build_lecture_notes_pdf(output_path: Path):
     story.append(Spacer(1, 10))
 
     # -------------------------------------------------------------------------
-    # SECTION 7: HOW ASTRA-TEST EMPOWERS ASTROBASE
+    # SECTION 7: HOW ASTRO-TEST EMPOWERS ASTROBASE
     # -------------------------------------------------------------------------
     story.append(PageBreak())
-    story.append(Paragraph("7. How ASTRA-TEST Directly Empowers Astrobase Space Technologies", style_h1))
+    story.append(Paragraph("7. How ASTRO-TEST Directly Empowers Astrobase Space Technologies", style_h1))
     story.append(HRFlowable(width="100%", thickness=1.5, color=COLOR_ACCENT, spaceAfter=8))
 
     # AstroBase Context Box
@@ -745,27 +745,27 @@ def build_lecture_notes_pdf(output_path: Path):
         ("1. Acoustic Instability & Chug Suppression in the FFSC Cycle",
          "In a full-flow staged combustion engine, the oxidizer-rich preburner, the fuel-rich preburner, dual turbopumps, and the main combustion chamber are coupled into a continuous, high-pressure thermodynamic loop.<br/>"
          "• <b>The Hazard:</b> If a combustion oscillation develops in the main chamber, it can back-propagate into the pre-burners through the gaseous propellant feed lines. A low-frequency chug (20 - 100 Hz) or high-frequency acoustic screech (&gt; 1,000 Hz) can destroy an 800 kN thrust chamber in under 40 milliseconds.<br/>"
-         "• <b>How ASTRA-TEST Helps:</b> The <font face='Courier'>combustion_instability.py</font> engine executes continuous Welch Power Spectral Density (PSD) decomposition on high-frequency dynamic pressure sensors. It tracks the injector stiffness ratio (Δ<i>P</i><sub>inj</sub> / <i>P<sub>c</sub></i> &ge; 15.0%), verifying that the injector pressure drop remains stiff enough to isolate chamber acoustics from pre-burner feed lines. If dynamic pressure fluctuations exceed 5.0% of steady <i>P<sub>c</sub></i>, ASTRA-TEST issues an automated abort trip in under 10 milliseconds, preventing catastrophic engine loss."),
+         "• <b>How ASTRO-TEST Helps:</b> The <font face='Courier'>combustion_instability.py</font> engine executes continuous Welch Power Spectral Density (PSD) decomposition on high-frequency dynamic pressure sensors. It tracks the injector stiffness ratio (Δ<i>P</i><sub>inj</sub> / <i>P<sub>c</sub></i> &ge; 15.0%), verifying that the injector pressure drop remains stiff enough to isolate chamber acoustics from pre-burner feed lines. If dynamic pressure fluctuations exceed 5.0% of steady <i>P<sub>c</sub></i>, ASTRO-TEST issues an automated abort trip in under 10 milliseconds, preventing catastrophic engine loss."),
 
         ("2. 800 kN Multi-Axis Thrust Decoupling at the Anantapur Stand",
          "Astrobase's Anantapur facility will test rocket engines delivering up to 800,000 Newtons (~80 tonnes) of thrust.<br/>"
          "• <b>The Hazard:</b> At 800 kN, the test stand steel structure flexes under load. A single load cell measuring vertical thrust (<i>F<sub>z</sub></i>) experiences cross-talk from stand deflection, producing artificial side forces. Furthermore, hot exhaust plumes heat the test structure, causing thermal drift in strain gauge bridges.<br/>"
-         "• <b>How ASTRA-TEST Helps:</b> The <font face='Courier'>thrust_stand_decoupler.py</font> engine applies a calibrated 6x6 decoupling matrix <b>C</b> to the 6-component bridge voltage vector: <b>F</b> = <b>C</b><sub>effective</sub> · (<b>S</b><sub>live</sub> - <b>S</b><sub>tare</sub>). It compensates for ambient temperature drift using the Temperature Coefficient of Sensitivity (TCS). It calculates the precise thrust vector misalignment angle &theta; = arctan(√(<i>F<sub>x</sub></i><sup>2</sup> + <i>F<sub>y</sub></i><sup>2</sup>) / |<i>F<sub>z</sub></i>|), proving to Astrobase flight guidance engineers whether the EVEREST engine's thrust line is centered within launch tolerance (&theta; &lt; 0.5°), or whether nozzle gimbal calibration is required."),
+         "• <b>How ASTRO-TEST Helps:</b> The <font face='Courier'>thrust_stand_decoupler.py</font> engine applies a calibrated 6x6 decoupling matrix <b>C</b> to the 6-component bridge voltage vector: <b>F</b> = <b>C</b><sub>effective</sub> · (<b>S</b><sub>live</sub> - <b>S</b><sub>tare</sub>). It compensates for ambient temperature drift using the Temperature Coefficient of Sensitivity (TCS). It calculates the precise thrust vector misalignment angle &theta; = arctan(√(<i>F<sub>x</sub></i><sup>2</sup> + <i>F<sub>y</sub></i><sup>2</sup>) / |<i>F<sub>z</sub></i>|), proving to Astrobase flight guidance engineers whether the EVEREST engine's thrust line is centered within launch tolerance (&theta; &lt; 0.5°), or whether nozzle gimbal calibration is required."),
 
         ("3. Cryogenic Methalox Chilldown & Turbopump Protection",
          "Liquid methane and liquid oxygen must be handled with extreme care before an FFSC engine can ignite.<br/>"
          "• <b>The Hazard:</b> If high-pressure turbopumps are spun up while liquid methane or LOX is still boiling inside the volutes or impellers, the resulting vapor cavitation will destroy high-speed turbopump bearings in less than a second. Additionally, rapid valve closures cause hydraulic Joukowsky water-hammer shockwaves: Δ<i>P</i><sub>hammer</sub> = &rho; · <i>a</i> · Δ<i>v</i>.<br/>"
-         "• <b>How ASTRA-TEST Helps:</b> The <font face='Courier'>cryogenic_engine.py</font> module monitors feedline thermocouples through the complete two-phase boiling regime (film boiling, transition boiling, and nucleate boiling down to -182.9°C for LOX and -161.5°C for methane). ASTRA-TEST enforces an automated 'Go-for-Chill' interlock: the hotfire ignition sequencer cannot trigger until feedline temperatures stabilize in the single-phase subcooled liquid regime. At engine cutoff, high-rate DAQ tracks the water-hammer pressure surge against material yield limits to protect expensive 3D-printed manifolds."),
+         "• <b>How ASTRO-TEST Helps:</b> The <font face='Courier'>cryogenic_engine.py</font> module monitors feedline thermocouples through the complete two-phase boiling regime (film boiling, transition boiling, and nucleate boiling down to -182.9°C for LOX and -161.5°C for methane). ASTRO-TEST enforces an automated 'Go-for-Chill' interlock: the hotfire ignition sequencer cannot trigger until feedline temperatures stabilize in the single-phase subcooled liquid regime. At engine cutoff, high-rate DAQ tracks the water-hammer pressure surge against material yield limits to protect expensive 3D-printed manifolds."),
 
         ("4. Rapid Reusability & Multi-Run Degradation Tracking",
          "Astrobase's core commercial goal is rapid reusability—flying the same rocket booster dozens of times to drastically lower launch costs.<br/>"
          "• <b>The Hazard:</b> EVEREST utilizes metal 3D-printed copper-alloy combustion liners with high-pressure regenerative cooling channels. Over repeated firings, thermal cycling and acoustic vibrations cause subtle micro-cracking, injector orifice erosion, and throat creep.<br/>"
-         "• <b>How ASTRA-TEST Helps:</b> The <font face='Courier'>run_comparison.py</font> engine performs automated multi-run overlay benchmarking (e.g. comparing Test Run 1 against Test Run 15). It tracks micro-drifts in Characteristic Velocity (<i>c</i>*) and Combustion Efficiency (&eta;<sub><i>c</i>*</sub>): <i>c</i>* = (<i>P<sub>c</sub></i> <i>A<sub>t</sub></i>) / <i>m&#775;</i><sub>total</sub>, &eta;<sub><i>c</i>*</sub> = (<i>c</i>*<sub>actual</sub> / <i>c</i>*<sub>theoretical</sub>) · 100%. A drop of even 1.5% in &eta;<sub><i>c</i>*</sub> or an unexpected shift in throat area <i>A<sub>t</sub></i> alerts engineers to nozzle throat erosion long before structural failure occurs on the test stand."),
+         "• <b>How ASTRO-TEST Helps:</b> The <font face='Courier'>run_comparison.py</font> engine performs automated multi-run overlay benchmarking (e.g. comparing Test Run 1 against Test Run 15). It tracks micro-drifts in Characteristic Velocity (<i>c</i>*) and Combustion Efficiency (&eta;<sub><i>c</i>*</sub>): <i>c</i>* = (<i>P<sub>c</sub></i> <i>A<sub>t</sub></i>) / <i>m&#775;</i><sub>total</sub>, &eta;<sub><i>c</i>*</sub> = (<i>c</i>*<sub>actual</sub> / <i>c</i>*<sub>theoretical</sub>) · 100%. A drop of even 1.5% in &eta;<sub><i>c</i>*</sub> or an unexpected shift in throat area <i>A<sub>t</sub></i> alerts engineers to nozzle throat erosion long before structural failure occurs on the test stand."),
 
         ("5. Regulatory Certification with IN-SPACe & Launch Insurers",
          "To launch an orbital rocket from Indian soil by 2028, Astrobase must qualify its propulsion systems under regulatory oversight of IN-SPACe (Indian National Space Promotion and Authorization Centre), ISRO safety boards, and global launch insurance underwriters.<br/>"
          "• <b>The Hazard:</b> Raw CSV files or spreadsheet graphs are easily modified and lack metrological traceability. Regulatory audits reject uncalibrated data or datasets without formal uncertainty budgets.<br/>"
-         "• <b>How ASTRA-TEST Helps:</b> GUM Uncertainty Budgets (ISO/IEC Guide 98-3): ASTRA-TEST's <font face='Courier'>uncertainty_engine.py</font> automatically calculates Type A statistical scatter (<i>u<sub>A</sub></i>) and Type B calibration tolerances (<i>u<sub>B</sub></i>), generating expanded uncertainty bounds (<i>U</i><sub>95%</sub>) for every certified test certificate. Cryptographic Non-Repudiation (RFC 8032 Ed25519): Every static fire dataset exported by ASTRA-TEST (<font face='Courier'>digital_signature.py</font>) is digitally signed with an asymmetric Ed25519 cryptographic key, providing IN-SPACe with mathematically unalterable proof of performance.")
+         "• <b>How ASTRO-TEST Helps:</b> GUM Uncertainty Budgets (ISO/IEC Guide 98-3): ASTRO-TEST's <font face='Courier'>uncertainty_engine.py</font> automatically calculates Type A statistical scatter (<i>u<sub>A</sub></i>) and Type B calibration tolerances (<i>u<sub>B</sub></i>), generating expanded uncertainty bounds (<i>U</i><sub>95%</sub>) for every certified test certificate. Cryptographic Non-Repudiation (RFC 8032 Ed25519): Every static fire dataset exported by ASTRO-TEST (<font face='Courier'>digital_signature.py</font>) is digitally signed with an asymmetric Ed25519 cryptographic key, providing IN-SPACe with mathematically unalterable proof of performance.")
     ]
 
     for title, desc in ab_caps:
@@ -776,7 +776,7 @@ def build_lecture_notes_pdf(output_path: Path):
     # Brand Alignment
     story.append(Paragraph("Brand & Operational Alignment", style_h2))
     story.append(Paragraph(
-        "ASTRA-TEST is not a generic off-the-shelf tool; its entire interface has been customized to the <b>AstroBase Design System</b> (astrobase.in):<br/>"
+        "ASTRO-TEST is not a generic off-the-shelf tool; its entire interface has been customized to the <b>AstroBase Design System</b> (astrobase.in):<br/>"
         "• <b>Zero Cognitive Fatigue:</b> Deep pitch-void black canvas (<font face='Courier'>#020203</font>), carbon cards (<font face='Courier'>#111111</font>), and crisp telemetry amber (<font face='Courier'>#ffb829</font>) provide maximum visual contrast in high-stress bunker environments during 24-hour test campaigns.<br/>"
         "• <b>Industrial Monospace Precision:</b> Strict 1px hairline grids and monospace numeric readouts give test engineers instant, unambiguous legibility across multi-monitor control arrays.",
         style_body
@@ -788,7 +788,7 @@ def build_lecture_notes_pdf(output_path: Path):
     ab_table_data = [
         [
             Paragraph("<b>Astrobase Engineering Need</b>", style_table_header),
-            Paragraph("<b>How ASTRA-TEST Solves It</b>", style_table_header),
+            Paragraph("<b>How ASTRO-TEST Solves It</b>", style_table_header),
         ],
         [
             Paragraph("<b>Full-Flow Staged Combustion Safety</b>", style_table_cell),
@@ -826,7 +826,7 @@ def build_lecture_notes_pdf(output_path: Path):
     # Concluding Sentence
     story.append(HRFlowable(width="100%", thickness=1, color=COLOR_ACCENT, spaceAfter=8))
     story.append(Paragraph(
-        "<b>By deploying ASTRA-TEST, Astrobase Space Technologies bridges the gap between hardware engineering and mission control—giving their team the mathematical precision, deterministic speed, and regulatory assurance needed to bring the EVEREST engine to orbital flight by 2028.</b>",
+        "<b>By deploying ASTRO-TEST, Astrobase Space Technologies bridges the gap between hardware engineering and mission control—giving their team the mathematical precision, deterministic speed, and regulatory assurance needed to bring the EVEREST engine to orbital flight by 2028.</b>",
         style_body_bold
     ))
 
@@ -835,5 +835,5 @@ def build_lecture_notes_pdf(output_path: Path):
     print(f"Successfully generated PDF: {output_path}")
 
 if __name__ == "__main__":
-    out_pdf = Path("reports/manual/ASTRA_TEST_Lecture_Notes_Demystifying_AstroBase.pdf")
+    out_pdf = Path("reports/manual/ASTRO_TEST_Lecture_Notes_Demystifying_AstroBase.pdf")
     build_lecture_notes_pdf(out_pdf)

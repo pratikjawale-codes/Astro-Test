@@ -13,8 +13,8 @@ import pytest
 import numpy as np
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.modal_gvt_engine import ModalGVTDiagnosticEngine
-from astra_test.contracts.modal_gvt import (
+from astro_test.analytics.modal_gvt_engine import ModalGVTDiagnosticEngine
+from astro_test.contracts.modal_gvt import (
     FRFEstimatorType,
     FRFSpectrumData,
     GVTInspectionReport,
@@ -22,8 +22,8 @@ from astra_test.contracts.modal_gvt import (
     ModalDampingMethod,
     StructuralModalPole,
 )
-from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig
-from astra_test.ui.widgets.modal_gvt_inspector import ModalGVTInspectorWidget
+from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+from astro_test.ui.widgets.modal_gvt_inspector import ModalGVTInspectorWidget
 
 
 @pytest.fixture(scope="session")

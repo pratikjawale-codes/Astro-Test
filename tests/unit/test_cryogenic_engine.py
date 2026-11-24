@@ -13,7 +13,7 @@ import math
 import numpy as np
 import pytest
 
-from astra_test.contracts.cryogenic import (
+from astro_test.contracts.cryogenic import (
     CallendarVanDusenConfig,
     ChilldownPhase,
     ChilldownStatus,
@@ -21,7 +21,7 @@ from astra_test.contracts.cryogenic import (
     RTDModelType,
     RTDTemperatureResult,
 )
-from astra_test.analytics.cryogenic_engine import CryogenicEngine
+from astro_test.analytics.cryogenic_engine import CryogenicEngine
 
 
 class TestCryogenicEngine:

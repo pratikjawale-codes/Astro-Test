@@ -18,17 +18,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import pytest
 
-from astra_test.acquisition.csv_replay_source import CsvReplaySource
-from astra_test.acquisition.ingestion_pipeline import IngestionPipeline
-from astra_test.acquisition.simulator_source import SimulatorSource
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.fault import FaultConfig, FaultType
-from astra_test.contracts.hardware import AcquisitionState, AdapterDiagnostics
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityFlag, QualityStatus
-from astra_test.simulator.deterministic_simulator import DeterministicSimulator
-from astra_test.validation.validation_engine import ValidationEngine
-from astra_test.validation.validation_policy import ValidationPolicy
+from astro_test.acquisition.csv_replay_source import CsvReplaySource
+from astro_test.acquisition.ingestion_pipeline import IngestionPipeline
+from astro_test.acquisition.simulator_source import SimulatorSource
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.fault import FaultConfig, FaultType
+from astro_test.contracts.hardware import AcquisitionState, AdapterDiagnostics
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityFlag, QualityStatus
+from astro_test.simulator.deterministic_simulator import DeterministicSimulator
+from astro_test.validation.validation_engine import ValidationEngine
+from astro_test.validation.validation_policy import ValidationPolicy
 
 
 # -----------------------------------------------------------------------------

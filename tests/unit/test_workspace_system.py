@@ -1,6 +1,6 @@
 """Comprehensive Verification Suite for Modular Workspace & 12-Widget System.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002, Section 12.
+Governing Specification: ASTRO-MASTER-PY-DAQ-002, Section 12.
 Requirements:
 - REQ-UI-001: Versioned JSON workspaces, 12-widget catalog, channel ID binding,
   decoupled UI rendering, and layout persistence.
@@ -11,16 +11,16 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.workspace import (
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.workspace import (
     WidgetCatalogType,
     WidgetConfig,
     WidgetPosition,
     WorkspaceConfig,
     get_default_workspaces,
 )
-from astra_test.ui.widgets import (
+from astro_test.ui.widgets import (
     BaseWorkspaceWidget,
     BarThermometerWidget,
     CalibrationInspectorWidget,
@@ -37,8 +37,8 @@ from astra_test.ui.widgets import (
     XYPlotWidget,
     WIDGET_REGISTRY,
 )
-from astra_test.ui.workspace.workspace_manager import WorkspaceManager
-from astra_test.ui.workspace.workspace_view import WorkspaceView, AddWidgetDialog
+from astro_test.ui.workspace.workspace_manager import WorkspaceManager
+from astro_test.ui.workspace.workspace_view import WorkspaceView, AddWidgetDialog
 
 
 # -----------------------------------------------------------------------------

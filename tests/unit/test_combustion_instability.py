@@ -14,13 +14,13 @@ import math
 import numpy as np
 import pytest
 
-from astra_test.contracts.combustion_instability import (
+from astro_test.contracts.combustion_instability import (
     CombustionInstabilityConfig,
     CombustionInstabilityReport,
     InstabilityRegime,
     InstabilitySeverity,
 )
-from astra_test.analytics.combustion_instability import CombustionInstabilityEngine
+from astro_test.analytics.combustion_instability import CombustionInstabilityEngine
 
 
 class TestCombustionInstabilityEngine:

@@ -1,6 +1,6 @@
 """Unit and integration test suite for Phase 4: Safety Watchdog & External Hardware PLC Interface.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 7).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 7).
 Requirements:
 - REQ-SAFE-001: Passive Supervisory Only, Zero Actuator Authority, Safety PLC Watchdog Heartbeat & Physical E-Stop
 - REQ-SAFE-002: Advisory-Only Data Acquisition Boundary & Supervisory Redline Latency < 5ms
@@ -11,11 +11,11 @@ from pathlib import Path
 import time
 import pytest
 
-from astra_test.alarms.alarm_engine import AlarmEngine
-from astra_test.contracts.alarm_rule import get_default_alarm_rules
-from astra_test.contracts.measurement import MeasurementRecord, QualityStatus
-from astra_test.contracts.run import RunState
-from astra_test.safety import (
+from astro_test.alarms.alarm_engine import AlarmEngine
+from astro_test.contracts.alarm_rule import get_default_alarm_rules
+from astro_test.contracts.measurement import MeasurementRecord, QualityStatus
+from astro_test.contracts.run import RunState
+from astro_test.safety import (
     EmergencyStopMonitor,
     EStopDigitalSource,
     EStopState,
@@ -27,7 +27,7 @@ from astra_test.safety import (
     RedlineSafetyValidator,
     SafetyPlcWatchdog,
 )
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
 
 
 def test_plc_heartbeat_packet_binary_serialization():
@@ -41,7 +41,7 @@ def test_plc_heartbeat_packet_binary_serialization():
     raw = pkt.pack()
 
     assert len(raw) == 60
-    assert raw[:8] == b"ASTRA_HB"
+    assert raw[:8] == b"ASTRO_HB"
 
     # Unpack valid packet
     unpacked = PlcHeartbeatPacket.unpack(raw)
@@ -88,7 +88,7 @@ def test_plc_heartbeat_emitter_and_watchdog_timeout():
         assert watchdog.abort_tripped is False
         assert len(abort_events) == 0
 
-        # Simulate AstraBase crash / stall: stop emitter
+        # Simulate AstroBase crash / stall: stop emitter
         emitter.stop()
 
         # Wait past 150ms timeout

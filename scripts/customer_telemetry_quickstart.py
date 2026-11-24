@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ASTRA-TEST — Customer Telemetry Ingestion & Metrology Quickstart.
+ASTRO-TEST — Customer Telemetry Ingestion & Metrology Quickstart.
 
 Governing Standards:
 - RFC 8032 (Ed25519 PKI Asymmetric Cryptographic Non-Repudiation)
@@ -26,7 +26,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 
 # Configure clean console logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-logger = logging.getLogger("astra_test.customer_quickstart")
+logger = logging.getLogger("astro_test.customer_quickstart")
 
 
 def demo_parquet_ingestion(parquet_path: Path) -> dict:
@@ -170,8 +170,8 @@ def main() -> int:
         logger.warning("Sample CSV file not found at: %s", csv_file)
 
     # 3. Cryptographic Signature Verification
-    cert_file = workspace / "reports" / "qualification_rehearsal" / "ASTRA_Flight_Qualification_Certificate.json"
-    sig_file = workspace / "reports" / "qualification_rehearsal" / "ASTRA_Flight_Qualification_Certificate.sig.json"
+    cert_file = workspace / "reports" / "qualification_rehearsal" / "ASTRO_Flight_Qualification_Certificate.json"
+    sig_file = workspace / "reports" / "qualification_rehearsal" / "ASTRO_Flight_Qualification_Certificate.sig.json"
     if cert_file.is_file() and sig_file.is_file():
         verified = demo_ed25519_signature_verification(cert_file, sig_file)
         if not verified:

@@ -1,4 +1,4 @@
-"""Comprehensive verification suite for ASTRA-TEST data contracts.
+"""Comprehensive verification suite for ASTRO-TEST data contracts.
 
 Verifies:
 - Requirements traceability
@@ -14,7 +14,7 @@ Verifies:
 from datetime import date, datetime, timezone
 import pytest
 
-from astra_test.contracts import (
+from astro_test.contracts import (
     AcquisitionState,
     AdapterDiagnostics,
     BridgeTopology,

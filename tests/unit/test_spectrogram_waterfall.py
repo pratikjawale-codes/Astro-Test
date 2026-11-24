@@ -14,17 +14,17 @@ import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.spectrogram_engine import SpectrogramEngine
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.spectrogram import (
+from astro_test.analytics.spectrogram_engine import SpectrogramEngine
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.spectrogram import (
     SpectrogramColorMap,
     SpectrogramConfig,
     SpectrogramSlice,
     SpectrogramWindowType,
 )
-from astra_test.contracts.workspace import WidgetCatalogType, WidgetConfig, WidgetPosition
-from astra_test.ui.widgets.spectrogram_waterfall import SpectrogramWaterfallWidget
+from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig, WidgetPosition
+from astro_test.ui.widgets.spectrogram_waterfall import SpectrogramWaterfallWidget
 
 
 @pytest.fixture

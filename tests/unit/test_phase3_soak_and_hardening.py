@@ -1,6 +1,6 @@
 """Unit and integration test suite for Phase 3: Long-Duration Soak, Stress & OS Hardening.
 
-Governing Specification: ASTRA-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 6).
+Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 6).
 Requirements:
 - REQ-PERF-003: Continuous Endurance Soak & Jitter < 0.1ms
 - REQ-OS-001: Windows OS Real-Time Hardening, Priority Elevation & Sleep Lock
@@ -13,12 +13,12 @@ from pathlib import Path
 import tempfile
 import pytest
 
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.manifest_service import ManifestService
-from astra_test.storage.recovery_service import CrashRecoveryService
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.system.os_hardening import (
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.manifest_service import ManifestService
+from astro_test.storage.recovery_service import CrashRecoveryService
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.system.os_hardening import (
     HIGH_PRIORITY_CLASS,
     NORMAL_PRIORITY_CLASS,
     RealTimeArmedSession,
@@ -28,8 +28,8 @@ from astra_test.system.os_hardening import (
     prevent_system_sleep,
     set_realtime_priority,
 )
-from astra_test.testing.soak_harness import EnduranceSoakHarness, SoakTestConfig
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.testing.soak_harness import EnduranceSoakHarness, SoakTestConfig
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
 
 
 def test_windows_os_realtime_hardening_api():
@@ -126,10 +126,10 @@ def test_endurance_soak_harness_execution():
 def test_ui_signals_thread_safety_queued_connection():
     """Verify MainWindow binds cross-thread coordinator signals with Qt.ConnectionType.QueuedConnection."""
     from PySide6.QtCore import Qt
-    from astra_test.ui.main_window import MainWindow
+    from astro_test.ui.main_window import MainWindow
 
     # Check source code inspection to verify strict QueuedConnection binding
-    source_path = Path("src/astra_test/ui/main_window.py")
+    source_path = Path("src/astro_test/ui/main_window.py")
     code = source_path.read_text(encoding="utf-8")
 
     assert "Qt.ConnectionType.QueuedConnection" in code

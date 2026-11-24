@@ -17,15 +17,15 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.alarms.alarm_engine import AlarmEngine
-from astra_test.contracts.alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
-from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityFlag, QualityStatus
-from astra_test.contracts.run import RunState
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.alarms.alarm_engine import AlarmEngine
+from astro_test.contracts.alarm_rule import AlarmRule, AlarmRuleType, get_default_alarm_rules
+from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityFlag, QualityStatus
+from astro_test.contracts.run import RunState
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
 
 
 def _create_sample(

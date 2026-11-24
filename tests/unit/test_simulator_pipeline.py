@@ -22,16 +22,16 @@ import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.fault import FaultConfig, FaultType
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.simulator.deterministic_simulator import DeterministicSimulator
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.views.ml_advisory_view import MLAdvisoryView
-from astra_test.ui.views.run_comparison_view import RunComparisonView
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.fault import FaultConfig, FaultType
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.simulator.deterministic_simulator import DeterministicSimulator
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.views.ml_advisory_view import MLAdvisoryView
+from astro_test.ui.views.run_comparison_view import RunComparisonView
 
 
 @pytest.fixture(scope="session")

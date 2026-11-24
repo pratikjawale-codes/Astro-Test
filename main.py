@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ASTRA-TEST — Independent DAQ Telemetry & Advisory Monitoring Desktop Application.
+"""ASTRO-TEST — Independent DAQ Telemetry & Advisory Monitoring Desktop Application.
 
 Root-level application launcher (AstroBase).
 Allows launching the desktop application directly from the root project directory:
@@ -12,7 +12,7 @@ Options:
 import sys
 from pathlib import Path
 
-# Ensure 'src' directory is in sys.path so 'astra_test' package can be imported directly
+# Ensure 'src' directory is in sys.path so 'astro_test' package can be imported directly
 _ROOT_DIR = Path(__file__).resolve().parent
 _SRC_DIR = _ROOT_DIR / "src"
 if str(_SRC_DIR) not in sys.path:
@@ -20,15 +20,15 @@ if str(_SRC_DIR) not in sys.path:
 
 from PySide6.QtWidgets import QApplication
 
-from astra_test.config.logging_config import setup_logging
-from astra_test.ui.main_window import MainWindow
+from astro_test.config.logging_config import setup_logging
+from astro_test.ui.main_window import MainWindow
 
 
 def main() -> int:
     """Main application bootstrap function."""
     logger = setup_logging()
     logger.info("=" * 70)
-    logger.info("ASTRA-TEST (AstroBase) Telemetry & Advisory Monitoring System")
+    logger.info("ASTRO-TEST (AstroBase) Telemetry & Advisory Monitoring System")
     logger.info("Initializing application from root launcher: %s", Path(__file__).resolve())
     logger.info("=" * 70)
 
@@ -36,7 +36,7 @@ def main() -> int:
     if app is None:
         app = QApplication(sys.argv)
 
-    app.setApplicationName("ASTRA-TEST")
+    app.setApplicationName("ASTRO-TEST")
     app.setApplicationVersion("0.1.0")
     app.setOrganizationName("AstroBase Prototype")
 

@@ -12,13 +12,13 @@ from datetime import datetime, timezone
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.analytics.channel_router import ChannelRole
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.workspace import WidgetConfig, WidgetCatalogType
-from astra_test.ui.views.operations_view import OperationsOverviewView
-from astra_test.ui.views.live_monitoring_view import LiveMonitoringView
-from astra_test.ui.widgets.rocket_overview import RocketOverviewWidget
+from astro_test.analytics.channel_router import ChannelRole
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.workspace import WidgetConfig, WidgetCatalogType
+from astro_test.ui.views.operations_view import OperationsOverviewView
+from astro_test.ui.views.live_monitoring_view import LiveMonitoringView
+from astro_test.ui.widgets.rocket_overview import RocketOverviewWidget
 
 
 def test_operations_overview_auto_routing(qapp):

@@ -1,5 +1,5 @@
 """
-CycloneDX v1.5 SBOM Generator & License Compliance Auditor for ASTRA-TEST.
+CycloneDX v1.5 SBOM Generator & License Compliance Auditor for ASTRO-TEST.
 Governing Requirements: REQ-SEC-001, REQ-REL-001, Phase 8.2.
 """
 
@@ -64,14 +64,14 @@ def generate_sbom() -> tuple[dict, list[dict]]:
             "nidaqmx": "National Instruments DAQmx read-only driver",
             "cryptography": "RFC 8032 Ed25519 digital signature PKI",
             "cffi": "C Foreign Function Interface for native crypto",
-            "astra-test": "Primary DAQ & Telemetry Application",
+            "astro-test": "Primary DAQ & Telemetry Application",
         }
         
         purpose = purposes.get(name.lower(), "Transitive runtime dependency")
         compliance = "Permitted (Dynamic Linkage)" if "LGPL" in lic_name else "Permitted (Permissive)"
         
         comp_entry = {
-            "type": "application" if name == "astra-test" else "library",
+            "type": "application" if name == "astro-test" else "library",
             "name": name,
             "version": version,
             "purl": f"pkg:pypi/{name.lower()}@{version}",
@@ -100,10 +100,10 @@ def generate_sbom() -> tuple[dict, list[dict]]:
         "metadata": {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "component": {
-                "name": "astra-test",
+                "name": "astro-test",
                 "version": "0.1.0",
                 "type": "application",
-                "description": "ASTRA-TEST Industrial DAQ Telemetry & Monitoring Workstation"
+                "description": "ASTRO-TEST Industrial DAQ Telemetry & Monitoring Workstation"
             }
         },
         "components": components
@@ -122,12 +122,12 @@ def main():
     
     print("[2/2] Generating docs/SBOM_LICENSES.md inventory...")
     md_lines = [
-        "# ASTRA-TEST — Software Bill of Materials (SBOM) & License Inventory",
+        "# ASTRO-TEST — Software Bill of Materials (SBOM) & License Inventory",
         "",
-        "**Document ID:** SBOM-ASTRA-001  ",
+        "**Document ID:** SBOM-ASTRO-001  ",
         "**Version:** 1.0.0-RELEASE  ",
         "**Date:** 23 November 2026  ",
-        "**Governing Specification:** `ASTRA_TEST_Development_Ready_Master_Specification_v2.0.pdf` (Section 15, Section 18, `REQ-SEC-001`)  ",
+        "**Governing Specification:** `ASTRO_TEST_Development_Ready_Master_Specification_v2.0.pdf` (Section 15, Section 18, `REQ-SEC-001`)  ",
         "**Format Standard:** CycloneDX v1.5 JSON (`docs/sbom_cyclonedx.json`) & Markdown Human-Readable Summary  ",
         "**Compliance Review:** Permissive & LGPL-compatible; zero viral copyleft / GPL-v3 non-permissive contamination.  ",
         "",
@@ -135,13 +135,13 @@ def main():
         "",
         "## 1. Executive Summary & Legal Compliance",
         "",
-        "ASTRA-TEST is packaged as a Python-first desktop engineering platform. In accordance with `REQ-SEC-001`, all direct and transitive third-party dependencies are inventoried, version-pinned, and audited for license compliance.",
+        "ASTRO-TEST is packaged as a Python-first desktop engineering platform. In accordance with `REQ-SEC-001`, all direct and transitive third-party dependencies are inventoried, version-pinned, and audited for license compliance.",
         "",
         "### Compliance Invariants",
         "* **Zero GPL-v3 Viral Contamination:** All runtime libraries use permissive licenses (MIT, BSD-3-Clause, Apache-2.0, Python Software Foundation License) or dynamic linking-compliant LGPL (PySide6 under LGPLv3 dynamic shared object linkage).",
         "* **Cryptographic PKI Integrity:** RFC 8032 Ed25519 report signing via `cryptography` (Apache 2.0 / BSD dual licensed).",
         "* **Offline Deployment Reproducibility:** No dependency attempts unauthenticated network egress or cloud telemetry calls during acquisition, processing, or UI dispatch.",
-        "* **Hermetic Python Packaging:** Built via `hatchling` into standalone wheel (`dist/astra_test-0.1.0-py3-none-any.whl`) and standalone PyInstaller runtime (`dist/standalone/ASTRA-TEST/`).",
+        "* **Hermetic Python Packaging:** Built via `hatchling` into standalone wheel (`dist/astro_test-0.1.0-py3-none-any.whl`) and standalone PyInstaller runtime (`dist/standalone/ASTRO-TEST/`).",
         "",
         "---",
         "",

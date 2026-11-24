@@ -16,27 +16,27 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 
-from astra_test.acquisition.csv_replay_source import (
+from astro_test.acquisition.csv_replay_source import (
     CsvReplaySource,
     MAX_CSV_FILE_SIZE_BYTES,
     MAX_CSV_ROW_COUNT,
     compute_file_sha256,
 )
-from astra_test.acquisition.ingestion_pipeline import IngestionPipeline
-from astra_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
-from astra_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astra_test.contracts.quality_status import QualityFlag, QualityStatus
-from astra_test.contracts.run import RunState, TestRunRecord
-from astra_test.contracts.unit import CanonicalQuantity
-from astra_test.services.unit_service import UnitService
-from astra_test.simulator.deterministic_simulator import DeterministicSimulator
-from astra_test.contracts.annotation import RunAnnotation
-from astra_test.storage.connection import DatabaseManager
-from astra_test.storage.repository import TelemetryRepository
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
-from astra_test.ui.views.acquisition_setup_view import AcquisitionSetupView
-from astra_test.ui.views.ml_advisory_view import MLAdvisoryView
-from astra_test.validation.validation_engine import ValidationEngine
+from astro_test.acquisition.ingestion_pipeline import IngestionPipeline
+from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
+from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.quality_status import QualityFlag, QualityStatus
+from astro_test.contracts.run import RunState, TestRunRecord
+from astro_test.contracts.unit import CanonicalQuantity
+from astro_test.services.unit_service import UnitService
+from astro_test.simulator.deterministic_simulator import DeterministicSimulator
+from astro_test.contracts.annotation import RunAnnotation
+from astro_test.storage.connection import DatabaseManager
+from astro_test.storage.repository import TelemetryRepository
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.ui.views.acquisition_setup_view import AcquisitionSetupView
+from astro_test.ui.views.ml_advisory_view import MLAdvisoryView
+from astro_test.validation.validation_engine import ValidationEngine
 
 
 # ==============================================================================
@@ -304,7 +304,7 @@ def test_csv_replay_enforces_max_size_limit(tmp_path: Path, monkeypatch: pytest.
     csv_file.write_text("dummy" * 10)  # 50 bytes
 
     # Mock file size limit to 10 bytes
-    import astra_test.acquisition.csv_replay_source as csv_mod
+    import astro_test.acquisition.csv_replay_source as csv_mod
     monkeypatch.setattr(csv_mod, "MAX_CSV_FILE_SIZE_BYTES", 10)
 
     source = CsvReplaySource(csv_file)

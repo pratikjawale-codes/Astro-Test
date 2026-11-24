@@ -1,10 +1,10 @@
-# ASTRA-TEST — System Architecture & Component Design
+# ASTRO-TEST — System Architecture & Component Design
 
-**Document ID:** ARCH-ASTRA-002  
+**Document ID:** ARCH-ASTRO-002  
 **Version:** 2.0.0-FREEZE  
 **Status:** APPROVED SYSTEM ARCHITECTURE  
 **Date:** 21 November 2026  
-**Governing Specification:** ASTRA_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
+**Governing Specification:** ASTRO_TEST_Development_Ready_Master_Specification_v2.0 (Doc ID: `ASTRO-MASTER-PY-DAQ-002`)  
 **Lead Architect:** Lead Software Architect & Systems Engineer  
 **Project Owner:** Pratik Jawale  
 
@@ -12,7 +12,7 @@
 
 ## 1. Architectural Principles & Invariants
 
-ASTRA-TEST is architected as an offline-first Windows 11 x64 desktop modular monolith. It is governed by six immutable architectural invariants:
+ASTRO-TEST is architected as an offline-first Windows 11 x64 desktop modular monolith. It is governed by six immutable architectural invariants:
 
 1. **Strict Read-Only Acquisition Boundary (REQ-SAFE-001, REQ-SAFE-002):**  
    The application is strictly passive. No actuator, valve, relay, ignition, motor, or physical equipment control commands exist in code, UI, or plugin APIs. All alarm events and ML indicators are strictly advisory monitoring notices.
@@ -191,13 +191,13 @@ flowchart TD
     HARDWARE --- MODULES
     MODULES --> DLL
     WRAPPER --> AI_ONLY
-    AI_ONLY --> INGEST_PIPE["ASTRA-TEST Ingestion Pipeline"]
+    AI_ONLY --> INGEST_PIPE["ASTRO-TEST Ingestion Pipeline"]
 ```
 
 ### Read-Only Protocol Definition:
 ```python
 from typing import Protocol, Optional
-from astra_test.domain.entities import (
+from astro_test.domain.entities import (
     DeviceDescriptor, ConnectionInfo, DeviceCapabilities,
     InputConfiguration, AppliedConfiguration, SampleChunkContract,
     DeviceDiagnostics

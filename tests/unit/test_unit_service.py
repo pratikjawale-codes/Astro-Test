@@ -9,12 +9,12 @@ Verifies:
 import math
 import pytest
 
-from astra_test.contracts.unit import (
+from astro_test.contracts.unit import (
     CanonicalQuantity,
     PressureReference,
     TemperatureSemantic,
 )
-from astra_test.services.unit_service import (
+from astro_test.services.unit_service import (
     DimensionalityError,
     InvalidUnitError,
     NonFiniteValueError,

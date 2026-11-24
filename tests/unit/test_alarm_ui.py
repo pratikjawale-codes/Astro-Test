@@ -8,14 +8,14 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astra_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
-from astra_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
-from astra_test.contracts.measurement import MeasurementRecord
-from astra_test.contracts.quality_status import QualityStatus
-from astra_test.contracts.run import RunState
-from astra_test.ui.main_window import MainWindow
-from astra_test.ui.telemetry_coordinator import TelemetryCoordinator
-from astra_test.ui.views.alarm_centre_view import AlarmCentreView
+from astro_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
+from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityStatus
+from astro_test.contracts.run import RunState
+from astro_test.ui.main_window import MainWindow
+from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+from astro_test.ui.views.alarm_centre_view import AlarmCentreView
 
 
 def _make_sample(
