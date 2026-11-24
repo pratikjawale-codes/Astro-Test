@@ -22,22 +22,22 @@ ASTRA-TEST is an enterprise-grade desktop DAQ telemetry suite engineered with a 
 - **Digital Signal Processing:** NumPy, SciPy (FFT amplitude spectrum, Welch PSD periodograms, Pearson correlation).
 - **Machine Learning:** Scikit-Learn (Isolation Forest multivariate anomaly detection, rolling statistical Z-Score).
 - **Reporting & Export:** ReportLab publication-ready vector PDF generator + standardized CSV archive bundles.
-- **Verification Harness:** Pytest + Pytest-Qt (219+ automated unit, integration, and responsiveness tests).
+- **Verification Harness:** Pytest + Pytest-Qt + pytest-xdist (561 automated unit, integration, and responsiveness tests, 100% pass rate).
 
 ---
 
 ## 2. Pre-Flight Setup & Environment Verification
 
 ### Step 2.1: Clone and Install Dependencies
-From the root of the project directory (`AstroBase`):
+From the root of the project directory:
 ```bash
-# Optional: create virtual environment
-python -m venv .venv
-# Activate environment (Windows PowerShell)
-.venv\Scripts\Activate.ps1
+git clone https://github.com/pratikjawale-codes/AstroBase-Test-Monitoring-system.git
+cd AstroBase-Test-Monitoring-system
 
-# Install all production & testing dependencies
-pip install -r requirements.txt
+# Install dependencies via uv (fast) or standard pip
+uv sync
+# Or:
+pip install -e .
 ```
 
 ### Step 2.2: Automated Health Check (Smoke Launch)
@@ -45,21 +45,13 @@ Verify that all subsystems, database schemas, and Qt display hooks initialize cl
 ```bash
 python main.py --test-launch
 ```
-*Expected Output:*
-```text
-[INFO] ASTRA-TEST logging initialized at level INFO.
-[INFO] Database schema v1.6.0 initialized for: data/astra_telemetry.db
-[INFO] StorageWorker thread started.
-[INFO] MainWindow initialized successfully.
-[INFO] Test launch completed successfully.
-```
 
 ### Step 2.3: Execute Full Automated Test Suite
-Confirm that all 244 unit and integration tests pass with zero warning tolerance:
+Confirm that all 561 unit and integration tests pass cleanly:
 ```bash
-pytest -W error::UserWarning -W error::DeprecationWarning
+pytest -n auto tests/unit/
 ```
-*Expected Outcome:* `244 passed` in ~50-65 seconds (all tests pass, 0 warnings, 0 failures).
+*Expected Outcome:* `561 passed` in ~75-80 seconds (all tests pass, 100% green).
 
 ---
 

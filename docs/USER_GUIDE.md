@@ -74,7 +74,17 @@ The desktop application features 11 formal views accessible from the primary sid
 
 ### 2.5 Crash Recovery Procedures
 If the host workstation experiences unexpected power loss or process termination:
-1. Re-launch ASTRA-TEST: `uv run python main.py`
+1. Re-launch ASTRA-TEST: `astra-test` (or `python main.py`)
 2. `CrashRecoveryService` executes automatically during startup.
 3. Interrupted runs are detected from SQLite WAL, marked as `ABORTED`, and durable recovery journals are written.
 4. All telemetry persisted up to the last transaction commit is 100% preserved.
+
+### 2.6 External DAQ Ingestion & Test Stand Aliasing
+1. Navigate to **Acquisition Setup** (`Ctrl+3`).
+2. Under **CSV Telemetry Replay & Ingestion**:
+   - Click **Browse** and select any external CSV recording up to **500 MB** and **1,000,000 rows**.
+   - Select the test stand in the **Alias Profile** dropdown (e.g. `EVEREST_BAY_3_HOTFIRE`).
+   - Click **Inspect CSV**: Review the SHA-256 hash, verified row count, and any Advisory Warnings (Synthetic Clock Reconstruction or Nyquist Acoustic Limits).
+3. Click **Activate CSV Replay Source** to configure the coordinator for live playback.
+4. For ultra-high-rate telemetry ($10\text{ kHz}$ to $100\text{ kHz}$), use the **Min-Max Envelope Decimator** (`envelope_decimator.py`) to guarantee 100% peak capture of acoustic shockwaves and water-hammer spikes.
+5. Refer to `reports/ASTRA_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf` (SOP-ASTRA-001) for detailed test stand operating procedures.

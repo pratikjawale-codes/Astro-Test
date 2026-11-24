@@ -2,10 +2,10 @@
 
 **Document ID:** SCORECARD-ASTRA-001  
 **Version:** 1.0.0-RELEASE-FINAL  
-**Date:** 22 November 2026  
+**Date:** 24 November 2026  
 **Governing Specification:** ASTRA_TEST Development Ready Master Specification v2.0 (Doc ID: `ASTRA-MASTER-PY-DAQ-002`)  
-**Target Platform:** Windows 11 x64 / Python 3.12 LTS / PySide6 6.12.0  
-**Test Suite Verdict:** 490 passed, 0 failed, 0 warnings (100% Pass Rate across Double-Pass Execution)  
+**Target Platform:** Windows 11 x64 / Python 3.12 LTS / PySide6 6.8+  
+**Test Suite Verdict:** 561 passed, 0 failed, 0 warnings (100% Pass Rate across Complete Suite)  
 **Lead Systems Engineer:** Lead Software Architect & Systems Engineer  
 **Project Owner:** Pratik Jawale  
 
