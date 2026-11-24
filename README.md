@@ -9,6 +9,7 @@
 [![Database: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20(0%20Residue)-lightgrey.svg)](https://www.sqlite.org/)
 [![Tests: 561 Passed](https://img.shields.io/badge/Tests-561%20Passed%20(100%25)-brightgreen.svg)]()
 [![Compliance: ISO 17025 & GUM](https://img.shields.io/badge/Compliance-ISO%2F协17025%20%7C%20GUM-purple.svg)]()
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Author: Pratik Jawale](https://img.shields.io/badge/Author-Pratik%20Jawale-blueviolet.svg)](https://github.com/pratikjawale-codes)
 
 ---

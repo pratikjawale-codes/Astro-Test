@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "Pratik Jawale", email = "psjawale79@gmail.com" }
 ]
-license = "MIT"
+license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = [
     "pyside6>=6.8.0,<6.9.0",
