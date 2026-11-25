@@ -130,11 +130,18 @@ class CsvImporter:
         cls,
         file_path: Path | str,
         alias_map: dict[str, str] | None = None,
+        override_delimiter: str | None = None,
+        override_encoding: str | None = None,
+        override_header_row: int | None = None,
+        override_timestamp_col: str | None = None,
+        units_override: dict[str, str] | None = None,
+        ignored_columns: list[str] | None = None,
     ) -> CsvFormatProfile:
         """
         Inspects file headers and initial rows to determine delimiter,
         encoding, wide vs tall layout, timestamp column, channel headers,
-        and applies optional hardware alias mapping.
+        and applies optional hardware alias mapping. Allows interactive overrides
+        from the Universal Ingestion Wizard.
         """
         path = Path(file_path)
         if not path.exists():
@@ -144,13 +151,14 @@ class CsvImporter:
         if file_size > MAX_CSV_FILE_SIZE_BYTES:
             raise ValueError(f"File size {file_size} exceeds {MAX_CSV_FILE_SIZE_BYTES} bytes limit")
 
-        # 1. Detect encoding (UTF-8, UTF-8-SIG, Latin-1)
-        encoding = "utf-8"
+        # 1. Detect or apply override encoding (UTF-8, UTF-8-SIG, Latin-1)
         raw_sample = b""
         with open(path, "rb") as f:
             raw_sample = f.read(65536)
 
-        if raw_sample.startswith(b"\xef\xbb\xbf"):
+        if override_encoding:
+            encoding = override_encoding
+        elif raw_sample.startswith(b"\xef\xbb\xbf"):
             encoding = "utf-8-sig"
         else:
             try:
@@ -165,59 +173,85 @@ class CsvImporter:
         if not all_raw_lines or not any(l.strip() for l in all_raw_lines):
             raise ValueError(f"CSV file is empty: {path.name}")
 
-        delimiters = [",", ";", "\t", "|"]
+        delimiters = [",", ";", "\t", "|", " "]
         preamble_lines: list[str] = []
         header_row_index = 0
-        delimiter = ","
+        delimiter = override_delimiter or ","
         best_col_count = 1
 
-        # Multi-line inspection to separate preamble comments/metadata from tabular data
-        for line_idx, raw_line in enumerate(all_raw_lines[:100]):
-            stripped = raw_line.strip()
-            if not stripped:
-                continue
-            if stripped.startswith(("#", "//", "--", "/*")):
-                preamble_lines.append(stripped)
-                continue
-
-            # Test delimiter splitting on this line
-            line_best_d = ","
-            line_max_cols = 1
-            for d in delimiters:
-                parts = [c.strip() for c in stripped.split(d)]
-                if len(parts) > line_max_cols:
-                    line_max_cols = len(parts)
-                    line_best_d = d
-
-            if line_max_cols >= 2:
-                # Delimited tabular line found
-                header_row_index = line_idx
-                delimiter = line_best_d
-                best_col_count = line_max_cols
-                break
-            else:
-                # 1 column: check if later lines contain multiple columns (indicating this is title metadata)
-                has_multi_later = False
-                for future_line in all_raw_lines[line_idx + 1: line_idx + 25]:
-                    f_str = future_line.strip()
-                    if f_str and not f_str.startswith(("#", "//", "--", "/*")):
-                        if any(len(f_str.split(d)) >= 2 for d in delimiters):
-                            has_multi_later = True
-                            break
-                if has_multi_later:
+        if override_header_row is not None:
+            header_row_index = max(0, min(override_header_row, len(all_raw_lines) - 1))
+            preamble_lines = [l.strip() for l in all_raw_lines[:header_row_index] if l.strip()]
+            if not override_delimiter:
+                # Sniff delimiter on the explicit header line
+                hdr_str = all_raw_lines[header_row_index].strip()
+                for d in [",", ";", "\t", "|"]:
+                    p_cnt = len(hdr_str.split(d))
+                    if p_cnt > best_col_count:
+                        best_col_count = p_cnt
+                        delimiter = d
+        else:
+            # Multi-line inspection to separate preamble comments/metadata from tabular data
+            for line_idx, raw_line in enumerate(all_raw_lines[:100]):
+                stripped = raw_line.strip()
+                if not stripped:
+                    continue
+                if stripped.startswith(("#", "//", "--", "/*")):
                     preamble_lines.append(stripped)
                     continue
+
+                if override_delimiter:
+                    parts = stripped.split(override_delimiter)
+                    if len(parts) >= 2:
+                        header_row_index = line_idx
+                        delimiter = override_delimiter
+                        best_col_count = len(parts)
+                        break
                 else:
-                    # File is truly single-column
-                    header_row_index = line_idx
-                    delimiter = ","
-                    best_col_count = 1
-                    break
+                    # Test delimiter splitting on this line
+                    line_best_d = ","
+                    line_max_cols = 1
+                    for d in [",", ";", "\t", "|"]:
+                        parts = [c.strip() for c in stripped.split(d)]
+                        if len(parts) > line_max_cols:
+                            line_max_cols = len(parts)
+                            line_best_d = d
+
+                    if line_max_cols >= 2:
+                        # Delimited tabular line found
+                        header_row_index = line_idx
+                        delimiter = line_best_d
+                        best_col_count = line_max_cols
+                        break
+                    else:
+                        # 1 column: check if later lines contain multiple columns (indicating this is title metadata)
+                        has_multi_later = False
+                        for future_line in all_raw_lines[line_idx + 1: line_idx + 25]:
+                            f_str = future_line.strip()
+                            if f_str and not f_str.startswith(("#", "//", "--", "/*")):
+                                if any(len(f_str.split(d)) >= 2 for d in [",", ";", "\t", "|"]):
+                                    has_multi_later = True
+                                    break
+                        if has_multi_later:
+                            preamble_lines.append(stripped)
+                            continue
+                        else:
+                            header_row_index = line_idx
+                            delimiter = ","
+                            best_col_count = 1
+                            break
+
+        if override_delimiter:
+            delimiter = override_delimiter
 
         # 3. Parse headers from header_row_index and disambiguate
         header_line = all_raw_lines[header_row_index] if header_row_index < len(all_raw_lines) else ""
-        reader = csv.reader([header_line], delimiter=delimiter)
-        raw_headers = next(reader, [])
+        if delimiter == " ":
+            # Split on any consecutive whitespace
+            raw_headers = [c.strip() for c in re.split(r"\s+", header_line.strip()) if c.strip()]
+        else:
+            reader = csv.reader([header_line], delimiter=delimiter)
+            raw_headers = next(reader, [])
         if not raw_headers:
             raise ValueError(f"Unable to parse CSV headers in {path.name}")
 
@@ -263,8 +297,18 @@ class CsvImporter:
         channel_cols: list[str] = []
         channel_indices: list[int] = []
         channel_units: dict[str, str] = {}
+        ignored_set = set(ignored_columns or [])
 
         if is_wide:
+            # Check for explicit timestamp override first
+            if override_timestamp_col:
+                for idx, h in enumerate(cleaned_headers):
+                    raw_h = raw_headers[idx]
+                    if h == override_timestamp_col or raw_h == override_timestamp_col:
+                        timestamp_col = h
+                        timestamp_idx = idx
+                        break
+
             for idx, h in enumerate(cleaned_headers):
                 raw_h = raw_headers[idx]
                 if timestamp_col is None:
@@ -277,8 +321,14 @@ class CsvImporter:
                             break
                     if matched_time:
                         continue
+                elif idx == timestamp_idx:
+                    continue
 
-                # Not the timestamp col -> channel column
+                # Check if ignored
+                if h in ignored_set or raw_h in ignored_set:
+                    continue
+
+                # Not the timestamp col and not ignored -> channel column
                 channel_cols.append(h)
                 channel_indices.append(idx)
 
@@ -313,6 +363,14 @@ class CsvImporter:
                     else:
                         channel_units[h] = "V"
 
+            # Apply units override if provided
+            if units_override:
+                for k, v in units_override.items():
+                    if k in channel_units:
+                        channel_units[k] = v
+                    elif k in cleaned_headers:
+                        channel_units[k] = v
+
             # If no timestamp column matched by name, check whether first column is an explicit physical channel
             is_synthetic = False
             if timestamp_col is None and cleaned_headers:
@@ -322,13 +380,13 @@ class CsvImporter:
                     is_synthetic = True
                     timestamp_col = "SYNTHETIC_TIME"
                     timestamp_idx = -1
-                    channel_cols = list(cleaned_headers)
-                    channel_indices = list(range(len(cleaned_headers)))
+                    channel_cols = [c for c in cleaned_headers if c not in ignored_set]
+                    channel_indices = [i for i in range(len(cleaned_headers)) if cleaned_headers[i] not in ignored_set]
                 else:
                     timestamp_col = cleaned_headers[0]
                     timestamp_idx = 0
-                    channel_cols = cleaned_headers[1:]
-                    channel_indices = list(range(1, len(cleaned_headers)))
+                    channel_cols = [c for c in cleaned_headers[1:] if c not in ignored_set]
+                    channel_indices = [i for i in range(1, len(cleaned_headers)) if cleaned_headers[i] not in ignored_set]
         else:
             is_synthetic = False
             timestamp_col = "source_timestamp"
@@ -437,8 +495,16 @@ class CsvImporter:
         with open(path, "r", encoding=profile.encoding, newline="") as f:
             for _ in range(profile.header_row_index):
                 f.readline()
-            reader = csv.reader(f, delimiter=profile.delimiter)
-            raw_headers = next(reader, None)
+
+            if profile.delimiter == " ":
+                header_line = f.readline().strip()
+                raw_headers = [c.strip() for c in re.split(r"\s+", header_line) if c.strip()]
+                row_iterator = ([c.strip() for c in re.split(r"\s+", line.strip()) if c.strip()] for line in f)
+            else:
+                reader = csv.reader(f, delimiter=profile.delimiter)
+                raw_headers = next(reader, None)
+                row_iterator = reader
+
             if not raw_headers:
                 return CsvImportPreview(
                     file_name=path.name,
@@ -454,7 +520,7 @@ class CsvImporter:
 
             cleaned_fieldnames = profile.cleaned_headers
 
-            for row in reader:
+            for row in row_iterator:
                 if not row or all(c.strip() == "" for c in row):
                     continue
                 if row[0].strip().startswith(("#", "//", "--", "/*")):
@@ -554,22 +620,34 @@ class CsvImporter:
             channel_configs.append(cfg)
 
         channel_seq_counters: dict[str, int] = {ch: 0 for ch in profile.channel_columns}
+        sensor_ids: dict[str, str] = {ch: f"SENSOR_{ch}" for ch in profile.channel_columns}
+        channel_units: dict[str, str] = {ch: profile.channel_units.get(ch, "V") for ch in profile.channel_columns}
+        col_ch_pairs = list(zip(profile.channel_column_indices, profile.channel_columns))
         last_valid_values: dict[str, float] = {}
         missing_count = 0
         non_finite_count = 0
         previous_time_val: float | None = None
         time_idx = profile.timestamp_column_index
+        expected_len = len(profile.cleaned_headers)
 
         with open(path, "r", encoding=profile.encoding, newline="") as f:
             for _ in range(profile.header_row_index):
                 f.readline()
-            reader = csv.reader(f, delimiter=profile.delimiter)
-            raw_headers = next(reader, None)
+
+            if profile.delimiter == " ":
+                header_line = f.readline().strip()
+                raw_headers = [c.strip() for c in re.split(r"\s+", header_line) if c.strip()]
+                row_iterator = ([c.strip() for c in re.split(r"\s+", line.strip()) if c.strip()] for line in f)
+            else:
+                reader = csv.reader(f, delimiter=profile.delimiter)
+                raw_headers = next(reader, None)
+                row_iterator = reader
+
             if not raw_headers:
                 raise ValueError("CSV file has no headers.")
 
             row_counter = 0
-            for row in reader:
+            for row in row_iterator:
                 if not row or all(c.strip() == "" for c in row):
                     continue
                 if row[0].strip().startswith(("#", "//", "--", "/*")):
@@ -580,10 +658,12 @@ class CsvImporter:
                     warnings.append(f"Reached row limit of {MAX_CSV_ROW_COUNT}; remainder skipped.")
                     break
 
-                # Pad ragged row to match profile cleaned headers count
-                padded_row = list(row)
-                if len(padded_row) < len(profile.cleaned_headers):
-                    padded_row.extend([""] * (len(profile.cleaned_headers) - len(padded_row)))
+                # Pad ragged row to match profile cleaned headers count if needed
+                if len(row) < expected_len:
+                    padded_row = list(row)
+                    padded_row.extend([""] * (expected_len - len(padded_row)))
+                else:
+                    padded_row = row
 
                 # 1. Parse timestamp value or generate synthetic clock
                 sample_time_utc = anchor_utc
@@ -623,10 +703,10 @@ class CsvImporter:
 
                 # 2. Unpivot each channel in the row
                 now_receive = sample_time_utc + timedelta(milliseconds=1)
-                for col_idx, ch_key in zip(profile.channel_column_indices, profile.channel_columns):
+                for col_idx, ch_key in col_ch_pairs:
                     raw_val_str = padded_row[col_idx].strip() if col_idx < len(padded_row) else ""
 
-                    ch_flags = list(quality_flags)
+                    ch_flags = list(quality_flags) if quality_flags else []
                     val = 0.0
                     status_mask = 0
                     if QualityFlag.OUT_OF_ORDER in ch_flags:
@@ -670,19 +750,19 @@ class CsvImporter:
                             val = 0.0
 
                     seq = channel_seq_counters[ch_key]
-                    channel_seq_counters[ch_key] += 1
+                    channel_seq_counters[ch_key] = seq + 1
 
-                    rec = MeasurementRecord(
+                    rec = MeasurementRecord.model_construct(
                         run_id=effective_run_id,
                         channel_id=ch_key,
-                        sensor_id=f"SENSOR_{ch_key}",
+                        sensor_id=sensor_ids[ch_key],
                         sequence_number=seq,
                         source_timestamp=sample_time_utc,
                         receive_timestamp=now_receive,
                         raw_value=val,
                         raw_unit="V",
                         engineering_value=val,
-                        engineering_unit=profile.channel_units.get(ch_key, "V"),
+                        engineering_unit=channel_units[ch_key],
                         quality_status=status_mask,
                         quality_flags=ch_flags,
                         calibration_version="1.0.0",

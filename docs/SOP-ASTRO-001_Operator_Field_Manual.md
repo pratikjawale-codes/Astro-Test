@@ -90,24 +90,62 @@ Test technicians often wire sensors to arbitrary ADC pins on the DAQ card (`AI_0
 
 ---
 
-## 7. High-Frequency Min-Max Envelope Decimation
+## 7. Universal Telemetry Ingestion Wizard Standard Operating Procedure
 
-For high-rate static hot-fires ($10\text{ kHz}$ to $100\text{ kHz}$):
-* **Why Naive Downsampling Fails:** Taking every $N$-th sample or computing rolling averages acts as a low-pass filter, completely erasing microsecond pressure spikes (e.g. water-hammer or explosive ignition hard-starts).
-* **Min-Max Windowing Guarantee:** ASTRO-TEST divides the signal into temporal bins and extracts both the true minimum and true maximum values in chronological order:
-  $$\text{Window}_k \implies [v_{\min}, t_{\min}], [v_{\max}, t_{\max}]$$
-  **Guarantee:** **100% of peak spikes and pressure drops are preserved**, providing 50x–100x memory compression without losing critical extrema.
+When interfacing with non-standard logs from NASA, ESA, ISRO, or subcontractor test stands:
+1. Open **Acquisition Setup** (`Ctrl+3`) and click **⚡ INGESTION WIZARD +** to open `TelemetryIngestionWizardDialog`.
+2. **File Selection & Sniffing:** Select the CSV/TSV log. The sniffer automatically detects delimiters (comma, semicolon, tab, pipe, space) and verifies file integrity via SHA-256.
+3. **Preamble Stripping:** Scans up to 100 preamble lines, automatically quarantining comments (`#`, `//`, `--`, `/*`) and detecting the true header row index.
+4. **Interactive Mapping & Unit Conversion:** Automatically infers physical quantities across 14 engineering domains from bracketed headers (e.g. `[bar]`, `[psi]`, `[K]`, `[degC]`). Operators configure Canonical Channel IDs and target SI/Imperial units.
+5. **Verified Preview & Nyquist Validation:** Inspect the 10-row matrix preview. Verify that non-finite values (NaN/Inf) are absent, timestamps are monotonically increasing, and Nyquist frequency meets the minimum dynamic criteria ($f_{\text{Nyquist}} \ge 1000\text{ Hz}$).
+6. **Save Profile & Activate:** Click **Save Profile...** to save the schema for recurring test runs, then click **CONFIRM & ACTIVATE INGESTION**.
 
 ---
 
-## 8. Terminal Countdown, Live Monitoring & Acoustic Instabilities
+## 8. High-Frequency Level-of-Detail (LOD) Downsampling (LTTB & Min-Max)
 
-### 8.1 Pre-Fire Terminal Countdown Verification
+For high-rate static hot-fires ($10\text{ kHz}$ to $100\text{ kHz}$):
+* **Why Naive Downsampling Fails:** Taking every $N$-th sample or computing rolling averages acts as a low-pass filter, completely erasing microsecond pressure spikes (e.g. water-hammer or explosive ignition hard-starts).
+* **Dual-Engine LOD Modes:**
+  * **Min-Max Envelope Mode (Peak Preservation):** Partitions the signal into temporal bins and extracts both the true minimum and maximum values in chronological order:
+    $$\text{Window}_k \implies [v_{\min}, t_{\min}], [v_{\max}, t_{\max}]$$
+    **Guarantee:** **100% of peak spikes and pressure drops are preserved** at **22,000,000 pts/sec**, essential for overpressure redlines and acoustic screech monitoring.
+  * **Largest Triangle Three Buckets (LTTB Mode):** Selects points maximizing the triangular area between adjacent bucket centroids at **5,500,000 pts/sec**, preserving visual curve morphology and slopes with zero aliasing.
+* **Full-Run Overview:** Setting stripchart time window to `0.0 s` displays the entire multi-million sample historical dataset without UI thread lag.
+
+---
+
+## 9. In-Situ Metrology & Pre-Fire Zero-Tare Assistant (ISO/IEC 17025)
+
+Sensor zero-drift caused by mechanical clamping torque and thermal gradients must be accounted for before hot-fire ignition:
+1. Open **Sensor Recalibration** (`Ctrl+4`) to launch `SensorRecalibrationDialog`.
+2. **Pre-Fire Zero-Tare:** Click **Capture Current Zero**. The assistant evaluates the ambient signal and applies an offset shift:
+   $$\Delta c_0 = y_{\text{target}} - \sum_{i=0}^n c_i V_{\text{zero}}^i$$
+   The correction updates the baseline offset ($c_0$) while strictly preserving transducer polynomial sensitivity ($c_1 \dots c_n$).
+3. **Safety Boundary Verification:** If zero drift exceeds **5.0% FS**, the assistant triggers a **Metrology Drift Warning** requiring operator inspection.
+4. **Cryptographic Audit Ledger:** Every calibration and zero-tare event is immutably appended to `data/calibration_audit_trail.jsonl` with an SHA-256 digest and operator provenance.
+
+---
+
+## 10. Interactive Mission Playback Scrubber & Event HUD
+
+For post-fire anomaly investigation and presentation to test stand directors:
+1. Open the **Operations Console** and select **🎬 REPLAY HUD +** (Tab 3 in Run Analysis).
+2. **10,000-Step Scrubber Slider:** Drag the slider across the test timeline with real-time digital clock display ($T+ \text{MM:SS.sss}$).
+3. **Sub-10 $\mu\text{s}$ Crosshair Alignment:** Vectorized binary search (`np.searchsorted`) aligns crosshairs across four synchronized channels (Chamber Pressure, Nozzle Temperature, Turbopump Vibration, Fuel Manifold Pressure) with zero display lag.
+4. **Automated Event Discovery:** Click any detected event (Ignition, Pressure Ramp, Steady Mainstage, Acoustic Screech Surge, Engine Cutoff) to jump directly to that millisecond.
+5. **Rate-of-Change ($dP/dt$):** Inspect live numerical derivatives to distinguish gradual thermal drift from violent hydraulic transients.
+
+---
+
+## 11. Terminal Countdown, Live Monitoring & Acoustic Instabilities
+
+### 11.1 Pre-Fire Terminal Countdown Verification
 During final terminal countdown:
-1. Review the automated readiness checks. If any transducer reports an out-of-bounds anomaly or uncalibrated state, the sequencer issues **`NO_GO_HOLD`**.
+1. Review automated readiness checks. If any transducer reports an out-of-bounds anomaly or uncalibrated state, the sequencer issues **`NO_GO_HOLD`**.
 2. When all channels, LOX chilldown temperatures ($T \le 95\text{ K}$), and manifold pressures are within nominal green bands, the system confirms **`GO_FOR_HOTFIRE`**.
 
-### 8.2 Live Monitoring via PyQtGraph Stripcharts & Combustion Instability
+### 11.2 Live Monitoring via PyQtGraph Stripcharts & Combustion Instability
 1. High-frequency real-time **PyQtGraph** multi-channel stripcharts display waveforms with zero lag.
 2. The real-time DSP spectral engine continuously tracks acoustic resonance bands:
    * **Acoustic Chug:** Low-frequency bulk oscillations (50 Hz to 200 Hz).
@@ -116,7 +154,7 @@ During final terminal countdown:
 
 ---
 
-## 9. Post-Test Compliance Reporting & Cryptographic Signing
+## 12. Post-Test Compliance Reporting & Cryptographic Signing
 
 1. At the conclusion of the test run, navigate to **Reports & Exports** (`Ctrl+5`).
 2. Click **Generate Qualification Report**.
@@ -124,31 +162,34 @@ During final terminal countdown:
 
 ---
 
-## 10. Emergency Protocols & PLC Watchdog Timeout
+## 13. Emergency Protocols & PLC Watchdog Timeout
 
-### 10.1 Software Emergency Abort
+### 13.1 Software Emergency Abort
 In event of structural anomaly or redline breach, hit the **Emergency Abort** button or press `Spacebar`. The software latches in $<10\text{ ms}$ and issues digital cut-off commands.
 
-### 10.2 Supervisory Communication Loss & 200 ms PLC Watchdog
+### 13.2 Supervisory Communication Loss & 200 ms PLC Watchdog
 ASTRO-TEST transmits continuous 100 ms heartbeat pulses to the test stand Safety PLC. In the event of host PC crash, operating system hang, or **Supervisory Communication Loss**, the hardware watchdog experiences timeout at **200** ms (`200` ms timeout). The autonomous Safety PLC instantly commands safe nitrogen purge and propellant valve closure.
 
 ---
 
-## 11. Troubleshooting Fault Matrix & Operator Decision Tree
+## 14. Troubleshooting Fault Matrix & Operator Decision Tree
 
 | Symptom / Alert | Root Cause | Immediate Operator Corrective Action |
 | :--- | :--- | :--- |
 | `File exceeds 500 MB limit` | Raw high-speed file exceeds memory bounds. | Run `MinMaxEnvelopeDecimator.decimate_csv_file()` or export via binary ASAM MDF4 (`.mf4`). |
+| `Zero Drift > 5.0% FS Warning` | Sensor zero offset shifted excessively due to clamp torque or thermal gradient. | Verify mechanical mounting integrity. In Recalibration dialog, review SHA-256 ledger. If verified safe, apply zero-tare offset. |
 | `Synthetic Clock Active Banner` | CSV lacks an explicit time header. | Informational only. 100 Hz synthetic clock reconstructed. If true time is required, export with `Time [s]`. |
-| `HUD Pc displays 0.00 bar` | Channels exported with raw hardware pin names. | In Acquisition Setup, select `Alias Profile: EVEREST_BAY_3_HOTFIRE`, then click Inspect & Activate. |
-| `Acoustic Aliasing Warning` | Sampling rate $f_s < 2000\text{ Hz}$ ($f_{\text{Nyquist}} < 1000\text{ Hz}$). | Expected for temperature/slow pressure sensors. For acoustic Screech tracking, verify PCB dynamic transducers sample at $\ge 10\text{ kHz}$. |
+| `HUD Pc displays 0.00 bar` | Channels exported with raw hardware pin names. | In Acquisition Setup, select `Alias Profile: EVEREST_BAY_3_HOTFIRE`, or run Ingestion Wizard to auto-map channels. |
+| `High-frequency screech smoothed out` | Plot decimation mode is set to LTTB or moving average. | Switch LOD dropdown to **MIN_MAX (Peak Preservation)** mode (100% peak capture guarantee) or zoom in past LOD budget. |
+| `Acoustic Aliasing Warning` | Sampling rate $f_s < 2000\text{ Hz}$ ($f_{\text{Nyquist}} < 1000\text{ Hz}$). | Resolves chug (<100 Hz). For high-speed screech tracking, ensure dynamic PCB sensors sample at $\ge 10-50\text{ kHz}$. |
 | `Sensor Fault / INVALID Flag` | Open circuit, broken BNC wire, or out-of-range ADC voltage. | Inspect sensor wiring on test stand. The channel is safely isolated and will not corrupt other channels. |
 
 ---
 
-## 12. Document Sign-Off & Verification Seal
+## 15. Document Sign-Off & Verification Seal
 
 * **Prepared & Verified by:** Pratik Jawale, Lead Systems Architect & Data Scientist  
 * **Approved by:** Chief Propulsion Engineer, EVEREST Engine Flight Program  
 * **Quality Assurance Audit:** Software Safety Officer, ISO/IEC 17025 Compliance Desk  
 * **Cryptographic Seal:** SHA-256 & Ed25519 Verified Release
+

@@ -102,6 +102,10 @@ hidden_imports = [
 # Data Files & Assets
 # ---------------------------------------------------------------------------
 datas = []
+if (workspace_root / "assets").exists():
+    for f in (workspace_root / "assets").glob("*.*"):
+        datas.append((str(f), "assets"))
+
 if (workspace_root / "docs").exists():
     datas.append((str(workspace_root / "docs" / "sbom_cyclonedx.json"), "docs"))
     datas.append((str(workspace_root / "docs" / "SBOM_LICENSES.md"), "docs"))
@@ -186,7 +190,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=None,
+    icon=str(workspace_root / "assets" / "astro_test_icon.ico") if (workspace_root / "assets" / "astro_test_icon.ico").exists() else None,
 )
 
 coll = COLLECT(

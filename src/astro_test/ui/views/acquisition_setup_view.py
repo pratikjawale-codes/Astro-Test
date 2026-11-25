@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
@@ -29,6 +30,7 @@ from astro_test.acquisition.simulator_source import SimulatorSource
 from astro_test.analytics.channel_alias_manager import ChannelAliasManager
 from astro_test.contracts.annotation import RunAnnotation
 from astro_test.contracts.channel import get_default_synthetic_channels
+from astro_test.ui.dialogs.telemetry_ingestion_wizard_dialog import TelemetryIngestionWizardDialog
 from .base_placeholder import BasePlaceholderView
 
 logger = logging.getLogger("astro_test.ui.acq_setup")
@@ -296,6 +298,27 @@ class AcquisitionSetupView(BasePlaceholderView):
         """)
         self.btn_browse_csv.clicked.connect(self._on_browse_csv)
         csv_file_row.addWidget(self.btn_browse_csv)
+
+        self.btn_wizard = QPushButton("⚡ INGESTION WIZARD +")
+        self.btn_wizard.setToolTip("Open Universal Ingestion Wizard for automated delimiter detection, preamble stripping, and channel mapping")
+        self.btn_wizard.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 184, 41, 0.12);
+                color: #ffb829;
+                border: 1px solid #ffb829;
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-weight: 700;
+                font-size: 11px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #ffb829;
+                color: #000000;
+            }
+        """)
+        self.btn_wizard.clicked.connect(lambda: self._open_ingestion_wizard())
+        csv_file_row.addWidget(self.btn_wizard)
 
         self.btn_inspect_csv = QPushButton("VALIDATE & PREVIEW +")
         self.btn_inspect_csv.setStyleSheet("""
@@ -678,6 +701,22 @@ class AcquisitionSetupView(BasePlaceholderView):
                 self.combo_alias_profile.addItem(label, prof.aliases)
         except Exception as exc:
             logger.warning("Failed to populate channel alias profiles: %s", exc)
+
+    def _open_ingestion_wizard(self, initial_path: str | None = None) -> None:
+        """Opens the Universal Telemetry Data Ingestion Wizard dialog and configures replay."""
+        path = initial_path or self.csv_path_input.text().strip() or None
+        dlg = TelemetryIngestionWizardDialog(self, initial_file_path=path, alias_manager=self.alias_manager)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            res = dlg.get_ingestion_result()
+            self.csv_path_input.setText(res["file_path"])
+            delim = res["delimiter"]
+            for i in range(self.combo_delimiter.count()):
+                if self.combo_delimiter.itemData(i) == delim:
+                    self.combo_delimiter.setCurrentIndex(i)
+                    break
+            self.combo_encoding.setCurrentText(res["encoding"])
+            self._on_inspect_csv()
+            self._on_activate_csv_source()
 
     def _on_browse_csv(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(

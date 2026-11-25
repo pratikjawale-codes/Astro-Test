@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
 )
 
 from astro_test.analytics.channel_router import ChannelRole, ChannelRouter
+from astro_test.services.unit_service import unit_service
+from astro_test.ui.dialogs.unit_converter_dialog import EngineeringUnitConverterDialog
 from astro_test.ui.plots.live_plot_widget import LivePlotWidget
 
 logger = logging.getLogger("astro_test.ui.live_monitoring")
@@ -85,6 +87,28 @@ class LiveMonitoringView(QWidget):
         self.btn_demo.clicked.connect(self._on_launch_hotfire_demo)
         toolbar.addWidget(self.btn_demo)
 
+        self.btn_playback_scrubber = QPushButton("🎬 PLAYBACK SCRUBBER +")
+        self.btn_playback_scrubber.setToolTip("Open interactive Mission Playback Scrubber and Post-Test Event Replay HUD")
+        self.btn_playback_scrubber.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(168, 85, 247, 0.10);
+                color: #c084fc;
+                border: 1px solid rgba(168, 85, 247, 0.45);
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-weight: 700;
+                font-size: 11px;
+                letter-spacing: 0.5px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #a855f7;
+                color: #ffffff;
+            }
+        """)
+        self.btn_playback_scrubber.clicked.connect(self._open_playback_scrubber_dialog)
+        toolbar.addWidget(self.btn_playback_scrubber)
+
         toolbar.addStretch(1)
 
         # Layout Selector (Display Options)
@@ -104,7 +128,7 @@ class LiveMonitoringView(QWidget):
         # Time Window selector
         toolbar.addWidget(QLabel("Window:"))
         self.combo_window = QComboBox()
-        self.combo_window.addItems(["5 Seconds", "10 Seconds", "30 Seconds", "60 Seconds"])
+        self.combo_window.addItems(["5 Seconds", "10 Seconds", "30 Seconds", "60 Seconds", "Full Run / Overview"])
         self.combo_window.setCurrentIndex(1)  # 10s default
         self.combo_window.currentIndexChanged.connect(self._on_window_changed)
         toolbar.addWidget(self.combo_window)
@@ -115,6 +139,40 @@ class LiveMonitoringView(QWidget):
         self.combo_units.addItems(["Engineering Units", "Raw Volts (V)"])
         self.combo_units.currentIndexChanged.connect(self._on_units_changed)
         toolbar.addWidget(self.combo_units)
+
+        # Global System Unit Standard Selector
+        toolbar.addWidget(QLabel("System:"))
+        self.combo_unit_system = QComboBox()
+        self.combo_unit_system.addItems([
+            "Default (Configured)",
+            "SI Metric (bar, °C, kN)",
+            "Aerospace / US (psi, °F, lbf)",
+            "Base SI (Pa, K, N)",
+        ])
+        self.combo_unit_system.currentIndexChanged.connect(self._on_unit_system_changed)
+        toolbar.addWidget(self.combo_unit_system)
+
+        # Interactive Unit Converter Tool Button
+        self.btn_converter = QPushButton("🔄 CONVERTER +")
+        self.btn_converter.setToolTip("Open interactive multi-quantity Engineering Unit Converter")
+        self.btn_converter.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 184, 41, 0.08);
+                color: #ffb829;
+                border: 1px solid rgba(255, 184, 41, 0.40);
+                border-radius: 1px;
+                padding: 5px 10px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-weight: 700;
+                font-size: 11px;
+            }
+            QPushButton:hover {
+                background-color: #ffb829;
+                color: #000000;
+            }
+        """)
+        self.btn_converter.clicked.connect(self._open_unit_converter_dialog)
+        toolbar.addWidget(self.btn_converter)
 
         # Auto-range All Y axes
         btn_autorange = QPushButton("AUTORANGE +")
@@ -249,6 +307,17 @@ class LiveMonitoringView(QWidget):
             self._received_sample_counts[channel_id] = self._received_sample_counts.get(channel_id, 0) + 1
             self.plot_widgets[channel_id].add_point(t_offset_s, value, raw_value)
 
+    def add_samples_batch(self, batch_points: dict[str, list[tuple[float, float, float | None]]]) -> None:
+        """Batch routes telemetry samples per channel to plot buffers (high-throughput coalescing)."""
+        for channel_id, points in batch_points.items():
+            if not points:
+                continue
+            if channel_id not in self.plot_widgets:
+                self._register_new_channel(channel_id)
+            if channel_id in self.plot_widgets:
+                self._received_sample_counts[channel_id] = self._received_sample_counts.get(channel_id, 0) + len(points)
+                self.plot_widgets[channel_id].add_points(points)
+
     def _register_new_channel(self, channel_id: str) -> None:
         """Dynamically registers or rebinds a plot widget for an arbitrary custom channel ID."""
         role = ChannelRouter.classify_channel(channel_id)
@@ -332,7 +401,7 @@ class LiveMonitoringView(QWidget):
                 widget.update_plot()
 
     def _on_window_changed(self, index: int) -> None:
-        durations = [5.0, 10.0, 30.0, 60.0]
+        durations = [5.0, 10.0, 30.0, 60.0, 0.0]
         dur = durations[index] if index < len(durations) else 10.0
         for widget in self.plot_widgets.values():
             widget.set_time_window(dur)
@@ -365,3 +434,28 @@ class LiveMonitoringView(QWidget):
             logger.info("LiveMonitoringView initiated 1-click hot-fire demo run: %s", run_id)
         except Exception as exc:
             logger.error("Failed to launch hot-fire demonstration: %s", exc, exc_info=True)
+
+    def _on_unit_system_changed(self, index: int) -> None:
+        """Applies global unit system standard across all active plot widgets."""
+        if index == 0:
+            for pw in self.plot_widgets.values():
+                pw.set_display_unit(pw.base_unit)
+        else:
+            sys_keys = ["", "SI_METRIC", "AEROSPACE_IMPERIAL", "BASE_SI"]
+            sys_key = sys_keys[index] if index < len(sys_keys) else "SI_METRIC"
+            for pw in self.plot_widgets.values():
+                target_unit = unit_service.get_system_unit(pw.base_unit, sys_key)
+                pw.set_display_unit(target_unit)
+
+    def _open_unit_converter_dialog(self) -> None:
+        """Opens interactive Engineering Unit Converter dialog."""
+        dlg = EngineeringUnitConverterDialog(parent=self)
+        dlg.exec()
+
+    def _open_playback_scrubber_dialog(self) -> None:
+        """Opens interactive Mission Playback Scrubber & Event Replay HUD."""
+        from astro_test.ui.widgets.mission_playback_hud import MissionPlaybackDialog
+
+        repo = getattr(self.coordinator, "repository", None) if self.coordinator else None
+        dlg = MissionPlaybackDialog(repository=repo, parent=self)
+        dlg.exec()

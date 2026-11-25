@@ -20,6 +20,7 @@ from astro_test.ui.widgets.post_fire_summary import PostFireSummaryWidget
 from astro_test.ui.widgets.hydrostatic_inspector import HydrostaticInspectorWidget
 from astro_test.ui.widgets.valve_inspector import ValveInspectorWidget
 from astro_test.ui.widgets.modal_gvt_inspector import ModalGVTInspectorWidget
+from astro_test.ui.widgets.mission_playback_hud import MissionPlaybackDialog, MissionPlaybackHUDWidget
 from astro_test.ui.widgets.factory import WidgetFactory, WIDGET_REGISTRY
 
 __all__ = [
@@ -43,6 +44,8 @@ __all__ = [
     "HydrostaticInspectorWidget",
     "ValveInspectorWidget",
     "ModalGVTInspectorWidget",
+    "MissionPlaybackHUDWidget",
+    "MissionPlaybackDialog",
     "WidgetFactory",
     "WIDGET_REGISTRY",
 ]

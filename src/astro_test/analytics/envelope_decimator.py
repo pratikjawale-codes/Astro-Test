@@ -27,6 +27,7 @@ logger = logging.getLogger("astro_test.analytics.envelope_decimator")
 class DecimationStrategy(str, Enum):
     """Decimation algorithm strategy."""
     MIN_MAX_ENVELOPE = "MIN_MAX_ENVELOPE"
+    MIN_MAX = "MIN_MAX_ENVELOPE"
     AVERAGE = "AVERAGE"
     LTTB = "LTTB"  # Largest Triangle Three Buckets
 
@@ -50,20 +51,157 @@ class MinMaxEnvelopeDecimator:
     """Aerospace-grade Min-Max Envelope Decimator preserving physical transient extremes."""
 
     @classmethod
+    def decimate_lttb_indices(
+        cls,
+        time_arr: np.ndarray,
+        val_arr: np.ndarray,
+        target_points: int = 2_000,
+    ) -> np.ndarray:
+        """
+        Calculates downsampled point indices using the Largest Triangle Three Buckets (LTTB) algorithm.
+        
+        Preserves geometric shape and visual features by maximizing triangle area across consecutive buckets.
+        Returns an array of selected integer indices in strictly ascending temporal order.
+        """
+        n_samples = len(val_arr)
+        if n_samples <= target_points or target_points < 3:
+            return np.arange(n_samples, dtype=np.int64)
+
+        target = min(target_points, n_samples)
+        indices = np.empty(target, dtype=np.int64)
+        indices[0] = 0
+        indices[-1] = n_samples - 1
+
+        n_buckets = target - 2
+        bucket_size = (n_samples - 2) / n_buckets
+
+        # Precompute bucket boundaries: bucket i covers [b_starts[i], b_ends[i])
+        b_starts = (np.arange(n_buckets) * bucket_size + 1).astype(np.int64)
+        b_ends = (np.arange(1, n_buckets + 1) * bucket_size + 1).astype(np.int64)
+        b_ends[-1] = n_samples - 1
+
+        # Precompute next bucket centroids (bucket i uses centroid of bucket i+1)
+        next_avg_t = np.empty(n_buckets, dtype=np.float64)
+        next_avg_y = np.empty(n_buckets, dtype=np.float64)
+
+        for i in range(n_buckets - 1):
+            ns, ne = b_starts[i + 1], b_ends[i + 1]
+            if ns < ne:
+                next_avg_t[i] = np.nanmean(time_arr[ns:ne])
+                next_avg_y[i] = np.nanmean(val_arr[ns:ne])
+            else:
+                next_avg_t[i] = time_arr[ns]
+                next_avg_y[i] = val_arr[ns]
+
+        next_avg_t[-1] = float(time_arr[-1])
+        next_avg_y[-1] = float(val_arr[-1])
+
+        # Iteratively select point in bucket i maximizing triangle area with point A and centroid C
+        prev_idx = 0
+        for i in range(n_buckets):
+            s = b_starts[i]
+            e = b_ends[i]
+            if s >= e:
+                indices[i + 1] = prev_idx
+                continue
+
+            t_a = float(time_arr[prev_idx])
+            y_a = float(val_arr[prev_idx])
+            t_c = next_avg_t[i]
+            y_c = next_avg_y[i]
+
+            chunk_t = time_arr[s:e]
+            chunk_y = val_arr[s:e]
+
+            # Triangle area: 0.5 * |(t_a - t_c) * (chunk_y - y_a) - (t_a - chunk_t) * (y_c - y_a)|
+            areas = np.abs((t_a - t_c) * (chunk_y - y_a) - (t_a - chunk_t) * (y_c - y_a))
+            if np.isnan(areas).any():
+                areas = np.nan_to_num(areas, nan=0.0)
+
+            max_rel = int(np.argmax(areas))
+            chosen = s + max_rel
+            indices[i + 1] = chosen
+            prev_idx = chosen
+
+        # Ensure indices are unique and monotonically increasing
+        return np.unique(indices)
+
+    @classmethod
+    def decimate_lttb(
+        cls,
+        time_arr: np.ndarray,
+        val_arr: np.ndarray,
+        target_points: int = 2_000,
+    ) -> tuple[np.ndarray, np.ndarray, DecimationResult]:
+        """
+        Decimates (time, value) 1D numpy arrays using the Largest Triangle Three Buckets (LTTB) algorithm.
+        
+        Ideal for downsampling visual waveforms while preserving perceived peaks, inflection points, and line shapes.
+        """
+        n_samples = len(val_arr)
+        if n_samples <= target_points or target_points < 3:
+            raw_max = float(np.max(val_arr)) if n_samples > 0 else 0.0
+            raw_min = float(np.min(val_arr)) if n_samples > 0 else 0.0
+            summary = DecimationResult(
+                original_count=n_samples,
+                decimated_count=n_samples,
+                compression_ratio=1.0,
+                raw_peak_max=raw_max,
+                decimated_peak_max=raw_max,
+                peak_max_preserved_pct=100.0,
+                raw_peak_min=raw_min,
+                decimated_peak_min=raw_min,
+                peak_min_preserved_pct=100.0,
+            )
+            return time_arr, val_arr, summary
+
+        indices = cls.decimate_lttb_indices(time_arr, val_arr, target_points=target_points)
+        t_res = time_arr[indices]
+        y_res = val_arr[indices]
+
+        raw_peak_max = float(np.nanmax(val_arr))
+        raw_peak_min = float(np.nanmin(val_arr))
+        dec_max = float(np.nanmax(y_res)) if len(y_res) > 0 else 0.0
+        dec_min = float(np.nanmin(y_res)) if len(y_res) > 0 else 0.0
+
+        max_pres = 100.0 if abs(raw_peak_max) < 1e-9 else min(100.0, (dec_max / raw_peak_max) * 100.0)
+        min_pres = 100.0 if abs(raw_peak_min) < 1e-9 else min(100.0, (dec_min / raw_peak_min) * 100.0)
+
+        summary = DecimationResult(
+            original_count=n_samples,
+            decimated_count=len(y_res),
+            compression_ratio=round(n_samples / max(1, len(y_res)), 2),
+            raw_peak_max=raw_peak_max,
+            decimated_peak_max=dec_max,
+            peak_max_preserved_pct=round(max_pres, 2),
+            raw_peak_min=raw_peak_min,
+            decimated_peak_min=dec_min,
+            peak_min_preserved_pct=round(min_pres, 2),
+        )
+
+        return t_res, y_res, summary
+
+    @classmethod
     def decimate_arrays(
         cls,
         time_arr: np.ndarray,
         val_arr: np.ndarray,
         target_points: int = 50_000,
+        strategy: DecimationStrategy = DecimationStrategy.MIN_MAX_ENVELOPE,
     ) -> tuple[np.ndarray, np.ndarray, DecimationResult]:
         """
-        Decimates (time, value) 1D numpy arrays into an envelope of (min, max) pairs.
+        Decimates (time, value) 1D numpy arrays into downsampled points using
+        the specified decimation strategy (MIN_MAX_ENVELOPE, LTTB, or AVERAGE).
         
         Guarantees:
-        - 100% preservation of global and local extremes.
+        - 100% preservation of global and local extremes in MIN_MAX mode.
+        - Optimal visual line-shape fidelity in LTTB mode.
         - Strict temporal monotonicity (time never folds backward).
         - Point count bounded to <= target_points.
         """
+        if strategy == DecimationStrategy.LTTB:
+            return cls.decimate_lttb(time_arr, val_arr, target_points=target_points)
+
         n_samples = len(val_arr)
         if n_samples <= target_points or target_points < 4:
             raw_max = float(np.max(val_arr)) if n_samples > 0 else 0.0
@@ -146,10 +284,12 @@ class MinMaxEnvelopeDecimator:
         cls,
         records: Sequence[MeasurementRecord],
         target_points_per_channel: int = 50_000,
+        strategy: DecimationStrategy = DecimationStrategy.MIN_MAX_ENVELOPE,
     ) -> list[MeasurementRecord]:
         """
         Decimates a sequence of MeasurementRecord instances per channel,
         tagging output records with QualityFlag.FILTERED.
+        Supports both MIN_MAX_ENVELOPE and LTTB strategies.
         """
         if not records:
             return []
@@ -172,32 +312,35 @@ class MinMaxEnvelopeDecimator:
                 for r in ch_recs
             ], dtype=np.float64)
 
-            # We decimate to indices
-            n_samples = len(vals)
-            n_bins = target_points_per_channel // 2
-            bin_size = n_samples / n_bins
+            if strategy == DecimationStrategy.LTTB:
+                unique_indices = sorted(list(set(cls.decimate_lttb_indices(times, vals, target_points=target_points_per_channel))))
+            else:
+                # Default MIN_MAX_ENVELOPE decimation to indices
+                n_samples = len(vals)
+                n_bins = target_points_per_channel // 2
+                bin_size = n_samples / n_bins
 
-            chosen_indices: list[int] = []
-            for b in range(n_bins):
-                start_i = int(b * bin_size)
-                end_i = int((b + 1) * bin_size) if b < n_bins - 1 else n_samples
-                if start_i >= end_i:
-                    continue
+                chosen_indices: list[int] = []
+                for b in range(n_bins):
+                    start_i = int(b * bin_size)
+                    end_i = int((b + 1) * bin_size) if b < n_bins - 1 else n_samples
+                    if start_i >= end_i:
+                        continue
 
-                chunk_y = vals[start_i:end_i]
-                min_rel = int(np.nanargmin(chunk_y))
-                max_rel = int(np.nanargmax(chunk_y))
+                    chunk_y = vals[start_i:end_i]
+                    min_rel = int(np.nanargmin(chunk_y))
+                    max_rel = int(np.nanargmax(chunk_y))
 
-                idx_a = start_i + min_rel
-                idx_b = start_i + max_rel
+                    idx_a = start_i + min_rel
+                    idx_b = start_i + max_rel
 
-                if idx_a <= idx_b:
-                    chosen_indices.extend([idx_a, idx_b])
-                else:
-                    chosen_indices.extend([idx_b, idx_a])
+                    if idx_a <= idx_b:
+                        chosen_indices.extend([idx_a, idx_b])
+                    else:
+                        chosen_indices.extend([idx_b, idx_a])
 
-            # Deduplicate indices while preserving order
-            unique_indices = sorted(list(set(chosen_indices)))
+                # Deduplicate indices while preserving order
+                unique_indices = sorted(list(set(chosen_indices)))
 
             for seq, idx in enumerate(unique_indices, start=1):
                 orig = ch_recs[idx]
@@ -221,9 +364,10 @@ class MinMaxEnvelopeDecimator:
         output_path: Path | str,
         target_rows: int = 100_000,
         delimiter: str = ",",
+        strategy: DecimationStrategy = DecimationStrategy.MIN_MAX_ENVELOPE,
     ) -> DecimationResult:
         """
-        Reads a wide CSV file, applies streaming min-max envelope decimation,
+        Reads a wide CSV file, applies streaming decimation (MIN_MAX or LTTB),
         and writes out a decimated CSV preserving high-frequency extremes.
         """
         in_p = Path(input_path)
@@ -276,31 +420,33 @@ class MinMaxEnvelopeDecimator:
                     data_matrix[col_i - 1].append(0.0)
 
         t_np = np.array(time_vals, dtype=np.float64)
-        n_bins = target_rows // 2
-        bin_size = n_rows / n_bins
-
-        # Pick indices based on primary channel (column 1)
         primary_vals = np.array(data_matrix[0], dtype=np.float64)
-        chosen_indices: list[int] = []
 
-        for b in range(n_bins):
-            start_i = int(b * bin_size)
-            end_i = int((b + 1) * bin_size) if b < n_bins - 1 else n_rows
-            if start_i >= end_i:
-                continue
+        if strategy == DecimationStrategy.LTTB:
+            unique_idx = sorted(list(set(cls.decimate_lttb_indices(t_np, primary_vals, target_points=target_rows))))
+        else:
+            n_bins = target_rows // 2
+            bin_size = n_rows / n_bins
+            chosen_indices: list[int] = []
 
-            chunk = primary_vals[start_i:end_i]
-            min_r = int(np.nanargmin(chunk))
-            max_r = int(np.nanargmax(chunk))
+            for b in range(n_bins):
+                start_i = int(b * bin_size)
+                end_i = int((b + 1) * bin_size) if b < n_bins - 1 else n_rows
+                if start_i >= end_i:
+                    continue
 
-            i1 = start_i + min_r
-            i2 = start_i + max_r
-            if i1 <= i2:
-                chosen_indices.extend([i1, i2])
-            else:
-                chosen_indices.extend([i2, i1])
+                chunk = primary_vals[start_i:end_i]
+                min_r = int(np.nanargmin(chunk))
+                max_r = int(np.nanargmax(chunk))
 
-        unique_idx = sorted(list(set(chosen_indices)))
+                i1 = start_i + min_r
+                i2 = start_i + max_r
+                if i1 <= i2:
+                    chosen_indices.extend([i1, i2])
+                else:
+                    chosen_indices.extend([i2, i1])
+
+            unique_idx = sorted(list(set(chosen_indices)))
 
         with open(out_p, "w", encoding="utf-8", newline="") as f_out:
             writer = csv.writer(f_out, delimiter=delimiter)
@@ -323,3 +469,23 @@ class MinMaxEnvelopeDecimator:
             decimated_peak_min=float(np.nanmin(dec_vals)),
             peak_min_preserved_pct=100.0,
         )
+
+
+def decimate_arrays(
+    time_arr: np.ndarray,
+    val_arr: np.ndarray,
+    target_points: int = 50_000,
+    strategy: DecimationStrategy = DecimationStrategy.MIN_MAX_ENVELOPE,
+) -> tuple[np.ndarray, np.ndarray, DecimationResult]:
+    """Module-level convenience wrapper for MinMaxEnvelopeDecimator.decimate_arrays."""
+    return MinMaxEnvelopeDecimator.decimate_arrays(time_arr, val_arr, target_points, strategy)
+
+
+def decimate_lttb(
+    time_arr: np.ndarray,
+    val_arr: np.ndarray,
+    target_points: int = 2_000,
+) -> tuple[np.ndarray, np.ndarray, DecimationResult]:
+    """Module-level convenience wrapper for MinMaxEnvelopeDecimator.decimate_lttb."""
+    return MinMaxEnvelopeDecimator.decimate_lttb(time_arr, val_arr, target_points)
+

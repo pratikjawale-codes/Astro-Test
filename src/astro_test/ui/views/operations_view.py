@@ -1,6 +1,7 @@
 """Operations Overview dashboard view with hierarchical test behavior & KPI results."""
 
 import logging
+from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
@@ -16,6 +17,8 @@ from astro_test.contracts.run import RunState
 from astro_test.analytics.channel_router import ChannelRole, ChannelRouter
 from astro_test.ui.components.channel_card import ChannelCard
 from astro_test.ui.components.run_control_widget import RunControlWidget
+from astro_test.ui.dialogs.sensor_recalibration_dialog import SensorRecalibrationDialog
+from astro_test.ui.dialogs.unit_converter_dialog import EngineeringUnitConverterDialog
 
 logger = logging.getLogger("astro_test.ui.operations_view")
 
@@ -35,6 +38,7 @@ class OperationsOverviewView(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.repository = None
         self.channel_cards: dict[str, ChannelCard] = {}
         self.primary_cards: list[ChannelCard] = []
         self.auxiliary_cards: dict[str, ChannelCard] = {}
@@ -202,6 +206,68 @@ class OperationsOverviewView(QWidget):
         """)
         btn_browse_csv.clicked.connect(lambda: self.quick_preset_requested.emit("BROWSE_CSV"))
         qs_layout.addWidget(btn_browse_csv)
+
+        btn_unit_converter = QPushButton("🔄 UNIT CONVERTER +")
+        btn_unit_converter.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 184, 41, 0.08);
+                color: #ffb829;
+                border: 1px solid rgba(255, 184, 41, 0.40);
+                border-radius: 1px;
+                font-weight: 700;
+                font-size: 11px;
+                padding: 5px 10px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #ffb829;
+                color: #000000;
+            }
+        """)
+        btn_unit_converter.clicked.connect(self._open_unit_converter_dialog)
+        qs_layout.addWidget(btn_unit_converter)
+
+        btn_recalibrate = QPushButton("⚖️ ZERO-TARE / CALIBRATE +")
+        btn_recalibrate.setToolTip("Pre-ignition zero-tare and ISO/IEC 17025 in-situ sensor recalibration")
+        btn_recalibrate.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(16, 185, 129, 0.10);
+                color: #10b981;
+                border: 1px solid rgba(16, 185, 129, 0.45);
+                border-radius: 1px;
+                font-weight: 700;
+                font-size: 11px;
+                padding: 5px 10px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #10b981;
+                color: #000000;
+            }
+        """)
+        btn_recalibrate.clicked.connect(self._open_sensor_recalibration_dialog)
+        qs_layout.addWidget(btn_recalibrate)
+
+        btn_playback = QPushButton("🎬 REPLAY HUD +")
+        btn_playback.setToolTip("Open interactive Mission Playback Scrubber and Post-Test Event Replay HUD")
+        btn_playback.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(168, 85, 247, 0.10);
+                color: #c084fc;
+                border: 1px solid rgba(168, 85, 247, 0.45);
+                border-radius: 1px;
+                font-weight: 700;
+                font-size: 11px;
+                padding: 5px 10px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #a855f7;
+                color: #ffffff;
+            }
+        """)
+        btn_playback.clicked.connect(self._open_playback_hud_dialog)
+        qs_layout.addWidget(btn_playback)
 
         qs_layout.addStretch(1)
 
@@ -625,3 +691,24 @@ class OperationsOverviewView(QWidget):
             color = "#10b981" if pct >= 99.0 else ("#f59e0b" if pct >= 90.0 else "#ef4444")
             self.kpi_health._lbl_val.setStyleSheet(f"color: {color}; font-size: 14px; font-weight: 800; font-family: 'Consolas', monospace;")
             self.kpi_health._lbl_val.setText(f"{pct:.1f}% ({total_samples:,} pts)")
+
+    def _open_unit_converter_dialog(self) -> None:
+        """Opens interactive Engineering Unit Converter dialog."""
+        dlg = EngineeringUnitConverterDialog(parent=self)
+        dlg.exec()
+
+    def set_repository(self, repository: Any) -> None:
+        """Sets the repository reference for persistent sensor metrology access."""
+        self.repository = repository
+
+    def _open_sensor_recalibration_dialog(self) -> None:
+        """Opens interactive in-situ metrology and sensor recalibration assistant."""
+        dlg = SensorRecalibrationDialog(repository=self.repository, parent=self)
+        dlg.exec()
+
+    def _open_playback_hud_dialog(self) -> None:
+        """Opens interactive Mission Playback Scrubber and Event Replay HUD dialog."""
+        from astro_test.ui.widgets.mission_playback_hud import MissionPlaybackDialog
+
+        dlg = MissionPlaybackDialog(repository=self.repository, parent=self)
+        dlg.exec()

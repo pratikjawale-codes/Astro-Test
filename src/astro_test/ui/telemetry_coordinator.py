@@ -48,6 +48,8 @@ class TelemetryCoordinator(QObject):
     run_state_changed = Signal(str)  # RunState value
     sample_received = Signal((str, float, float), (str, float, float, float))  # (cid, t_s, eng_val) or (cid, t_s, eng_val, raw_val)
     record_received = Signal(object)  # Full MeasurementRecord for modular workspace widgets
+    samples_batch_received = Signal(dict)  # channel_id -> [(t_offset, eng_val, raw_val), ...]
+    records_batch_received = Signal(list)  # list of MeasurementRecord objects
     telemetry_summary_updated = Signal(dict)  # channel_id -> {eng, raw, quality, rate}
     counters_updated = Signal(int, int)  # (total_samples, total_defects)
     channels_stale = Signal(list)  # list of stale channel IDs
@@ -761,7 +763,8 @@ class TelemetryCoordinator(QObject):
 
     def _drain_telemetry_queue(self) -> None:
         """Drains validated samples from pipeline queue and updates UI & batch buffer."""
-        records = self.pipeline.drain_records(max_records=150)
+        drain_limit = max(1500, self.pipeline.queue_depth)
+        records = self.pipeline.drain_records(max_records=drain_limit)
         if not records:
             return
 
@@ -769,14 +772,22 @@ class TelemetryCoordinator(QObject):
         dt_rate = now - self._last_rate_time
         any_alarm_change = False
 
+        batch_points: dict[str, list[tuple[float, float, float | None]]] = {}
+
         for rec in records:
-            # 1. Update plot point
+            # 1. Update plot point buffer
             t_offset = (rec.source_timestamp - (self._active_run.start_time or rec.source_timestamp)).total_seconds()
-            self.sample_received.emit(rec.channel_id, t_offset, rec.engineering_value)
-            self.sample_received[str, float, float, float].emit(
-                rec.channel_id, t_offset, rec.engineering_value, rec.raw_value
-            )
-            self.record_received.emit(rec)
+            if rec.channel_id not in batch_points:
+                batch_points[rec.channel_id] = []
+            batch_points[rec.channel_id].append((t_offset, rec.engineering_value, rec.raw_value))
+
+            # Backward-compatible per-record signals (emitted for small batches or test suites)
+            if len(records) <= 250:
+                self.sample_received.emit(rec.channel_id, t_offset, rec.engineering_value)
+                self.sample_received[str, float, float, float].emit(
+                    rec.channel_id, t_offset, rec.engineering_value, rec.raw_value
+                )
+                self.record_received.emit(rec)
 
             # 2. Update telemetry card tracking
             self._channel_sample_counts[rec.channel_id] = self._channel_sample_counts.get(rec.channel_id, 0) + 1
@@ -794,7 +805,7 @@ class TelemetryCoordinator(QObject):
             # 3. Deterministic Trigger Evaluation (Stage 5)
             self.trigger_service.process_sample(rec)
 
-            # 3. Evaluate advisory alarms
+            # 4. Evaluate advisory alarms
             trig_events, clear_events = self.alarm_engine.evaluate_measurement(rec)
             for evt in trig_events:
                 any_alarm_change = True
@@ -814,6 +825,11 @@ class TelemetryCoordinator(QObject):
                 )
                 self.alarm_cleared.emit(evt)
 
+        # High-throughput coalesced signal dispatches to UI
+        if batch_points:
+            self.samples_batch_received.emit(batch_points)
+        self.records_batch_received.emit(records)
+
         if any_alarm_change:
             self._emit_alarm_summary()
 
@@ -828,8 +844,8 @@ class TelemetryCoordinator(QObject):
             self.pipeline.validator.total_defective,
         )
 
-        # Batch write to background worker if buffer reaches threshold
-        if len(self._sample_batch_buffer) >= 50:
+        # Batch write to background worker if buffer reaches threshold or at end of drain
+        if self._sample_batch_buffer:
             self._flush_batch_to_storage()
 
     def _flush_batch_to_storage(self) -> bool:

@@ -3,6 +3,7 @@
 import logging
 from pathlib import Path
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QCloseEvent, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDockWidget,
@@ -75,22 +76,24 @@ QWidget {
     max-width: 250px;
 }
 
+#appLogoContainer {
+    border-bottom: 1px solid rgba(242, 242, 242, 0.15);
+    background-color: transparent;
+}
+
 #appLogoTitle {
     color: #ffffff;
-    font-size: 19px;
+    font-size: 17px;
     font-weight: 800;
-    letter-spacing: 2.5px;
-    padding: 18px 16px 4px 16px;
+    letter-spacing: 2px;
 }
 
 #appLogoSubtitle {
     color: #ffb829;
     font-family: 'Geist Mono', 'Consolas', monospace;
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 600;
-    letter-spacing: 0.8px;
-    padding: 0px 16px 18px 16px;
-    border-bottom: 1px solid rgba(242, 242, 242, 0.15);
+    letter-spacing: 0.6px;
 }
 
 QPushButton {
@@ -309,6 +312,11 @@ class MainWindow(QMainWindow):
         self.coordinator = coordinator or TelemetryCoordinator(parent=self)
 
         self.setStyleSheet(DARK_STYLESHEET)
+        icon_path = Path("assets/astro_test_icon.ico").resolve()
+        if not icon_path.exists():
+            icon_path = Path("assets/astro_test_icon.png").resolve()
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self._build_ui()
         install_button_click_effect(self)
         self._connect_coordinator_signals()
@@ -347,13 +355,36 @@ class MainWindow(QMainWindow):
         sidebar_layout.setContentsMargins(0, 0, 0, 0)
         sidebar_layout.setSpacing(0)
 
-        app_title = QLabel("ASTR⚫BASE")
-        app_title.setObjectName("appLogoTitle")
-        sidebar_layout.addWidget(app_title)
+        # Graphical Logo Header Container
+        logo_container = QFrame()
+        logo_container.setObjectName("appLogoContainer")
+        logo_layout = QHBoxLayout(logo_container)
+        logo_layout.setContentsMargins(14, 14, 14, 14)
+        logo_layout.setSpacing(10)
 
-        app_subtitle = QLabel("PROPULSION TELEMETRY SUITE")
+        # Graphic Icon Badge
+        logo_icon_path = Path("assets/astro_test_icon.png").resolve()
+        if logo_icon_path.exists():
+            lbl_icon = QLabel()
+            pix = QPixmap(str(logo_icon_path)).scaled(
+                34, 34, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
+            lbl_icon.setPixmap(pix)
+            logo_layout.addWidget(lbl_icon)
+
+        title_vbox = QVBoxLayout()
+        title_vbox.setSpacing(1)
+        title_vbox.setContentsMargins(0, 0, 0, 0)
+        app_title = QLabel("ASTRO-TEST")
+        app_title.setObjectName("appLogoTitle")
+        title_vbox.addWidget(app_title)
+
+        app_subtitle = QLabel("PROPULSION TELEMETRY")
         app_subtitle.setObjectName("appLogoSubtitle")
-        sidebar_layout.addWidget(app_subtitle)
+        title_vbox.addWidget(app_subtitle)
+
+        logo_layout.addLayout(title_vbox)
+        sidebar_layout.addWidget(logo_container)
 
         # Navigation Buttons Group
         self.nav_button_group = QButtonGroup(self)
@@ -385,6 +416,7 @@ class MainWindow(QMainWindow):
         # Instantiate 11 formal views in the navigation stack
         self.view_home = HomeDashboardView(self)
         self.view_operations = self.view_home.view_operations
+        self.view_operations.set_repository(self.coordinator.repository)
         self.view_live_monitoring = self.view_home.view_live_monitoring
         self.view_acq_setup = AcquisitionSetupView(self)
         self.view_test_runs = TestRunsView(repository=self.coordinator.repository, coordinator=self.coordinator, parent=self)
@@ -422,7 +454,79 @@ class MainWindow(QMainWindow):
 
         sidebar_layout.addStretch(1)
 
-        footer_label = QLabel("ASTROBASE // MISSION ARCHITECTURE")
+        # Quick Tools: Unit Converter Button
+        btn_quick_converter = QPushButton("🔄 UNIT CONVERTER +")
+        btn_quick_converter.setToolTip("Open interactive multi-quantity Engineering Unit Converter")
+        btn_quick_converter.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 184, 41, 0.08);
+                color: #ffb829;
+                border: 1px solid rgba(255, 184, 41, 0.40);
+                border-radius: 1px;
+                padding: 8px 12px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-size: 10.5px;
+                font-weight: 700;
+                margin: 4px 12px;
+                text-align: center;
+            }
+            QPushButton:hover {
+                background-color: #ffb829;
+                color: #000000;
+            }
+        """)
+        btn_quick_converter.clicked.connect(self._open_unit_converter_dialog)
+        sidebar_layout.addWidget(btn_quick_converter)
+
+        # Quick Tools: Universal Telemetry Ingestion Wizard Button
+        btn_quick_wizard = QPushButton("⚡ INGESTION WIZARD +")
+        btn_quick_wizard.setToolTip("Open Universal Ingestion Wizard for automated delimiter detection, preamble stripping, and channel mapping")
+        btn_quick_wizard.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(0, 192, 240, 0.08);
+                color: #00c0f0;
+                border: 1px solid rgba(0, 192, 240, 0.40);
+                border-radius: 1px;
+                padding: 8px 12px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-size: 10.5px;
+                font-weight: 700;
+                margin: 2px 12px 6px 12px;
+                text-align: center;
+            }
+            QPushButton:hover {
+                background-color: #00c0f0;
+                color: #000000;
+            }
+        """)
+        btn_quick_wizard.clicked.connect(self._open_ingestion_wizard_dialog)
+        sidebar_layout.addWidget(btn_quick_wizard)
+
+        # Quick Tools: In-Situ Metrology & Recalibration Assistant Button
+        btn_quick_recal = QPushButton("⚖️ RECALIBRATION +")
+        btn_quick_recal.setToolTip("Open In-Situ Sensor Recalibration Assistant for zero-taring, polynomial curves, and ISO 17025 audit logs")
+        btn_quick_recal.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(16, 185, 129, 0.08);
+                color: #10b981;
+                border: 1px solid rgba(16, 185, 129, 0.40);
+                border-radius: 1px;
+                padding: 8px 12px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-size: 10.5px;
+                font-weight: 700;
+                margin: 2px 12px 6px 12px;
+                text-align: center;
+            }
+            QPushButton:hover {
+                background-color: #10b981;
+                color: #000000;
+            }
+        """)
+        btn_quick_recal.clicked.connect(self._open_sensor_recalibration_dialog)
+        sidebar_layout.addWidget(btn_quick_recal)
+
+        footer_label = QLabel("ASTRO-TEST // MISSION ARCHITECTURE")
         footer_label.setStyleSheet("color: #5e5e5e; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 9.5px; font-weight: 600; padding: 16px; letter-spacing: 0.8px;")
         sidebar_layout.addWidget(footer_label)
 
@@ -466,11 +570,17 @@ class MainWindow(QMainWindow):
 
     def _connect_coordinator_signals(self) -> None:
         """Connects the telemetry coordinator signals to views and status bar."""
-        # 1. Telemetry samples to pyqtgraph curves (with raw volts support) - Thread-Safe QueuedConnection
+        # 1. Telemetry samples to pyqtgraph curves (high-throughput coalesced batch) - Thread-Safe QueuedConnection
+        self.coordinator.samples_batch_received.connect(
+            self.view_live_monitoring.add_samples_batch, Qt.ConnectionType.QueuedConnection
+        )
         self.coordinator.sample_received[str, float, float, float].connect(
             self.view_live_monitoring.add_sample, Qt.ConnectionType.QueuedConnection
         )
         self.view_home.set_coordinator(self.coordinator)
+        self.coordinator.records_batch_received.connect(
+            self.view_home.view_workspace.handle_measurements_batch, Qt.ConnectionType.QueuedConnection
+        )
         self.coordinator.record_received.connect(
             self.view_home.view_workspace.handle_measurement, Qt.ConnectionType.QueuedConnection
         )
@@ -590,11 +700,28 @@ class MainWindow(QMainWindow):
             self.view_operations.lbl_active_preset.setText("● Active: Continuous Physics Simulator")
             self.view_operations.lbl_active_preset.setStyleSheet("color: #00c0f0; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: 11px;")
         elif preset_key == "BROWSE_CSV":
-            self.view_acq_setup._on_browse_csv()
+            self.view_acq_setup._open_ingestion_wizard()
             if self.view_acq_setup._active_csv_source and hasattr(self.view_acq_setup._active_csv_source, "csv_path") and self.view_acq_setup._active_csv_source.csv_path:
                 fname = self.view_acq_setup._active_csv_source.csv_path.name
                 self.view_operations.lbl_active_preset.setText(f"● Active CSV: {fname}")
                 self.view_operations.lbl_active_preset.setStyleSheet("color: #ffb829; font-weight: 700; font-size: 11px;")
+
+    def _open_ingestion_wizard_dialog(self) -> None:
+        """Opens the Universal Telemetry Data Ingestion Wizard dialog."""
+        self.view_acq_setup._open_ingestion_wizard()
+        if self.view_acq_setup._active_csv_source and hasattr(self.view_acq_setup._active_csv_source, "csv_path") and self.view_acq_setup._active_csv_source.csv_path:
+            fname = self.view_acq_setup._active_csv_source.csv_path.name
+            self.view_operations.lbl_active_preset.setText(f"● Active CSV: {fname}")
+            self.view_operations.lbl_active_preset.setStyleSheet("color: #ffb829; font-weight: 700; font-size: 11px;")
+
+    def _open_sensor_recalibration_dialog(self) -> None:
+        """Opens interactive Automated Metrology & Sensor Recalibration Assistant."""
+        from astro_test.ui.dialogs.sensor_recalibration_dialog import SensorRecalibrationDialog
+
+        dlg = SensorRecalibrationDialog(repository=self.coordinator.repository, parent=self)
+        dlg.calibration_applied.connect(lambda sid: self.view_sensor_registry.refresh_sensors_table())
+        dlg.exec()
+        self.view_sensor_registry.refresh_sensors_table()
 
     def _on_start_run_requested(self, run_name: str = "Live Operations Run", operator: str = "Pratik Jawale") -> None:
         try:
@@ -658,6 +785,12 @@ class MainWindow(QMainWindow):
     def detach_panel(self, dock_id: str, screen_index: int = 1) -> bool:
         """Tears off a dock widget onto secondary monitor."""
         return self.multi_monitor.detach_widget(dock_id, screen_index=screen_index)
+
+    def _open_unit_converter_dialog(self) -> None:
+        """Opens interactive Engineering Unit Converter dialog."""
+        from astro_test.ui.dialogs.unit_converter_dialog import EngineeringUnitConverterDialog
+        dlg = EngineeringUnitConverterDialog(parent=self)
+        dlg.exec()
 
     def close(self) -> bool:
         """Gracefully halts coordinator and background threads before closing."""

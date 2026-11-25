@@ -455,6 +455,7 @@ class CsvReplaySource(BaseAcquisitionSource):
 
     def _replay_worker(self) -> None:
         try:
+            total_records = len(self._rows)
             for i, record in enumerate(self._rows):
                 if self._stop_event.is_set():
                     break
@@ -467,12 +468,17 @@ class CsvReplaySource(BaseAcquisitionSource):
                     self._samples_emitted += 1
 
                 # If pacing is enabled and there is a next record, pause accordingly
-                if self.playback_speed > 0 and i < len(self._rows) - 1:
+                if self.playback_speed > 0 and i < total_records - 1:
                     next_rec = self._rows[i + 1]
                     delta_s = (next_rec.source_timestamp - record.source_timestamp).total_seconds()
                     if delta_s > 0:
                         sleep_s = delta_s / self.playback_speed
-                        time.sleep(min(sleep_s, 1.0))
+                        if sleep_s >= 0.001:
+                            time.sleep(min(sleep_s, 1.0))
+                elif self.playback_speed == 0:
+                    # Unthrottled: yield cooperatively so Qt GUI thread and ingestion pipeline stay synchronized
+                    if (i + 1) % 2500 == 0:
+                        time.sleep(0.001)
 
             with self._lock:
                 if not self._stop_event.is_set():

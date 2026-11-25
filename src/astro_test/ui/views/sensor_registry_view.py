@@ -3,8 +3,10 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
+    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -88,9 +90,32 @@ class SensorRegistryView(BasePlaceholderView):
         tc_layout.setContentsMargins(12, 10, 12, 10)
         tc_layout.setSpacing(8)
 
+        tbl_bar = QHBoxLayout()
         tbl_title = QLabel("ACTIVE TRANSDUCERS & CALIBRATION POLYNOMIALS (BACKED BY SQLITE)")
         tbl_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;")
-        tc_layout.addWidget(tbl_title)
+        tbl_bar.addWidget(tbl_title)
+        tbl_bar.addStretch(1)
+
+        btn_recal = QPushButton("⚖️ IN-SITU RECALIBRATION ASSISTANT +")
+        btn_recal.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(16, 185, 129, 0.12);
+                color: #10b981;
+                border: 1px solid #10b981;
+                border-radius: 1px;
+                font-size: 11px;
+                font-weight: 700;
+                padding: 5px 12px;
+                text-transform: uppercase;
+            }
+            QPushButton:hover {
+                background-color: #10b981;
+                color: #000000;
+            }
+        """)
+        btn_recal.clicked.connect(self._open_recalibration_assistant)
+        tbl_bar.addWidget(btn_recal)
+        tc_layout.addLayout(tbl_bar)
 
         self.table = QTableWidget()
         self.table.setColumnCount(9)
@@ -206,3 +231,12 @@ class SensorRegistryView(BasePlaceholderView):
                     else:
                         item.setForeground(Qt.GlobalColor.green)
                 self.table.setItem(row, col, item)
+
+    def _open_recalibration_assistant(self) -> None:
+        """Opens the in-situ metrology and recalibration assistant dialog."""
+        from astro_test.ui.dialogs.sensor_recalibration_dialog import SensorRecalibrationDialog
+
+        dlg = SensorRecalibrationDialog(repository=self.repository, parent=self)
+        dlg.calibration_applied.connect(lambda sid: self.refresh_sensors_table())
+        dlg.exec()
+        self.refresh_sensors_table()

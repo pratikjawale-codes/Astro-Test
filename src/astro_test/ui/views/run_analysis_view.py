@@ -43,6 +43,7 @@ from astro_test.contracts.ml import (
 )
 from astro_test.ui.views.analysis_worker import AnalysisWorker
 from astro_test.ui.views.ml_worker import MLEvaluationWorker
+from astro_test.ui.widgets.mission_playback_hud import MissionPlaybackHUDWidget
 
 logger = logging.getLogger("astro_test.ui.run_analysis")
 
@@ -163,6 +164,17 @@ class RunAnalysisView(QWidget):
         self.btn_analyze.clicked.connect(self.run_analysis)
         controls_layout.addWidget(self.btn_analyze)
 
+        self.btn_open_playback = QPushButton("🎬 REPLAY HUD +")
+        self.btn_open_playback.setToolTip("Open Mission Playback Scrubber and Synchronized Event Replay HUD")
+        self.btn_open_playback.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(0, 192, 240, 0.12); color: #00c0f0; border: 1px solid #00c0f0; border-radius: 1px; padding: 6px 14px; font-weight: 700; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #00c0f0; color: #000000; }
+        """)
+        self.btn_open_playback.clicked.connect(lambda: self.tabs.setCurrentIndex(2))
+        controls_layout.addWidget(self.btn_open_playback)
+
         self.lbl_status = QLabel("Ready")
         self.lbl_status.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 600; font-family: 'Geist Mono', monospace;")
         controls_layout.addWidget(self.lbl_status)
@@ -243,6 +255,10 @@ class RunAnalysisView(QWidget):
         tab_ml = QWidget()
         self._build_ml_tab(tab_ml)
         self.tabs.addTab(tab_ml, "Exploratory ML Anomaly Detection")
+
+        # Tab 3: Mission Playback Scrubber & Event Replay HUD (Stage 8)
+        self.tab_playback = MissionPlaybackHUDWidget()
+        self.tabs.addTab(self.tab_playback, "🎬 Mission Playback & Event Scrubber HUD")
 
         layout.addWidget(self.tabs, 1)
 
@@ -815,6 +831,9 @@ class RunAnalysisView(QWidget):
             self.lbl_status.setText("Analysis completed successfully.")
         self._render_channel_display()
         self._render_correlation_table()
+        if hasattr(self, "tab_playback") and self.tab_playback and records_by_channel:
+            run_id = self.cb_run.currentData() or "RUN-ANALYZED"
+            self.tab_playback.set_run_data(run_id, records_by_channel)
 
     def _on_analysis_failed(self, error_message: str) -> None:
         self.btn_analyze.setEnabled(True)

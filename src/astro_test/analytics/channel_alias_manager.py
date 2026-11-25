@@ -17,12 +17,20 @@ DEFAULT_PROFILES_DIR = Path("data/channel_profiles")
 
 
 class ChannelAliasProfile(BaseModel):
-    """Declarative hardware pin-to-channel mapping profile for a propulsion test stand."""
+    """Declarative hardware pin-to-channel mapping and file ingestion profile."""
     model_config = ConfigDict(frozen=True)
 
     profile_id: str = Field(..., description="Unique profile identifier (e.g. BAY-3-EVEREST)")
     stand_id: str = Field(default="DEFAULT_STAND", description="Test bay or stand designation")
     description: str = Field(default="", description="Operator human-readable description")
+    delimiter: str = Field(default=",", description="CSV field delimiter character (',', ';', '\\t', '|', ' ')")
+    encoding: str = Field(default="utf-8", description="File text character encoding")
+    header_row_index: int = Field(default=0, description="0-based row index for column headers")
+    timestamp_column: str | None = Field(default=None, description="Explicit timestamp column name")
+    ignored_columns: list[str] = Field(
+        default_factory=list,
+        description="List of raw column headers to ignore during unpivoting"
+    )
     aliases: dict[str, str] = Field(
         default_factory=dict,
         description="Dictionary mapping raw DAQ pin names to standard channel IDs"

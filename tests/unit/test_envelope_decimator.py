@@ -123,3 +123,98 @@ def test_decimate_csv_file_streaming(tmp_path):
     assert summary.decimated_count <= 500
     assert summary.decimated_peak_max == pytest.approx(175.0, abs=1e-1)
     assert summary.peak_max_preserved_pct == 100.0
+
+
+def test_lttb_shape_and_peak_preservation():
+    """Verify that LTTB algorithm preserves waveform shape, extreme transient spikes, and monotonicity."""
+    n_points = 20_000
+    t = np.linspace(0.0, 10.0, n_points)
+    # Sinusoidal signal with high-frequency noise
+    y = 50.0 + 20.0 * np.sin(2 * np.pi * 0.5 * t)
+    # Inject sharp positive and negative impulse spikes
+    spike_peak_idx = 7_543
+    spike_trough_idx = 14_219
+    y[spike_peak_idx] = 185.0
+    y[spike_trough_idx] = -35.0
+
+    # Decimate to 500 points using LTTB
+    t_lttb, y_lttb, summary = MinMaxEnvelopeDecimator.decimate_lttb(t, y, target_points=500)
+
+    assert len(t_lttb) <= 500
+    assert len(y_lttb) <= 500
+    assert len(t_lttb) == len(y_lttb)
+
+    # Monotonicity
+    assert np.all(np.diff(t_lttb) >= 0.0)
+
+    # First and last points preserved
+    assert t_lttb[0] == t[0]
+    assert y_lttb[0] == y[0]
+    assert t_lttb[-1] == t[-1]
+    assert y_lttb[-1] == y[-1]
+
+    # Peak and trough capture
+    assert np.max(y_lttb) == pytest.approx(185.0, abs=1e-2)
+    assert np.min(y_lttb) == pytest.approx(-35.0, abs=1e-2)
+    assert summary.compression_ratio == pytest.approx(40.0, abs=2.0)
+
+
+def test_lttb_decimate_records():
+    """Verify decimate_records with DecimationStrategy.LTTB tags QualityFlag.FILTERED."""
+    now = datetime.now(timezone.utc)
+    records: list[MeasurementRecord] = []
+    for i in range(1000):
+        t_stamp = now + timedelta(milliseconds=i * 5)
+        val = 100.0 + 10.0 * np.cos(i * 0.05) + (80.0 if i == 456 else 0.0)
+        records.append(
+            MeasurementRecord(
+                run_id="RUN-LTTB-01",
+                channel_id="CH-001",
+                sequence_number=i + 1,
+                source_timestamp=t_stamp,
+                receive_timestamp=t_stamp,
+                raw_value=val,
+                engineering_value=val,
+                canonical_value=val,
+                engineering_unit="kPa",
+                quality_status=QualityStatus.GOOD,
+            )
+        )
+
+    decimated = MinMaxEnvelopeDecimator.decimate_records(
+        records,
+        target_points_per_channel=100,
+        strategy="LTTB",
+    )
+
+    assert len(decimated) <= 100
+    assert all(QualityFlag.FILTERED in r.quality_flags for r in decimated)
+    assert max(r.canonical_value for r in decimated) == pytest.approx(180.0 + 10.0 * np.cos(456 * 0.05), abs=1e-1)
+
+
+def test_lttb_decimate_csv_file(tmp_path):
+    """Verify decimate_csv_file with strategy='LTTB' writes valid CSV and retains primary peaks."""
+    in_file = tmp_path / "raw_stream.csv"
+    out_file = tmp_path / "lttb_stream.csv"
+
+    lines = ["Time,CH1,CH2"]
+    for i in range(2500):
+        t = i * 0.01
+        v1 = 10.0 * np.sin(t) + (50.0 if i == 1234 else 0.0)
+        v2 = 5.0
+        lines.append(f"{t:.3f},{v1:.2f},{v2:.2f}")
+    in_file.write_text("\n".join(lines), encoding="utf-8")
+
+    summary = MinMaxEnvelopeDecimator.decimate_csv_file(
+        in_file,
+        out_file,
+        target_rows=250,
+        strategy="LTTB",
+    )
+
+    assert out_file.exists()
+    out_lines = out_file.read_text(encoding="utf-8").splitlines()
+    assert len(out_lines) - 1 <= 250
+    assert summary.decimated_count <= 250
+    assert summary.decimated_peak_max > 45.0
+

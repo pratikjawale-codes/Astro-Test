@@ -1,7 +1,9 @@
 """Telemetry channel status card widget."""
 
 import math
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -10,13 +12,16 @@ from PySide6.QtWidgets import (
 )
 
 from astro_test.contracts.quality_status import QualityStatus
+from astro_test.services.unit_service import unit_service
 
 
 class ChannelCard(QFrame):
     """
     Card widget displaying real-time telemetry value, raw volts, quality badge,
-    and effective sampling rate for a single channel.
+    effective sampling rate, and interactive unit conversion for a single channel.
     """
+
+    unit_changed = Signal(str, str)  # (channel_id, new_unit)
 
     def __init__(
         self,
@@ -30,10 +35,16 @@ class ChannelCard(QFrame):
         self.channel_id = channel_id
         self.label_text = label
         self.engineering_unit = engineering_unit
+        self.base_unit = engineering_unit
+        self.current_display_unit = engineering_unit
         self.raw_unit = raw_unit
 
         self._min_val = float('inf')
         self._max_val = float('-inf')
+        self._last_raw_engineering_val: float | None = None
+        self._last_raw_val: float | None = None
+        self._last_rate_hz: float = 0.0
+        self._last_quality_status: int = 0
         self._is_stale = False
         self._build_ui()
 
@@ -88,6 +99,34 @@ class ChannelCard(QFrame):
                 font-size: 9.5px;
                 letter-spacing: 0.5px;
             }
+            QComboBox#cardUnitCombo {
+                background-color: rgba(255, 184, 41, 0.08);
+                color: #ffb829;
+                border: 1px solid rgba(255, 184, 41, 0.40);
+                border-radius: 1px;
+                padding: 1px 6px;
+                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-size: 11px;
+                font-weight: 700;
+            }
+            QComboBox#cardUnitCombo:hover {
+                background-color: rgba(255, 184, 41, 0.20);
+                border-color: #ffb829;
+            }
+            QComboBox#cardUnitCombo::drop-down {
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 14px;
+                border-left: none;
+            }
+            QComboBox#cardUnitCombo QAbstractItemView {
+                background-color: #161616;
+                color: #ffffff;
+                selection-background-color: #ffb829;
+                selection-color: #000000;
+                border: 1px solid #333333;
+                padding: 2px;
+            }
         """)
 
         layout = QVBoxLayout(self)
@@ -121,12 +160,25 @@ class ChannelCard(QFrame):
         # Value readout row
         val_row = QHBoxLayout()
         val_row.setContentsMargins(0, 0, 0, 0)
+        val_row.setSpacing(6)
         self.lbl_value = QLabel("—")
         self.lbl_value.setObjectName("cardValue")
+        val_row.addWidget(self.lbl_value)
+
+        # Synchronized label for backward compatibility
         self.lbl_unit = QLabel(self.engineering_unit)
         self.lbl_unit.setObjectName("cardUnit")
-        val_row.addWidget(self.lbl_value)
+        self.lbl_unit.setVisible(False)
         val_row.addWidget(self.lbl_unit)
+
+        # Interactive Unit Conversion Dropdown
+        self.combo_unit = QComboBox()
+        self.combo_unit.setObjectName("cardUnitCombo")
+        self.combo_unit.setToolTip("Click to convert readings to another engineering unit")
+        self._populate_unit_combo(self.engineering_unit)
+        self.combo_unit.currentIndexChanged.connect(self._on_unit_combo_changed)
+        val_row.addWidget(self.combo_unit)
+
         val_row.addStretch(1)
         layout.addLayout(val_row)
 
@@ -153,6 +205,55 @@ class ChannelCard(QFrame):
         footer_row.addWidget(self.lbl_rate)
         layout.addLayout(footer_row)
 
+    def _populate_unit_combo(self, base_unit: str) -> None:
+        """Populates unit combo box with compatible engineering units."""
+        self.combo_unit.blockSignals(True)
+        self.combo_unit.clear()
+        units = unit_service.get_compatible_units(base_unit)
+        self.combo_unit.addItems(units)
+        idx = self.combo_unit.findText(self.current_display_unit)
+        if idx >= 0:
+            self.combo_unit.setCurrentIndex(idx)
+        else:
+            self.combo_unit.setCurrentIndex(0)
+            self.current_display_unit = self.combo_unit.currentText()
+        self.lbl_unit.setText(self.current_display_unit)
+        self.combo_unit.blockSignals(False)
+
+    def _on_unit_combo_changed(self, index: int) -> None:
+        """Handler for operator unit dropdown change."""
+        if index < 0:
+            return
+        new_unit = self.combo_unit.currentText()
+        self.set_display_unit(new_unit)
+        self.unit_changed.emit(self.channel_id, new_unit)
+
+    def set_display_unit(self, unit_str: str) -> None:
+        """Dynamically switches displayed engineering unit and recomputes all readouts."""
+        if self.current_display_unit == unit_str and self.combo_unit.currentText() == unit_str:
+            return
+
+        self.current_display_unit = unit_str
+        self.lbl_unit.setText(unit_str)
+
+        self.combo_unit.blockSignals(True)
+        idx = self.combo_unit.findText(unit_str)
+        if idx >= 0:
+            self.combo_unit.setCurrentIndex(idx)
+        else:
+            self.combo_unit.addItem(unit_str)
+            self.combo_unit.setCurrentText(unit_str)
+        self.combo_unit.blockSignals(False)
+
+        # Re-render current telemetry in new unit
+        if self._last_raw_engineering_val is not None:
+            self.update_telemetry(
+                engineering_value=self._last_raw_engineering_val,
+                raw_value=self._last_raw_val or 0.0,
+                quality_status=self._last_quality_status,
+                rate_hz=self._last_rate_hz,
+            )
+
     def set_channel_identity(
         self,
         channel_id: str,
@@ -164,10 +265,13 @@ class ChannelCard(QFrame):
         self.channel_id = channel_id
         self.label_text = label
         self.engineering_unit = engineering_unit
+        self.base_unit = engineering_unit
+        self.current_display_unit = engineering_unit
         self.raw_unit = raw_unit
         self.lbl_id.setText(channel_id)
         self.lbl_name.setText(label)
         self.lbl_unit.setText(engineering_unit)
+        self._populate_unit_combo(engineering_unit)
         self.lbl_raw.setText(f"Raw: — {raw_unit}")
         self.reset_display()
 
@@ -178,14 +282,25 @@ class ChannelCard(QFrame):
         quality_status: int,
         rate_hz: float = 0.0,
     ) -> None:
-        """Updates the card with new incoming sample values."""
+        """Updates the card with new incoming sample values, converted to active display unit."""
+        self._last_raw_engineering_val = engineering_value
+        self._last_raw_val = raw_value
+        self._last_quality_status = quality_status
+        self._last_rate_hz = rate_hz
+
         if self._is_stale:
             self._is_stale = False
             self.lbl_value.setStyleSheet(
                 "color: #f8fafc; font-size: 26px; font-weight: 800; font-family: 'Consolas', 'Courier New', monospace;"
             )
 
-        self.lbl_value.setText(f"{engineering_value:,.2f}")
+        # Dynamic unit conversion for display readout
+        if self.current_display_unit != self.base_unit and math.isfinite(engineering_value):
+            disp_val = unit_service.convert_display_fast(engineering_value, self.base_unit, self.current_display_unit)
+        else:
+            disp_val = engineering_value
+
+        self.lbl_value.setText(f"{disp_val:,.2f}")
         self.lbl_raw.setText(f"Raw: {raw_value:.4f} {self.raw_unit}")
         if rate_hz > 0:
             self.lbl_rate.setText(f"Rate: {rate_hz:.1f} Hz")
@@ -195,7 +310,15 @@ class ChannelCard(QFrame):
                 self._max_val = engineering_value
             if engineering_value < self._min_val:
                 self._min_val = engineering_value
-            self.lbl_peak_range.setText(f"Peak: {self._max_val:,.1f} | Min: {self._min_val:,.1f} {self.engineering_unit}")
+
+            if self.current_display_unit != self.base_unit:
+                disp_min = unit_service.convert_display_fast(self._min_val, self.base_unit, self.current_display_unit)
+                disp_max = unit_service.convert_display_fast(self._max_val, self.base_unit, self.current_display_unit)
+            else:
+                disp_min = self._min_val
+                disp_max = self._max_val
+
+            self.lbl_peak_range.setText(f"Peak: {disp_max:,.1f} | Min: {disp_min:,.1f} {self.current_display_unit}")
 
         # Update quality badge
         quality = QualityStatus(quality_status)
@@ -230,6 +353,8 @@ class ChannelCard(QFrame):
         self._is_stale = False
         self._min_val = float('inf')
         self._max_val = float('-inf')
+        self._last_raw_engineering_val = None
+        self._last_raw_val = None
         self.lbl_peak_range.setText("Peak: — | Min: —")
         self.lbl_value.setStyleSheet(
             "color: #f8fafc; font-size: 26px; font-weight: 800; font-family: 'Consolas', 'Courier New', monospace;"

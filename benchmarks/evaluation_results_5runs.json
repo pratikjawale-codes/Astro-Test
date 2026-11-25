@@ -1,0 +1,267 @@
+[
+  {
+    "metric_id": "METRIC-01",
+    "name": "Ingestion & Unpivoting Throughput",
+    "unit": "records/second",
+    "dataset": "NASA Turbomachinery (515,775 samples, 25 channels)",
+    "runs": [
+      {
+        "run": 1,
+        "samples": 515775,
+        "elapsed_s": 9.7575,
+        "records_per_sec": 52859.6,
+        "lossless": true
+      },
+      {
+        "run": 2,
+        "samples": 515775,
+        "elapsed_s": 9.7885,
+        "records_per_sec": 52692.05,
+        "lossless": true
+      },
+      {
+        "run": 3,
+        "samples": 515775,
+        "elapsed_s": 9.6716,
+        "records_per_sec": 53328.83,
+        "lossless": true
+      },
+      {
+        "run": 4,
+        "samples": 515775,
+        "elapsed_s": 9.6671,
+        "records_per_sec": 53353.56,
+        "lossless": true
+      },
+      {
+        "run": 5,
+        "samples": 515775,
+        "elapsed_s": 9.6801,
+        "records_per_sec": 53281.84,
+        "lossless": true
+      }
+    ],
+    "mean_rate": 53103.18,
+    "std_rate": 273.45,
+    "mean_time_s": 9.713,
+    "best_run": {
+      "run": 4,
+      "samples": 515775,
+      "elapsed_s": 9.6671,
+      "records_per_sec": 53353.56,
+      "lossless": true
+    }
+  },
+  {
+    "metric_id": "METRIC-02",
+    "name": "Dynamic Min-Max Decimation Speed",
+    "unit": "points/second",
+    "dataset": "Acoustic Screech Array (500,000 pts -> 2,000 pts)",
+    "runs": [
+      {
+        "run": 1,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 23.209,
+        "points_per_sec": 21543088.34,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 2,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.675,
+        "points_per_sec": 22051105.65,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 3,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 23.137,
+        "points_per_sec": 21610407.56,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 4,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.756,
+        "points_per_sec": 21971744.34,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 5,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.754,
+        "points_per_sec": 21973868.67,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      }
+    ],
+    "mean_rate": 21830042.91,
+    "std_rate": 209864.95,
+    "mean_latency_ms": 22.906,
+    "best_run": {
+      "run": 2,
+      "input_points": 500000,
+      "output_points": 2000,
+      "elapsed_ms": 22.675,
+      "points_per_sec": 22051105.65,
+      "peak_max_preserved_pct": 100.0,
+      "peak_min_preserved_pct": 100.0
+    }
+  },
+  {
+    "metric_id": "METRIC-03",
+    "name": "Vectorized Unit Conversion Speed",
+    "unit": "conversions/second",
+    "dataset": "Pressure Array (500,000 samples, kPa -> psi)",
+    "runs": [
+      {
+        "run": 1,
+        "value_count": 500000,
+        "elapsed_ms": 2.738,
+        "conversions_per_sec": 182601709.34
+      },
+      {
+        "run": 2,
+        "value_count": 500000,
+        "elapsed_ms": 2.363,
+        "conversions_per_sec": 211631253.36
+      },
+      {
+        "run": 3,
+        "value_count": 500000,
+        "elapsed_ms": 2.369,
+        "conversions_per_sec": 211050610.37
+      },
+      {
+        "run": 4,
+        "value_count": 500000,
+        "elapsed_ms": 2.387,
+        "conversions_per_sec": 209485503.7
+      },
+      {
+        "run": 5,
+        "value_count": 500000,
+        "elapsed_ms": 2.376,
+        "conversions_per_sec": 210437710.08
+      }
+    ],
+    "mean_rate": 205041357.37,
+    "std_rate": 11242301.49,
+    "mean_latency_ms": 2.447,
+    "best_run": {
+      "run": 2,
+      "value_count": 500000,
+      "elapsed_ms": 2.363,
+      "conversions_per_sec": 211631253.36
+    }
+  },
+  {
+    "metric_id": "METRIC-04",
+    "name": "SQLite WAL Batch Write Throughput",
+    "unit": "records/second",
+    "dataset": "Batched Raw Telemetry (100,000 records in 5,000 chunks)",
+    "runs": [
+      {
+        "run": 1,
+        "record_count": 100000,
+        "elapsed_s": 2.8622,
+        "inserts_per_sec": 34938.11
+      },
+      {
+        "run": 2,
+        "record_count": 100000,
+        "elapsed_s": 3.8522,
+        "inserts_per_sec": 25959.07
+      },
+      {
+        "run": 3,
+        "record_count": 100000,
+        "elapsed_s": 2.9869,
+        "inserts_per_sec": 33479.16
+      },
+      {
+        "run": 4,
+        "record_count": 100000,
+        "elapsed_s": 2.9259,
+        "inserts_per_sec": 34177.88
+      },
+      {
+        "run": 5,
+        "record_count": 100000,
+        "elapsed_s": 3.4233,
+        "inserts_per_sec": 29211.75
+      }
+    ],
+    "mean_rate": 31553.19,
+    "std_rate": 3430.24,
+    "mean_time_s": 3.2101,
+    "best_run": {
+      "run": 1,
+      "record_count": 100000,
+      "elapsed_s": 2.8622,
+      "inserts_per_sec": 34938.11
+    }
+  },
+  {
+    "metric_id": "METRIC-05",
+    "name": "Mission Playback HUD 4-Channel Seek Latency",
+    "unit": "microseconds/seek",
+    "dataset": "Synchronized 4-Channel HUD (1,000,000 total points loaded)",
+    "runs": [
+      {
+        "run": 1,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.701,
+        "seeks_per_sec": 114926.68
+      },
+      {
+        "run": 2,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.691,
+        "seeks_per_sec": 115060.23
+      },
+      {
+        "run": 3,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.674,
+        "seeks_per_sec": 115291.05
+      },
+      {
+        "run": 4,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.726,
+        "seeks_per_sec": 114598.73
+      },
+      {
+        "run": 5,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.67,
+        "seeks_per_sec": 115334.93
+      }
+    ],
+    "mean_latency_us": 8.692,
+    "std_latency_us": 0.02,
+    "mean_seeks_per_sec": 115042.32,
+    "best_run": {
+      "run": 5,
+      "seeks_evaluated": 1000,
+      "total_points_loaded": 1000000,
+      "us_per_seek": 8.67,
+      "seeks_per_sec": 115334.93
+    }
+  }
+]

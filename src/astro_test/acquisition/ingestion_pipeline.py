@@ -32,7 +32,7 @@ class IngestionPipeline:
         source: BaseAcquisitionSource,
         channels: dict[str, ChannelConfig] | None = None,
         validation_engine: ValidationEngine | None = None,
-        max_queue_size: int = 10000,
+        max_queue_size: int = 100000,
         overflow_policy: QueueOverflowPolicy = QueueOverflowPolicy.DROP_OLDEST,
         put_timeout: float = 0.05,
     ) -> None:
@@ -211,13 +211,14 @@ class IngestionPipeline:
                 self.dropped_samples_count += 1
                 self.stop()
 
-            logger.warning(
-                "Ingestion queue overflow! Policy=%s, dropped_total=%d, channel=%s, seq=%d",
-                self.overflow_policy.value,
-                self.dropped_samples_count,
-                validated_record.channel_id,
-                validated_record.sequence_number,
-            )
+            if self.dropped_samples_count == 1 or self.dropped_samples_count % 1000 == 0:
+                logger.warning(
+                    "Ingestion queue overflow! Policy=%s, dropped_total=%d, channel=%s, seq=%d",
+                    self.overflow_policy.value,
+                    self.dropped_samples_count,
+                    validated_record.channel_id,
+                    validated_record.sequence_number,
+                )
             if self.on_overflow_callback:
                 try:
                     self.on_overflow_callback(validated_record, self.dropped_samples_count)
