@@ -801,11 +801,20 @@ class TelemetryCoordinator(QObject):
             self._channel_sample_counts[rec.channel_id] = self._channel_sample_counts.get(rec.channel_id, 0) + 1
             rate = (self._channel_sample_counts[rec.channel_id] / dt_rate) if dt_rate > 0.5 else 0.0
 
+            ch_cfg = self.channels.get(rec.channel_id) if hasattr(self, "channels") and isinstance(self.channels, dict) else None
+            eng_unit = getattr(rec, "engineering_unit", None) or (ch_cfg.engineering_unit if ch_cfg else "V")
+            raw_u = getattr(rec, "raw_unit", None) or (ch_cfg.raw_unit if ch_cfg else "V")
+            lbl = (ch_cfg.label if ch_cfg else None) or rec.channel_id
+
             self._latest_samples[rec.channel_id] = {
                 "engineering_value": rec.engineering_value,
                 "raw_value": rec.raw_value,
                 "quality_status": rec.quality_status,
                 "rate_hz": rate,
+                "unit": eng_unit,
+                "engineering_unit": eng_unit,
+                "raw_unit": raw_u,
+                "label": lbl,
             }
 
             self._sample_batch_buffer.append(rec)

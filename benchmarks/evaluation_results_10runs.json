@@ -1,0 +1,447 @@
+[
+  {
+    "metric_id": "METRIC-01",
+    "name": "Ingestion Throughput",
+    "unit": "records/second",
+    "dataset": "NASA Turbomachinery (515,775 rows, 25 ch)",
+    "qualification_threshold": 20000.0,
+    "runs": [
+      {
+        "run": 1,
+        "samples": 515775,
+        "elapsed_s": 9.6998,
+        "records_per_sec": 53173.64,
+        "lossless": false
+      },
+      {
+        "run": 2,
+        "samples": 515775,
+        "elapsed_s": 9.6125,
+        "records_per_sec": 53656.89,
+        "lossless": false
+      },
+      {
+        "run": 3,
+        "samples": 515775,
+        "elapsed_s": 9.4955,
+        "records_per_sec": 54317.71,
+        "lossless": false
+      },
+      {
+        "run": 4,
+        "samples": 515775,
+        "elapsed_s": 9.5437,
+        "records_per_sec": 54043.56,
+        "lossless": false
+      },
+      {
+        "run": 5,
+        "samples": 515775,
+        "elapsed_s": 9.6706,
+        "records_per_sec": 53334.08,
+        "lossless": false
+      },
+      {
+        "run": 6,
+        "samples": 515775,
+        "elapsed_s": 9.5491,
+        "records_per_sec": 54013.11,
+        "lossless": false
+      },
+      {
+        "run": 7,
+        "samples": 515775,
+        "elapsed_s": 9.5749,
+        "records_per_sec": 53867.46,
+        "lossless": false
+      },
+      {
+        "run": 8,
+        "samples": 515775,
+        "elapsed_s": 9.5493,
+        "records_per_sec": 54011.99,
+        "lossless": false
+      },
+      {
+        "run": 9,
+        "samples": 515775,
+        "elapsed_s": 9.5789,
+        "records_per_sec": 53844.92,
+        "lossless": false
+      },
+      {
+        "run": 10,
+        "samples": 515775,
+        "elapsed_s": 9.565,
+        "records_per_sec": 53923.33,
+        "lossless": false
+      }
+    ],
+    "mean_rate": 53818.67,
+    "std_rate": 326.48,
+    "mean_time_s": 9.5839,
+    "best_run": {
+      "run": 3,
+      "samples": 515775,
+      "elapsed_s": 9.4955,
+      "records_per_sec": 54317.71,
+      "lossless": false
+    }
+  },
+  {
+    "metric_id": "METRIC-02",
+    "name": "Min-Max LOD Decimation",
+    "unit": "points/second",
+    "dataset": "Acoustic Screech Array (500,000 pts)",
+    "qualification_threshold": 5000000.0,
+    "runs": [
+      {
+        "run": 1,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 23.597,
+        "points_per_sec": 21189044.42,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 2,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.608,
+        "points_per_sec": 22116162.94,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 3,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.759,
+        "points_per_sec": 21969041.23,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 4,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.633,
+        "points_per_sec": 22091928.92,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 5,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.777,
+        "points_per_sec": 21952065.48,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 6,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.784,
+        "points_per_sec": 21945610.0,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 7,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.732,
+        "points_per_sec": 21995811.99,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 8,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.644,
+        "points_per_sec": 22081294.5,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 9,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.714,
+        "points_per_sec": 22012467.87,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      },
+      {
+        "run": 10,
+        "input_points": 500000,
+        "output_points": 2000,
+        "elapsed_ms": 22.686,
+        "points_per_sec": 22040024.67,
+        "peak_max_preserved_pct": 100.0,
+        "peak_min_preserved_pct": 100.0
+      }
+    ],
+    "mean_rate": 21939345.2,
+    "std_rate": 256398.49,
+    "mean_latency_ms": 22.793,
+    "best_run": {
+      "run": 2,
+      "input_points": 500000,
+      "output_points": 2000,
+      "elapsed_ms": 22.608,
+      "points_per_sec": 22116162.94,
+      "peak_max_preserved_pct": 100.0,
+      "peak_min_preserved_pct": 100.0
+    }
+  },
+  {
+    "metric_id": "METRIC-03",
+    "name": "SIMD Unit Conversion",
+    "unit": "conversions/second",
+    "dataset": "Pressure Array (500,000 samples)",
+    "qualification_threshold": 50000000.0,
+    "runs": [
+      {
+        "run": 1,
+        "value_count": 500000,
+        "elapsed_ms": 2.818,
+        "conversions_per_sec": 177437098.09
+      },
+      {
+        "run": 2,
+        "value_count": 500000,
+        "elapsed_ms": 2.379,
+        "conversions_per_sec": 210163506.06
+      },
+      {
+        "run": 3,
+        "value_count": 500000,
+        "elapsed_ms": 2.331,
+        "conversions_per_sec": 214472612.0
+      },
+      {
+        "run": 4,
+        "value_count": 500000,
+        "elapsed_ms": 2.349,
+        "conversions_per_sec": 212883722.92
+      },
+      {
+        "run": 5,
+        "value_count": 500000,
+        "elapsed_ms": 2.358,
+        "conversions_per_sec": 212080080.59
+      },
+      {
+        "run": 6,
+        "value_count": 500000,
+        "elapsed_ms": 2.397,
+        "conversions_per_sec": 208550574.11
+      },
+      {
+        "run": 7,
+        "value_count": 500000,
+        "elapsed_ms": 2.336,
+        "conversions_per_sec": 214013610.6
+      },
+      {
+        "run": 8,
+        "value_count": 500000,
+        "elapsed_ms": 2.388,
+        "conversions_per_sec": 209345167.34
+      },
+      {
+        "run": 9,
+        "value_count": 500000,
+        "elapsed_ms": 2.553,
+        "conversions_per_sec": 195825010.71
+      },
+      {
+        "run": 10,
+        "value_count": 500000,
+        "elapsed_ms": 2.357,
+        "conversions_per_sec": 212170075.37
+      }
+    ],
+    "mean_rate": 206694145.78,
+    "std_rate": 10990940.38,
+    "mean_latency_ms": 2.427,
+    "best_run": {
+      "run": 3,
+      "value_count": 500000,
+      "elapsed_ms": 2.331,
+      "conversions_per_sec": 214472612.0
+    }
+  },
+  {
+    "metric_id": "METRIC-04",
+    "name": "SQLite WAL Persistence",
+    "unit": "records/second",
+    "dataset": "Batched Telemetry (100,000 records)",
+    "qualification_threshold": 15000.0,
+    "runs": [
+      {
+        "run": 1,
+        "record_count": 100000,
+        "elapsed_s": 2.8758,
+        "inserts_per_sec": 34773.22
+      },
+      {
+        "run": 2,
+        "record_count": 100000,
+        "elapsed_s": 3.4206,
+        "inserts_per_sec": 29234.74
+      },
+      {
+        "run": 3,
+        "record_count": 100000,
+        "elapsed_s": 4.2691,
+        "inserts_per_sec": 23424.02
+      },
+      {
+        "run": 4,
+        "record_count": 100000,
+        "elapsed_s": 4.0165,
+        "inserts_per_sec": 24897.3
+      },
+      {
+        "run": 5,
+        "record_count": 100000,
+        "elapsed_s": 3.7375,
+        "inserts_per_sec": 26755.8
+      },
+      {
+        "run": 6,
+        "record_count": 100000,
+        "elapsed_s": 3.099,
+        "inserts_per_sec": 32268.72
+      },
+      {
+        "run": 7,
+        "record_count": 100000,
+        "elapsed_s": 3.5451,
+        "inserts_per_sec": 28208.25
+      },
+      {
+        "run": 8,
+        "record_count": 100000,
+        "elapsed_s": 3.8817,
+        "inserts_per_sec": 25761.99
+      },
+      {
+        "run": 9,
+        "record_count": 100000,
+        "elapsed_s": 3.9146,
+        "inserts_per_sec": 25545.61
+      },
+      {
+        "run": 10,
+        "record_count": 100000,
+        "elapsed_s": 4.5054,
+        "inserts_per_sec": 22195.68
+      }
+    ],
+    "mean_rate": 27306.53,
+    "std_rate": 3710.72,
+    "mean_time_s": 3.7265,
+    "best_run": {
+      "run": 1,
+      "record_count": 100000,
+      "elapsed_s": 2.8758,
+      "inserts_per_sec": 34773.22
+    }
+  },
+  {
+    "metric_id": "METRIC-05",
+    "name": "Playback HUD Seek Latency",
+    "unit": "microseconds/seek",
+    "dataset": "Synchronized 4-Channel HUD (1,000,000 pts)",
+    "qualification_threshold": 100.0,
+    "runs": [
+      {
+        "run": 1,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 9.736,
+        "seeks_per_sec": 102707.37
+      },
+      {
+        "run": 2,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.751,
+        "seeks_per_sec": 114273.96
+      },
+      {
+        "run": 3,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.639,
+        "seeks_per_sec": 115758.16
+      },
+      {
+        "run": 4,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 9.79,
+        "seeks_per_sec": 102150.26
+      },
+      {
+        "run": 5,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 9.109,
+        "seeks_per_sec": 109783.95
+      },
+      {
+        "run": 6,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.657,
+        "seeks_per_sec": 115508.12
+      },
+      {
+        "run": 7,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.614,
+        "seeks_per_sec": 116091.43
+      },
+      {
+        "run": 8,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 10.53,
+        "seeks_per_sec": 94964.06
+      },
+      {
+        "run": 9,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.984,
+        "seeks_per_sec": 111312.71
+      },
+      {
+        "run": 10,
+        "seeks_evaluated": 1000,
+        "total_points_loaded": 1000000,
+        "us_per_seek": 8.653,
+        "seeks_per_sec": 115561.51
+      }
+    ],
+    "mean_latency_us": 9.146,
+    "std_latency_us": 0.623,
+    "mean_seeks_per_sec": 109811.15,
+    "best_run": {
+      "run": 7,
+      "seeks_evaluated": 1000,
+      "total_points_loaded": 1000000,
+      "us_per_seek": 8.614,
+      "seeks_per_sec": 116091.43
+    }
+  }
+]

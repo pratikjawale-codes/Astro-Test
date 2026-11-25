@@ -182,8 +182,8 @@ def build_presentation_pdf(output_path: Path):
     stat_table_data = [
         [
             Paragraph("<b>600 / 600 (100%)</b>", ParagraphStyle("S1", parent=style_stat_num, textColor=COLOR_GREEN)),
-            Paragraph("<b>22,051,106 pts/s</b>", ParagraphStyle("S2", parent=style_stat_num, textColor=COLOR_AMBER)),
-            Paragraph("<b>8.67 Microseconds</b>", ParagraphStyle("S3", parent=style_stat_num, textColor=COLOR_SKY)),
+            Paragraph("<b>22,116,163 pts/s</b>", ParagraphStyle("S2", parent=style_stat_num, textColor=COLOR_AMBER)),
+            Paragraph("<b>8.61 Microseconds</b>", ParagraphStyle("S3", parent=style_stat_num, textColor=COLOR_SKY)),
         ],
         [
             Paragraph("Automated Tests Passed (100% Green)", style_stat_lbl),
@@ -376,46 +376,46 @@ def build_presentation_pdf(output_path: Path):
     # =========================================================================
     story.append(PageBreak())
     story.append(Paragraph("RIGOROUS VERIFICATION (NO HALLUCINATION)", style_cat))
-    story.append(Paragraph("Empirical Qualification Benchmarks (5-Run Independent Trials)", style_slide_title))
+    story.append(Paragraph("Empirical Qualification Benchmarks (10-Run Independent Trials)", style_slide_title))
 
     table_data = [
         [
             Paragraph("<b>#</b>", style_cat),
             Paragraph("<b>Evaluation Metric</b>", style_cat),
             Paragraph("<b>Workload Dataset</b>", style_cat),
-            Paragraph("<b>Best Result</b>", style_cat),
+            Paragraph("<b>Best Result (10 Runs)</b>", style_cat),
             Paragraph("<b>Threshold</b>", style_cat),
             Paragraph("<b>Margin</b>", style_cat),
         ],
         [
             Paragraph("1", style_body), Paragraph("Ingestion Throughput", style_body), Paragraph("NASA Turbomachinery (515k rows)", style_body),
-            Paragraph("<b>53,353.6 rec/s</b>", ParagraphStyle("B1", parent=style_body, textColor=COLOR_AMBER)),
+            Paragraph("<b>54,317.7 rec/s</b>", ParagraphStyle("B1", parent=style_body, textColor=COLOR_AMBER)),
             Paragraph("≥ 20,000 rec/s", style_body_muted),
-            Paragraph("<b>+166.8%</b>", ParagraphStyle("M1", parent=style_body, textColor=COLOR_GREEN)),
+            Paragraph("<b>+171.6%</b>", ParagraphStyle("M1", parent=style_body, textColor=COLOR_GREEN)),
         ],
         [
             Paragraph("2", style_body), Paragraph("Min-Max LOD Decimation", style_body), Paragraph("500,000 raw pts → 2,000 pts", style_body),
-            Paragraph("<b>22,051,106 pts/s</b>", ParagraphStyle("B2", parent=style_body, textColor=COLOR_AMBER)),
+            Paragraph("<b>22,116,163 pts/s</b>", ParagraphStyle("B2", parent=style_body, textColor=COLOR_AMBER)),
             Paragraph("≥ 5,000,000 pts/s", style_body_muted),
-            Paragraph("<b>+341.0%</b>", ParagraphStyle("M2", parent=style_body, textColor=COLOR_GREEN)),
+            Paragraph("<b>+342.3%</b>", ParagraphStyle("M2", parent=style_body, textColor=COLOR_GREEN)),
         ],
         [
             Paragraph("3", style_body), Paragraph("SIMD Unit Conversion", style_body), Paragraph("500,000 samples (14 domains)", style_body),
-            Paragraph("<b>211,631,253 conv/s</b>", ParagraphStyle("B3", parent=style_body, textColor=COLOR_AMBER)),
+            Paragraph("<b>214,472,612 conv/s</b>", ParagraphStyle("B3", parent=style_body, textColor=COLOR_AMBER)),
             Paragraph("≥ 50,000,000 conv/s", style_body_muted),
-            Paragraph("<b>+323.3%</b>", ParagraphStyle("M3", parent=style_body, textColor=COLOR_GREEN)),
+            Paragraph("<b>+328.9%</b>", ParagraphStyle("M3", parent=style_body, textColor=COLOR_GREEN)),
         ],
         [
             Paragraph("4", style_body), Paragraph("SQLite WAL Persistence", style_body), Paragraph("100,000 records (5k chunks)", style_body),
-            Paragraph("<b>34,938.4 rec/s</b>", ParagraphStyle("B4", parent=style_body, textColor=COLOR_AMBER)),
+            Paragraph("<b>34,773.0 rec/s</b>", ParagraphStyle("B4", parent=style_body, textColor=COLOR_AMBER)),
             Paragraph("≥ 15,000 rec/s", style_body_muted),
-            Paragraph("<b>+132.9%</b>", ParagraphStyle("M4", parent=style_body, textColor=COLOR_GREEN)),
+            Paragraph("<b>+131.8%</b>", ParagraphStyle("M4", parent=style_body, textColor=COLOR_GREEN)),
         ],
         [
             Paragraph("5", style_body), Paragraph("Playback HUD Seek Latency", style_body), Paragraph("1,000,000 pts across 4 channels", style_body),
-            Paragraph("<b>8.67 µs / seek</b>", ParagraphStyle("B5", parent=style_body, textColor=COLOR_AMBER)),
+            Paragraph("<b>8.614 µs / seek</b>", ParagraphStyle("B5", parent=style_body, textColor=COLOR_AMBER)),
             Paragraph("≤ 100.0 µs", style_body_muted),
-            Paragraph("<b>+1,053.4%</b>", ParagraphStyle("M5", parent=style_body, textColor=COLOR_GREEN)),
+            Paragraph("<b>+1,060.9%</b>", ParagraphStyle("M5", parent=style_body, textColor=COLOR_GREEN)),
         ],
     ]
     t_s6 = Table(table_data, colWidths=[30, 160, 210, 120, 100, 100])

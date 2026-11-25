@@ -64,14 +64,13 @@ class ChannelCard(QFrame):
             }
             #cardChannelId {
                 color: #ffb829;
-                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-family: 'Consolas', 'Segoe UI', monospace;
                 font-weight: 700;
                 font-size: 11.5px;
-                letter-spacing: 1px;
-                text-transform: uppercase;
             }
             #cardChannelLabel {
                 color: #898989;
+                font-family: 'Segoe UI', sans-serif;
                 font-size: 11px;
                 font-weight: 500;
             }
@@ -79,8 +78,7 @@ class ChannelCard(QFrame):
                 color: #ffffff;
                 font-size: 26px;
                 font-weight: 800;
-                font-family: 'Geist Mono', 'Consolas', monospace;
-                letter-spacing: 0.5px;
+                font-family: 'Consolas', 'Segoe UI', monospace;
             }
             #cardUnit {
                 color: #898989;
@@ -91,15 +89,14 @@ class ChannelCard(QFrame):
             #cardRawValue {
                 color: #5e5e5e;
                 font-size: 10.5px;
-                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-family: 'Consolas', 'Segoe UI', monospace;
             }
             #qualityBadge {
                 border-radius: 1px;
                 padding: 2px 7px;
-                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-family: 'Consolas', 'Segoe UI', monospace;
                 font-weight: 700;
                 font-size: 9.5px;
-                letter-spacing: 0.5px;
             }
             QComboBox#cardUnitCombo {
                 background-color: rgba(255, 184, 41, 0.08);
@@ -107,7 +104,7 @@ class ChannelCard(QFrame):
                 border: 1px solid rgba(255, 184, 41, 0.40);
                 border-radius: 1px;
                 padding: 1px 6px;
-                font-family: 'Geist Mono', 'Consolas', monospace;
+                font-family: 'Consolas', 'Segoe UI', monospace;
                 font-size: 11px;
                 font-weight: 700;
             }
@@ -386,5 +383,5 @@ class ChannelCard(QFrame):
     def _set_badge_style(self, text: str, bg_color: str, text_color: str) -> None:
         self.lbl_quality.setText(text)
         self.lbl_quality.setStyleSheet(
-            f"background-color: {bg_color}; color: {text_color}; border: 1px solid {text_color}80; border-radius: 1px; padding: 2px 7px; font-family: 'Geist Mono', 'Consolas', monospace; font-weight: 700; font-size: 9.5px;"
+            f"background-color: {bg_color}; color: {text_color}; border: 1px solid {text_color}80; border-radius: 1px; padding: 2px 7px; font-family: 'Consolas', 'Segoe UI', monospace; font-weight: 700; font-size: 9.5px;"
         )
