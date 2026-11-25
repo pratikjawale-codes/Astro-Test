@@ -283,13 +283,10 @@ class ChannelCard(QFrame):
         self.base_unit = engineering_unit
         self.current_display_unit = engineering_unit
         self.raw_unit = raw_unit
-        self.lbl_id.setText(label.upper() if label else channel_id)
-        if label and channel_id and channel_id != label and channel_id.upper() != label.upper():
-            if len(channel_id) <= 12 and not channel_id.startswith("SENSOR_"):
-                self.lbl_name.setText(channel_id)
-                self.lbl_name.setVisible(True)
-            else:
-                self.lbl_name.setVisible(False)
+        self.lbl_id.setText(channel_id)
+        if label and channel_id and channel_id.upper() != label.upper() and channel_id.upper() != label.replace(" ", "_").upper():
+            self.lbl_name.setText(label)
+            self.lbl_name.setVisible(True)
         else:
             self.lbl_name.setVisible(False)
         self.lbl_unit.setText(engineering_unit)
