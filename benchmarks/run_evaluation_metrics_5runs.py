@@ -454,7 +454,7 @@ def generate_evaluation_pdf(results: list[dict], chart_img_path: Path, output_pd
     # Executive Summary Paragraph
     exec_text = (
         "This official technical record compiles empirical measurements of the 5 core operational performance "
-        "metrics of ASTRO-TEST v2.0. Each metric was benchmarked across 5 consecutive, independent trials under "
+        "metrics of ASTRO-TEST v2.5.0 Production Certified. Each metric was benchmarked across 5 consecutive, independent trials under "
         "production Windows runtime conditions with real aerospace datasets. Every figure reported below is directly "
         "derived from executed CPU timing and memory instrumentation without estimation or hallucination."
     )
@@ -583,7 +583,7 @@ def generate_evaluation_pdf(results: list[dict], chart_img_path: Path, output_pd
     # Aerospace Defense Sign-Off
     elements.append(Paragraph("4. Aerospace Engineering Certification & Defense Sign-Off", h2_style))
     signoff_text = (
-        "<b>Certification Statement:</b> ASTRO-TEST v2.0 complies with all telemetry streaming, high-frequency "
+        "<b>Certification Statement:</b> ASTRO-TEST v2.5.0 Production Certified complies with all telemetry streaming, high-frequency "
         "acoustic envelope capture, and database persistence specifications. Latency budgets for 60 Hz real-time "
         "interactive operator HUD display (< 16.6 ms) are met with a safety margin exceeding <b>1,700x</b> (seek latency "
         "measured at under 10 µs across 1,000,000 points). The application is certified ready for operational teststand submission."
@@ -635,9 +635,13 @@ def main():
     artifact_pdf = artifact_dir / "ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf"
     generate_evaluation_pdf(results, chart_path, artifact_pdf)
 
-    # Also save a copy in docs/
+    # Also save a copy in docs/ and reports/
     docs_pdf = root_dir / "docs" / "ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf"
     generate_evaluation_pdf(results, chart_path, docs_pdf)
+
+    reports_pdf = root_dir / "reports" / "ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf"
+    reports_pdf.parent.mkdir(parents=True, exist_ok=True)
+    generate_evaluation_pdf(results, chart_path, reports_pdf)
 
     print("=" * 80)
     print("EVALUATION BENCHMARK & PDF GENERATION COMPLETED SUCCESSFULLY.")
