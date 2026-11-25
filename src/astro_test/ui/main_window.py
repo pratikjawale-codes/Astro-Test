@@ -744,6 +744,12 @@ class MainWindow(QMainWindow):
     def _on_run_state_changed(self, state_str: str) -> None:
         self.lbl_run_state.setText(f"RUN: {state_str}")
         self.view_operations.update_run_state(state_str)
+        if self.coordinator._active_run:
+            self.view_operations.run_control.set_run_metadata(
+                self.coordinator._active_run.run_id,
+                self.coordinator._active_run.name,
+                self.coordinator._active_run.operator,
+            )
         try:
             self.view_test_runs.refresh_runs_table()
             self.view_reports.refresh_runs_list()

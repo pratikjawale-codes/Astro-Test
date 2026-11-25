@@ -43,6 +43,20 @@ The platform has undergone exhaustive validation, achieving **600 / 600 tests pa
 * `run_astro_test.bat`: Automatically detects or provisions virtual environment, validates dependencies, and launches the aerospace GUI in < 2 seconds.
 * `install_astro_test.bat`: Windows desktop installer with automatic desktop shortcut creation.
 
+### 2.6 Real-World Flight Dataset Ingestion & Timeline Normalization
+* **Monotonic Flight Cycle Recognition:** Added regex detection for `cycle` / `cycle_index` patterns, enabling native replay of cyclic turbomachinery logs (e.g., NASA C-MAPSS).
+* **Static Zero-Variance Metadata Bypassing:** Automatically detects and skips invariant identifier columns (e.g., `unit_number == 1.0`), preventing zero-delta ($dt=0$) ingestion stalls.
+* **Timeline Anchor Normalization:** Replay timestamps starting from arbitrary epochs are mapped seamlessly to elapsed test time ($T+$) via `_stream_timeline_anchor`, maintaining smooth 60 FPS stripchart scrolling.
+* **Precision Wall-Clock Accumulator:** `CSVReplaySource` uses `time.perf_counter()` accumulator pacing, eliminating thread drift and sample flood spikes during multi-thousand-point replays.
+* **Active Session ID Synchronization:** Incoming records dynamically inherit `_active_run.run_id`, preventing SQLite primary key unique constraint collisions.
+
+### 2.7 Operations Dashboard Responsive Architecture (Zero Layout Crush)
+* **Dark QScrollArea Enclosure:** Dashboard is wrapped within a dark-themed `QScrollArea` with `setWidgetResizable(True)`.
+* **Hard Minimum Dimensions:** Channel cards enforce `setMinimumHeight(135)` and `setMinimumWidth(220)`. When external datasets stream 25+ simultaneous channels across 11 rows, cards retain full aspect ratio, sharp typography, and smooth vertical scrolling with zero vertical compression.
+* **CSS Cascade Isolation:** Explicit object ID selectors (`#auxContainer`, `#resultsSummaryCard`, `#quickStrip`) prevent container borders from cascading into child `QLabel` widgets, eliminating gray boxes and text truncation.
+* **Header Deduplication & Unit Scoping:** Re-brands identical channel keys and labels into clean, single-line gold identifiers (e.g. `P15 BYPASS DUCT PRESS PSIA PRESSURE`), with unit combo-boxes strictly constrained.
+* **Live Monitoring Viewport Throttling:** PyQtGraph plot refresh cycles skip off-screen stripcharts in multi-channel configurations, ensuring consistent 60 FPS graphics rendering without CPU starvation.
+
 ---
 
 ## 3. Empirical Qualification Benchmarks (5-Run Independent Trials)

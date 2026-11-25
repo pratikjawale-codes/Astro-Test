@@ -456,6 +456,15 @@ class CsvReplaySource(BaseAcquisitionSource):
     def _replay_worker(self) -> None:
         try:
             total_records = len(self._rows)
+            if total_records == 0:
+                with self._lock:
+                    self._status = SourceStatus.COMPLETED
+                return
+
+            t_start_file = self._rows[0].source_timestamp
+            wall_start = time.perf_counter()
+            speed = max(0.01, self.playback_speed) if self.playback_speed > 0 else 0.0
+
             for i, record in enumerate(self._rows):
                 if self._stop_event.is_set():
                     break
@@ -467,15 +476,22 @@ class CsvReplaySource(BaseAcquisitionSource):
                     self._callback(emit_rec)
                     self._samples_emitted += 1
 
-                # If pacing is enabled and there is a next record, pause accordingly
-                if self.playback_speed > 0 and i < total_records - 1:
+                # High-precision time-accumulating pacing
+                if speed > 0 and i < total_records - 1:
                     next_rec = self._rows[i + 1]
-                    delta_s = (next_rec.source_timestamp - record.source_timestamp).total_seconds()
-                    if delta_s > 0:
-                        sleep_s = delta_s / self.playback_speed
-                        if sleep_s >= 0.001:
-                            time.sleep(min(sleep_s, 1.0))
-                elif self.playback_speed == 0:
+                    delta_file = (next_rec.source_timestamp - t_start_file).total_seconds()
+                    if delta_file < 0 or delta_file > 3600.0 * 24:
+                        # Fallback for irregular timestamps
+                        delta_local = (next_rec.source_timestamp - record.source_timestamp).total_seconds()
+                        if 0 < delta_local <= 2.0:
+                            time.sleep(min(delta_local / speed, 0.05))
+                    else:
+                        target_wall_elapsed = delta_file / speed
+                        actual_wall_elapsed = time.perf_counter() - wall_start
+                        ahead = target_wall_elapsed - actual_wall_elapsed
+                        if ahead >= 0.002:
+                            time.sleep(min(ahead, 0.05))
+                elif speed == 0:
                     # Unthrottled: yield cooperatively so Qt GUI thread and ingestion pipeline stay synchronized
                     if (i + 1) % 2500 == 0:
                         time.sleep(0.001)

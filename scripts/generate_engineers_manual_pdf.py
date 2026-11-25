@@ -304,6 +304,9 @@ def build_engineers_manual_pdf(output_path: Path):
         [Paragraph("Dynamic Decimation Speed", style_td_code), Paragraph("<b>22M pts/s</b> (Min-Max) / <b>5.5M pts/s</b> (LTTB)", style_td_bold), Paragraph("Binds 500k points to 2,000 display points in < 24 ms with 100% peak capture.", style_td)],
         [Paragraph("SIMD Unit Conversion Speed", style_td_code), Paragraph("<b>> 200,000,000 conversions/sec</b>", style_td_bold), Paragraph("Compiled affine parameters ($y = m \\cdot x + c$) across 14 physical domains.", style_td)],
         [Paragraph("Playback HUD Seek Latency", style_td_code), Paragraph("<b>8.67 &mu;s</b> per 4-channel seek", style_td_bold), Paragraph("Vectorized binary search ($O(\\log N)$) across 1M points (>115k seeks/sec).", style_td)],
+        [Paragraph("Flight-Cycle Timebase Support", style_td_code), Paragraph("<b>Monotonic Cycle</b> + Zero-Variance Skip", style_td_bold), Paragraph("Auto-detects cycle/flight counts; filters static unit metadata (dt=0 prevention).", style_td)],
+        [Paragraph("High-Density Display Scalability", style_td_code), Paragraph("<b>25+ Channels (4 Primary + 21 Aux)</b>", style_td_bold), Paragraph("Dark QScrollArea canvas with 135px minimum card height; zero layout crushing.", style_td)],
+        [Paragraph("Replay Wall-Clock Pacing", style_td_code), Paragraph("<b>time.perf_counter()</b> Accumulator", style_td_bold), Paragraph("Microsecond-precision accumulator eliminates thread drift and burst floods.", style_td)],
         [Paragraph("Supported Input Formats", style_td_code), Paragraph("CSV (Wide/Tall), Apache Parquet, ASAM MDF4", style_td), Paragraph("Ensures vendor-neutral interoperability across NI LabVIEW, Dewesoft, and MATLAB.", style_td)],
         [Paragraph("Auto-Delimiter Detection", style_td_code), Paragraph("Comma (,), Semicolon (;), Tab (\\t), Pipe (|), Space", style_td), Paragraph("Eliminates decimal-separator ingestion crashes caused by European/US CSVs.", style_td)],
         [Paragraph("Preamble Text Filter", style_td_code), Paragraph("Automatic skip of lines starting with #, //, --, /*", style_td), Paragraph("Discards test bench configuration headers and technician notes cleanly.", style_td)],
@@ -356,21 +359,26 @@ def build_engineers_manual_pdf(output_path: Path):
     # -------------------------------------------------------------------------
     story.append(Paragraph("3. Clock Synchronization & Synthetic Time Reconstruction", style_h1))
     story.append(Paragraph(
-        "Test stand loggers use diverse time header labels. ASTRO-TEST compiles a regex engine recognizing: "
+        "Test stand loggers and flight logs use diverse time header labels. ASTRO-TEST compiles a regex engine recognizing: "
         "<code>Time</code>, <code>Timestamp</code>, <code>DateTime</code>, <code>ElapsedTime</code>, "
-        "<code>RelTime</code>, <code>Scan_Count</code>, <code>Seconds</code>, <code>ms</code>, <code>Clock</code>, and <code>Index</code>.",
+        "<code>RelTime</code>, <code>Scan_Count</code>, <code>Seconds</code>, <code>ms</code>, <code>Clock</code>, <code>Index</code>, and <code>Cycle / Cycle_Index</code>.",
         style_body
     ))
 
-    # Callout Box for Synthetic Clock
+    # Callout Box for Synthetic Clock & Cycle Ingestion
     callout_data = [[
         Paragraph(
-            "<b>CRITICAL SAFETY INVARIANT — SYNTHETIC CLOCK RECONSTRUCTION:</b><br/>"
-            "If an ingested test file lacks an explicit timestamp column (e.g. only raw measurements: <code>PT_CHAMBER, TC_FEEDLINE</code>), "
+            "<b>CRITICAL SAFETY INVARIANTS — TIME RECONSTRUCTION & METADATA ISOLATION:</b><br/>"
+            "• <b>Synthetic Clock Fallback:</b> If an ingested test file lacks an explicit timestamp column (e.g. only raw measurements: <code>PT_CHAMBER, TC_FEEDLINE</code>), "
             "the ingestion engine <b>will never steal column 0 as time</b> (which would corrupt 75.0 bar pressure into 75.0 seconds). "
-            "Instead, it identifies column 0 as physical telemetry and synthesizes a calibrated relative time vector:<br/>"
-            "&nbsp;&nbsp;&nbsp;&nbsp;<b>t<sub>i</sub> = t<sub>0</sub> + (i / f<sub>s</sub>)</b> &nbsp;&nbsp;(where f<sub>s</sub> defaults to 100.0 Hz).<br/>"
-            "All reconstructed samples are cryptographically tagged with <b>QualityFlag.SYNTHETIC_ORIGIN</b> (Bit 4), and a visible advisory banner alerts the console operator.",
+            "Instead, it identifies column 0 as physical telemetry and synthesizes a calibrated relative time vector: "
+            "<b>t<sub>i</sub> = t<sub>0</sub> + (i / f<sub>s</sub>)</b> (where f<sub>s</sub> defaults to 100.0 Hz). "
+            "All reconstructed samples are tagged with <b>QualityFlag.SYNTHETIC_ORIGIN</b>.<br/>"
+            "• <b>Static Metadata Isolation & Cycle Detection:</b> In external flight datasets (e.g. NASA C-MAPSS turbomachinery), column 0 is frequently a constant unit identifier "
+            "(e.g., <code>unit_number == 1.0</code> with zero variance across all rows). The importer automatically verifies variance across sample rows, skipping static metadata "
+            "to prevent zero-delta ($dt=0$) ingestion stalls, locking onto monotonic <code>cycle_index</code> steps as discrete operational cycles.<br/>"
+            "• <b>Dynamic Timeline Anchor Normalization:</b> During live telemetry streaming, <code>_stream_timeline_anchor</code> normalizes external timestamps spanning arbitrary epochs "
+            "or cycle indices relative to active elapsed test time ($T+$), eliminating clock jumps and maintaining smooth 60 FPS stripchart scrolling.",
             style_callout
         )
     ]]
@@ -423,15 +431,25 @@ def build_engineers_manual_pdf(output_path: Path):
         "<code>stand_id</code>, and an <code>aliases</code> dictionary. The UI automatically populates it in the Alias dropdown.",
         style_body
     ))
+    story.append(Spacer(1, 4))
+    story.append(Paragraph(
+        "<b>High-Density Multi-Transducer Arrays & Title Deduplication:</b> When external test matrices stream expansive channel lists "
+        "(e.g. NASA C-MAPSS turbomachinery with 25+ simultaneous parameters in 11 rows), the channel card engine automatically deduplicates "
+        "redundant prefix tags when the channel key matches the human-readable description, producing clean, single-line gold title readouts "
+        "(e.g. <code>P15 BYPASS DUCT PRESS PSIA PRESSURE</code>) with strictly scoped unit combo-boxes.",
+        style_body
+    ))
+    story.append(Spacer(1, 6))
 
     # -------------------------------------------------------------------------
     # Section 5: Universal Telemetry Ingestion Wizard SOP
     # -------------------------------------------------------------------------
     story.append(Paragraph("5. Universal Telemetry Data Ingestion Wizard Standard Operating Procedure", style_h1))
     story.append(Paragraph(
-        "To eliminate format incompatibility when receiving external test logs from NASA, ESA, ISRO, or flight-test bays, "
+        "To eliminate format incompatibility when receiving external test logs from NASA, SNU, flight-test bays, or commercial DAQs, "
         "ASTRO-TEST provides the <b>Universal Ingestion Wizard</b> (<code>TelemetryIngestionWizardDialog</code>), accessible via "
-        "<code>Acquisition Setup -> ⚡ INGESTION WIZARD +</code>.",
+        "<code>Acquisition Setup -> ⚡ INGESTION WIZARD +</code>. The wizard has been empirically certified on NASA C-MAPSS Turbomachinery, "
+        "SNU Cavitation Turbopump Run 402, Combustor Screech Acoustics, and Super Guppy Turboprop Dynamics.",
         style_body
     ))
 
@@ -634,6 +652,16 @@ def build_engineers_manual_pdf(output_path: Path):
         "• <b>f<sub>Nyquist</sub> &ge; 1000 Hz:</b> Nominal high-speed acoustic regime; unlocks spectrogram and Welch PSD waterfall tools.",
         style_body
     ))
+    story.append(Spacer(1, 4))
+    story.append(Paragraph("Operations Dashboard Responsive Layout & Viewport Optimization", style_h2))
+    story.append(Paragraph(
+        "To accommodate expansive channel sets (e.g. 25+ simultaneous sensor channels across 11 rows in NASA turbomachinery runs) "
+        "without layout distortion, the operations telemetry view is enclosed within a dark-themed <code>QScrollArea</code> with <code>setWidgetResizable(True)</code>. "
+        "Channel cards enforce hard minimum bounds (<code>setMinimumHeight(135)</code>, <code>setMinimumWidth(220)</code>) guaranteeing zero vertical compression. "
+        "CSS isolation via ID selectors (<code>#auxContainer</code>, <code>#resultsSummaryCard</code>, <code>#quickStrip</code>) eliminates unwanted border inheritance on child labels. "
+        "Furthermore, Live Monitoring features viewport-only redraw throttling, skipping paint events for off-screen plots to maintain 60 FPS UI performance.",
+        style_body
+    ))
     story.append(Spacer(1, 6))
 
     # -------------------------------------------------------------------------
@@ -746,6 +774,21 @@ def build_engineers_manual_pdf(output_path: Path):
             Paragraph("<code>Sensor Fault / INVALID Flag</code>", style_td_code),
             Paragraph("Broken wire, open circuit, or voltage out of ADC range.", style_td),
             Paragraph("Check physical BNC cable on test stand. The channel is safely isolated and will not corrupt other channels.", style_td)
+        ],
+        [
+            Paragraph("<code>Cards squished / text overlapping</code>", style_td_code),
+            Paragraph("High channel count (25+ transducers) compressing vertical layout.", style_td),
+            Paragraph("Handled automatically: operations dashboard is wrapped in dark QScrollArea with 135px minimum card height guarantee.", style_td)
+        ],
+        [
+            Paragraph("<code>Replay freeze / dt = 0 stall</code>", style_td_code),
+            Paragraph("Column 0 is an invariant metadata constant (e.g. unit_number = 1.0).", style_td),
+            Paragraph("Handled automatically: importer skips zero-variance columns and locks onto monotonic flight cycle steps.", style_td)
+        ],
+        [
+            Paragraph("<code>Plot lag under 25+ live channels</code>", style_td_code),
+            Paragraph("Excessive paint events on off-screen stripcharts during high-density runs.", style_td),
+            Paragraph("Handled automatically: viewport-only redraw optimization throttles painting of hidden plots, preserving 60 FPS.", style_td)
         ],
     ]
     t_fault = Table(fault_data, colWidths=[130, 160, 242])

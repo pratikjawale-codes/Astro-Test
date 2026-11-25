@@ -381,13 +381,13 @@ def build_study_guide_pdf(output_path: Path):
         ("Subsystem 1: Tri-Source Acquisition Engine",
          "Supports live NI-DAQmx hardware (PXI/cDAQ), high-speed deterministic CSV replay, and an internal non-linear propulsion physics simulator. Seamlessly switches input sources without requiring application restart or re-configuring telemetry pipelines."),
         ("Subsystem 2: Wide-Matrix CSV Ingestion & Preambles",
-         "Industrial DAQ rigs export CSV files with 10–25 lines of operator notes, test bay metadata, and calibration offsets before the tabular header row. ASTRO-TEST's heuristic preamble detector automatically strips non-data header blocks and extracts sampling frequency and units."),
+         "Industrial DAQ rigs export CSV files with 10–25 lines of operator notes, test bay metadata, and calibration offsets before the tabular header row. ASTRO-TEST's heuristic preamble detector automatically strips non-data header blocks, sniffs delimiters, skips zero-variance static identification fields (e.g. unit_number == 1), and auto-detects monotonic flight cycles or synthetic timestamps with active run ID synchronization."),
         ("Subsystem 3: Universal Telemetry Data Ingestion Wizard",
          "Dedicated interactive wizard dialog (<code>TelemetryIngestionWizardDialog</code>) resolving external dataset incompatibility. Automatically sniffs delimiters (Comma, Semicolon, Tab, Pipe, Space), strips preambles, offers 10-row live verified preview, and maps un-registered hardware columns to standard propulsion channels with persistent JSON profile import/export."),
         ("Subsystem 4: Synthetic Clock Reconstruction for Timeless Telemetry",
          "Legacy hardware often exports purely raw sensor readings without explicit timestamp columns. ASTRO-TEST inspects configured DAQ rates (e.g., 1000 Hz) and dynamically reconstructs microsecond-accurate monotonic clocks with zero floating-point drift over multi-hour runs."),
         ("Subsystem 5: Dynamic Channel Alias & Test Stand Mapping Profiles",
-         "Test stands frequently re-wire sensor channels between test fires. ASTRO-TEST provides persistent JSON/YAML mapping profiles translating raw hardware addresses (<code>Dev1/ai3</code>) into standardized rocket channels (<code>PT_CHAMBER_101</code>) with zero code modifications."),
+         "Test stands frequently re-wire sensor channels between test fires. ASTRO-TEST provides persistent JSON/YAML mapping profiles translating raw hardware addresses (<code>Dev1/ai3</code>) into standardized rocket channels (<code>PT_CHAMBER_101</code>) with zero code modifications. For high-density runs (25+ transducers), intelligent title deduplication re-brands redundant keys into clean, single-line gold identifiers."),
         ("Subsystem 6: Dual-Mode Level-of-Detail (LOD) Decimator (LTTB & Min-Max)",
          "High-frequency 50–200 kHz telemetry yields 6,000,000+ points in 60 seconds, which freezes traditional Qt renderers. ASTRO-TEST implements a dual decimation engine: <b>Min-Max Envelope Decimator</b> (guarantees 100% capture of sub-millisecond explosive pressure spikes and acoustic screech at 22M pts/s) and <b>Largest Triangle Three Buckets (LTTB)</b> (preserves geometric waveform morphology and line-shape at 5.5M pts/s) with dynamic LOD switching and Full-Run overview modes."),
         ("Subsystem 7: Real-Time Propulsion DSP & Combustion Instability Engine",
@@ -404,8 +404,8 @@ def build_study_guide_pdf(output_path: Path):
          "Isolation Forest and Principal Component Analysis (PCA) models continuously scan 30+ correlated rocket channels for subtle drift, bearing cavitation, and thermal degradation before redlines breach. Governed by complete Model Cards and immutable SHA-256 weights lineage."),
         ("Subsystem 13: High-Speed Storage, Archival & Automatic Reporting",
          "Uses SQLite with Write-Ahead Logging (WAL) and memory mapping (mmap_size = 256 MB) capable of sustaining >34,000 batched writes/sec without frame drops. Digitally seals finished test runs with Ed25519 cryptographic signatures and exports to Parquet, ASAM-MDF4, and PDF qualification reports."),
-        ("Subsystem 14: Desktop Multi-Monitor Management & 1-Click Native Launcher",
-         "Built with PySide6 and multi-monitor window management. Fully branded with custom multi-resolution desktop icons (<code>.ico</code>, 512x512 PNG), taskbar AppUserModelID isolation, and 1-click zero-dependency Windows launchers (<code>run_astro_test.bat</code>, <code>install_astro_test.bat</code>, <code>uninstall_astro_test.bat</code>)."),
+        ("Subsystem 14: Desktop Multi-Monitor Management & Responsive Operations Dashboard",
+         "Enclosed within a dark-themed, widget-resizable QScrollArea with minimum card dimensions (135x220 px) preventing vertical crushing under 25+ channel loads. Features CSS ID scoping (#auxContainer, #resultsSummaryCard, #quickStrip) to isolate child QLabel styling, viewport-only redraw throttling in Live Monitoring to maintain 60 FPS, multi-monitor window management, and 1-click zero-dependency Windows launchers (run_astro_test.bat)."),
     ]
 
     for title, desc in subsystems:
@@ -479,12 +479,12 @@ def build_study_guide_pdf(output_path: Path):
     story.append(f_table)
 
     # =========================================================================
-    # SECTION 5: PROPULSION ENGINEER DEFENSE Q&A (ALL 15 QUESTIONS)
+    # SECTION 5: PROPULSION ENGINEER DEFENSE Q&A (ALL 23 QUESTIONS)
     # =========================================================================
     story.append(PageBreak())
     story.append(Paragraph("5. Propulsion Engineer Q&A Defense Guide", style_h1))
     story.append(Paragraph(
-        "<b>Comprehensive preparation for the top 15 technical defense questions AstroBase propulsion engineers will ask:</b>",
+        "<b>Comprehensive preparation for the top 23 technical defense questions AstroBase propulsion engineers will ask:</b>",
         style_cover_subtitle
     ))
     story.append(HRFlowable(width="100%", thickness=1, color=COLOR_SECONDARY, spaceBefore=0, spaceAfter=10))
@@ -597,6 +597,21 @@ def build_study_guide_pdf(output_path: Path):
          "The application is hardened against all 5 critical edge cases: (1) Damaged CSVs with ragged rows and NaN/Inf are safely quarantined without crashing; "
          "(2) 100 kHz bursts are downsampled with 100% peak capture in <24 ms; (3) Outlier calibrations and singular matrices are rejected with audit logging; "
          "(4) Out-of-bounds scrubber seeks are clamped safely with zero index errors; (5) Database disconnects are handled cleanly without unhandled thread termination."),
+
+        ("Q22: How does ASTRO-TEST handle external real-world flight datasets with non-standard timebases (e.g., NASA C-MAPSS, SNU Turbopump, Super Guppy)?",
+         "External aerospace logs frequently employ operational flight cycles or un-indexed matrix formats rather than explicit elapsed second timestamps. "
+         "ASTRO-TEST evaluates column variance across sample rows: if column 0 contains static metadata (e.g., unit_number == 1.0 with zero variance across all rows), "
+         "the importer skips it to prevent zero-delta (dt = 0) stalls, locking onto monotonic cycle_index steps or synthesizing calibrated time. "
+         "During live playback, dynamic timeline anchor normalization (_stream_timeline_anchor) maps arbitrary cycle numbers to elapsed test time (T+), "
+         "while microsecond-precision accumulator pacing (time.perf_counter()) prevents sample floods, buffer stalls, or thread drift during multi-cycle replays."),
+
+        ("Q23: What happens to the Operations Dashboard when an external test run introduces 25+ simultaneous sensor channels? Will cards crush or text overlap?",
+         "In v2.5.0, the entire Operations Dashboard is enclosed inside a dark-themed, widget-resizable QScrollArea. Channel cards enforce strict minimum "
+         "dimensions (setMinimumHeight(135), setMinimumWidth(220)), ensuring that auxiliary grids displaying 21+ additional channels across 11 rows "
+         "maintain full aspect ratio, crisp typography, and smooth vertical scrolling with zero layout crushing. "
+         "Scoped CSS ID selectors (#auxContainer, #resultsSummaryCard, #quickStrip) isolate child QLabel styling from inheriting parent borders, "
+         "while header deduplication re-brands redundant channel keys into clean, single-line gold identifiers (e.g., P15 BYPASS DUCT PRESS PSIA PRESSURE). "
+         "In Live Monitoring, viewport-only redraw optimization throttles painting of hidden plots, sustaining 60 FPS UI performance."),
     ]
 
     for q, a in qa_list:

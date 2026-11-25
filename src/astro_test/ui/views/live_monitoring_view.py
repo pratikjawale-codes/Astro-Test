@@ -338,7 +338,7 @@ class LiveMonitoringView(QWidget):
             unclaimed_primary.set_channel_identity(channel_id, title, unit)
             self.plot_widgets[channel_id] = unclaimed_primary
         else:
-            # Allocate auxiliary plot
+            # Allocate auxiliary plot (hidden by default unless active in current layout)
             color = ChannelRouter.AUXILIARY_COLORS[len(self.auxiliary_plots) % len(ChannelRouter.AUXILIARY_COLORS)]
             aux_w = LivePlotWidget(
                 channel_id=channel_id,
@@ -348,6 +348,7 @@ class LiveMonitoringView(QWidget):
                 curve_color=color,
                 parent=self,
             )
+            aux_w.setVisible(False)
             self.plot_widgets[channel_id] = aux_w
             self.auxiliary_plots[channel_id] = aux_w
 
@@ -393,12 +394,23 @@ class LiveMonitoringView(QWidget):
             widget.set_display_mode(mode)
 
     def _redraw_plots(self) -> None:
-        """Periodic 30 Hz timer slot to update pyqtgraph curves."""
+        """Periodic 30 Hz timer slot to update pyqtgraph curves. Only redraws viewport plots."""
         if self._is_paused:
             return
-        for widget in self.plot_widgets.values():
-            if not widget.isHidden():
-                widget.update_plot()
+
+        # Viewport optimization: only update plots that are currently active in the current layout
+        layout_idx = self.combo_layout.currentIndex()
+        if layout_idx == 0:  # 2x2 Quad Grid (standard view: 4 primary plots only)
+            active_widgets = [p for p in self.primary_plots[:4] if not p.isHidden()]
+        elif layout_idx > 1:  # Focused single channel
+            target_cid = self.combo_layout.itemData(layout_idx)
+            target_w = self.plot_widgets.get(target_cid)
+            active_widgets = [target_w] if target_w and not target_w.isHidden() else []
+        else:  # Stacked Stripcharts (Wide)
+            active_widgets = [w for w in self.plot_widgets.values() if not w.isHidden()]
+
+        for widget in active_widgets:
+            widget.update_plot()
 
     def _on_window_changed(self, index: int) -> None:
         durations = [5.0, 10.0, 30.0, 60.0, 0.0]

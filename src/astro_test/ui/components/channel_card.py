@@ -50,6 +50,8 @@ class ChannelCard(QFrame):
 
     def _build_ui(self) -> None:
         self.setObjectName("channelCard")
+        self.setMinimumHeight(135)
+        self.setMinimumWidth(220)
         self.setStyleSheet("""
             #channelCard {
                 background-color: #111111;
@@ -138,11 +140,13 @@ class ChannelCard(QFrame):
         header_row.setContentsMargins(0, 0, 0, 0)
 
         id_layout = QVBoxLayout()
-        id_layout.setSpacing(1)
+        id_layout.setSpacing(3)
         self.lbl_id = QLabel(self.channel_id)
         self.lbl_id.setObjectName("cardChannelId")
         self.lbl_name = QLabel(self.label_text)
         self.lbl_name.setObjectName("cardChannelLabel")
+        if self.label_text and self.label_text.replace(" ", "_").upper() == self.channel_id.upper():
+            self.lbl_name.setVisible(False)
         id_layout.addWidget(self.lbl_id)
         id_layout.addWidget(self.lbl_name)
         header_row.addLayout(id_layout)
@@ -174,6 +178,9 @@ class ChannelCard(QFrame):
         # Interactive Unit Conversion Dropdown
         self.combo_unit = QComboBox()
         self.combo_unit.setObjectName("cardUnitCombo")
+        self.combo_unit.setFixedHeight(22)
+        self.combo_unit.setMinimumWidth(55)
+        self.combo_unit.setMaximumWidth(90)
         self.combo_unit.setToolTip("Click to convert readings to another engineering unit")
         self._populate_unit_combo(self.engineering_unit)
         self.combo_unit.currentIndexChanged.connect(self._on_unit_combo_changed)
@@ -262,14 +269,29 @@ class ChannelCard(QFrame):
         raw_unit: str = "V",
     ) -> None:
         """Dynamically rebrands card identity for custom/auto-routed channels."""
+        if (
+            self.channel_id == channel_id
+            and self.label_text == label
+            and self.engineering_unit == engineering_unit
+            and self.raw_unit == raw_unit
+        ):
+            return  # Idempotent: retain live telemetry and peak tracking
+
         self.channel_id = channel_id
         self.label_text = label
         self.engineering_unit = engineering_unit
         self.base_unit = engineering_unit
         self.current_display_unit = engineering_unit
         self.raw_unit = raw_unit
-        self.lbl_id.setText(channel_id)
-        self.lbl_name.setText(label)
+        self.lbl_id.setText(label.upper() if label else channel_id)
+        if label and channel_id and channel_id != label and channel_id.upper() != label.upper():
+            if len(channel_id) <= 12 and not channel_id.startswith("SENSOR_"):
+                self.lbl_name.setText(channel_id)
+                self.lbl_name.setVisible(True)
+            else:
+                self.lbl_name.setVisible(False)
+        else:
+            self.lbl_name.setVisible(False)
         self.lbl_unit.setText(engineering_unit)
         self._populate_unit_combo(engineering_unit)
         self.lbl_raw.setText(f"Raw: — {raw_unit}")

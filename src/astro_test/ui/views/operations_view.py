@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -52,7 +53,38 @@ class OperationsOverviewView(QWidget):
         self._build_ui()
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll_area.setStyleSheet("""
+            QScrollArea {
+                background-color: transparent;
+                border: none;
+            }
+            QScrollBar:vertical {
+                background: #0e0e0e;
+                width: 8px;
+                margin: 0px;
+            }
+            QScrollBar::handle:vertical {
+                background: #333333;
+                min-height: 24px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:vertical:hover {
+                background: #ffb829;
+            }
+        """)
+
+        container = QWidget()
+        container.setObjectName("operationsScrollContainer")
+        container.setStyleSheet("#operationsScrollContainer { background-color: transparent; }")
+        layout = QVBoxLayout(container)
         layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(12)
 
@@ -62,8 +94,9 @@ class OperationsOverviewView(QWidget):
 
         # 1B. Quick Test Launcher & Telemetry Ingestion Bar (Immediate Operator Access)
         quick_strip = QFrame()
+        quick_strip.setObjectName("quickStrip")
         quick_strip.setStyleSheet("""
-            QFrame {
+            #quickStrip {
                 background-color: #111111;
                 border: 1px solid rgba(242, 242, 242, 0.18);
                 border-radius: 1px;
@@ -365,8 +398,9 @@ class OperationsOverviewView(QWidget):
 
         # 4B. Auxiliary Channels Container (For N > 4 Channels)
         self.aux_container = QFrame()
+        self.aux_container.setObjectName("auxContainer")
         self.aux_container.setStyleSheet("""
-            QFrame {
+            #auxContainer {
                 background-color: #0c0d0f;
                 border: 1px solid rgba(242, 242, 242, 0.15);
                 border-radius: 1px;
@@ -389,8 +423,9 @@ class OperationsOverviewView(QWidget):
 
         # 5. Test Run Results & Behavior Summary Card (Hierarchical Test Summary)
         self.results_summary_card = QFrame()
+        self.results_summary_card.setObjectName("resultsSummaryCard")
         self.results_summary_card.setStyleSheet("""
-            QFrame {
+            #resultsSummaryCard {
                 background-color: #111111;
                 border: 1px solid rgba(242, 242, 242, 0.18);
                 border-radius: 1px;
@@ -522,6 +557,8 @@ class OperationsOverviewView(QWidget):
         health_layout.addWidget(self.lbl_alarms_health)
 
         layout.addWidget(health_card)
+        self.scroll_area.setWidget(container)
+        main_layout.addWidget(self.scroll_area)
 
     def _create_kpi_tile(self, label: str, default_val: str, color: str) -> QFrame:
         tile = QFrame()
@@ -646,7 +683,7 @@ class OperationsOverviewView(QWidget):
                         label=binding.display_title,
                         engineering_unit=binding.engineering_unit,
                         raw_unit=binding.raw_unit,
-                        parent=self,
+                        parent=self.aux_container,
                     )
                     self.auxiliary_cards[aux_cid] = card
                     row = aux_idx // 2

@@ -438,11 +438,13 @@ class LivePlotWidget(QFrame):
             v_data = np.asarray(self._raw_val_buffer, dtype=np.float64)
 
         # Slice visible window
-        latest_t = t_data[-1]
+        latest_t = float(t_data[-1])
+        t_first = float(t_data[0])
         if self.window_duration_s > 0:
-            min_t = max(0.0, latest_t - self.window_duration_s)
+            target_min = latest_t - self.window_duration_s
+            min_t = max(t_first, target_min)
             if t_data[0] < min_t:
-                start_idx = int(np.searchsorted(t_data, min_t))
+                start_idx = min(len(t_data) - 1, int(np.searchsorted(t_data, min_t)))
                 t_vis = t_data[start_idx:]
                 v_vis = v_data[start_idx:]
             else:
@@ -450,9 +452,13 @@ class LivePlotWidget(QFrame):
                 v_vis = v_data
         else:
             # Full Run / Overview mode
-            min_t = t_data[0]
+            min_t = t_first
             t_vis = t_data
             v_vis = v_data
+
+        if len(t_vis) < 2 and len(t_data) >= 2:
+            t_vis = t_data[-2:]
+            v_vis = v_data[-2:]
 
         self._last_total_points = len(t_vis)
 
@@ -472,22 +478,27 @@ class LivePlotWidget(QFrame):
             self.curve.setData(t_vis, v_vis)
             self._last_rendered_points = len(t_vis)
 
-        # Update X-axis range AFTER setData so pyqtgraph auto-scales Y-axis correctly
+        # Update X-axis range strictly guaranteeing x_min < x_max
         if self.window_duration_s > 0:
-            self.plot_item.setXRange(min_t, latest_t + 0.1, padding=0.02)
+            x_min = min(min_t, latest_t)
+            x_max = max(min_t + 0.1, latest_t + 0.1)
+            self.plot_item.setXRange(x_min, x_max, padding=0.02)
         elif len(t_data) >= 2:
-            self.plot_item.setXRange(t_data[0], t_data[-1] + 0.1, padding=0.02)
+            x_min = min(t_data[0], t_data[-1])
+            x_max = max(t_data[0] + 0.1, t_data[-1] + 0.1)
+            self.plot_item.setXRange(x_min, x_max, padding=0.02)
 
     def set_time_window(self, duration_s: float) -> None:
         """Changes the horizontal rolling time window length (e.g. 5s, 10s, 30s, 60s, or 0.0 for Full Run)."""
         self.window_duration_s = max(0.0, duration_s)
         if len(self._time_buffer) >= 2:
+            latest_t = float(self._time_buffer[-1])
+            first_t = float(self._time_buffer[0])
             if self.window_duration_s > 0:
-                latest_t = self._time_buffer[-1]
-                min_t = max(0.0, latest_t - self.window_duration_s)
-                self.plot_item.setXRange(min_t, latest_t + 0.1, padding=0.02)
+                min_t = max(first_t, latest_t - self.window_duration_s)
+                self.plot_item.setXRange(min(min_t, latest_t), max(min_t + 0.1, latest_t + 0.1), padding=0.02)
             else:
-                self.plot_item.setXRange(self._time_buffer[0], self._time_buffer[-1] + 0.1, padding=0.02)
+                self.plot_item.setXRange(min(first_t, latest_t), max(first_t + 0.1, latest_t + 0.1), padding=0.02)
 
     def set_paused(self, paused: bool) -> None:
         """Freezes/unfreezes curve rendering for inspection."""

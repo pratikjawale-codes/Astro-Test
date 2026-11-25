@@ -67,10 +67,12 @@ ASTRO-TEST natively handles both standard flight telemetry and non-standard vend
 ## 5. Universal Time Recognition & Synthetic Clock Fallback
 
 Commercial DAQ devices deploy varying conventions for time headers:
-* **Recognized Headers:** `Time`, `Timestamp`, `DateTime`, `ElapsedTime`, `RelTime`, `Scan_Count`, `Seconds`, `ms`, `Clock`, `Index`, `Step`.
+* **Recognized Headers:** `Time`, `Timestamp`, `DateTime`, `ElapsedTime`, `RelTime`, `Scan_Count`, `Seconds`, `ms`, `Clock`, `Index`, `Step`, `Cycle`, `Cycle_Index`.
 * **Synthetic Clock Invariant:** If an imported test CSV contains zero time columns (e.g. only raw sensor columns: `AI_01, AI_02, TC_01`), ASTRO-TEST **will not steal column 0 as a time axis** (preventing 75.0 bar pressure from becoming 75.0 seconds). Instead, it retains column 0 as a physical channel and synthesizes a calibrated relative time vector:
   $$t_i = t_0 + \frac{i}{f_s} \quad (f_s = 100.0\text{ Hz})$$
   All generated samples are tagged with `QualityFlag.SYNTHETIC_ORIGIN` (Bit 4), and a visible advisory banner alerts the console operator.
+* **Static Metadata Isolation & Monotonic Flight Cycles:** In external flight logs (such as NASA C-MAPSS turbomachinery), column 0 is frequently an invariant unit identifier (`unit_number == 1.0` across all rows). The importer automatically evaluates sample row variance, skipping static metadata to prevent zero-delta ($dt=0$) ingestion lockups and locking onto monotonic `cycle_index` steps as discrete operational cycles.
+* **Dynamic Timeline Anchor Normalization:** Replay timestamps starting from arbitrary offsets or cycle numbers are normalized relative to active elapsed test time ($T+$) via `_stream_timeline_anchor`, ensuring zero clock jumps and smooth 60 FPS playback. Replay source pacing utilizes a high-precision wall-clock accumulator (`time.perf_counter()`), eliminating thread drift during long multi-thousand-cycle replays.
 
 ---
 
@@ -152,6 +154,13 @@ During final terminal countdown:
    * **Screech:** High-frequency transverse acoustic waves (>1000 Hz).
    * If Screech power spikes beyond $3.0\times$ baseline, acoustic warnings immediately flash on the console.
 
+### 11.3 Operations Dashboard Responsive Architecture & High-Density Channel Matrix (Zero Layout Crush)
+1. **Dark QScrollArea Enclosure:** The entire operations dashboard is wrapped within a dark-themed `QScrollArea` with `setWidgetResizable(True)`.
+2. **Hard Minimum Dimensions:** Channel cards enforce `setMinimumHeight(135)` and `setMinimumWidth(220)`. When external matrices stream 25+ simultaneous sensor channels across 11 rows (e.g. NASA C-MAPSS turbomachinery), cards retain their aspect ratio and crisp typography with smooth vertical scrolling rather than shrinking vertically.
+3. **CSS Cascade Isolation:** Explicit object ID selectors (`#auxContainer`, `#resultsSummaryCard`, `#quickStrip`) prevent container borders from cascading into child `QLabel` widgets, eliminating gray box borders and text truncation.
+4. **Header Deduplication & Unit Scoping:** When channel IDs and human-readable names match, redundant prefixes are deduplicated into clean, single-line gold titles (e.g. `P15 BYPASS DUCT PRESS PSIA PRESSURE`), with unit combo-boxes strictly constrained.
+5. **Live Monitoring Viewport Throttling:** PyQtGraph plot refresh cycles skip off-screen stripcharts in multi-channel configurations, ensuring consistent 60 FPS graphics rendering without CPU starvation.
+
 ---
 
 ## 12. Post-Test Compliance Reporting & Cryptographic Signing
@@ -183,6 +192,9 @@ ASTRO-TEST transmits continuous 100 ms heartbeat pulses to the test stand Safety
 | `High-frequency screech smoothed out` | Plot decimation mode is set to LTTB or moving average. | Switch LOD dropdown to **MIN_MAX (Peak Preservation)** mode (100% peak capture guarantee) or zoom in past LOD budget. |
 | `Acoustic Aliasing Warning` | Sampling rate $f_s < 2000\text{ Hz}$ ($f_{\text{Nyquist}} < 1000\text{ Hz}$). | Resolves chug (<100 Hz). For high-speed screech tracking, ensure dynamic PCB sensors sample at $\ge 10-50\text{ kHz}$. |
 | `Sensor Fault / INVALID Flag` | Open circuit, broken BNC wire, or out-of-range ADC voltage. | Inspect sensor wiring on test stand. The channel is safely isolated and will not corrupt other channels. |
+| `Cards squished / text overlapping` | High channel count (25+ transducers) compressing layout. | Handled automatically: operations dashboard is wrapped in dark QScrollArea with 135px minimum card height guarantee. |
+| `Replay freeze / dt = 0 stall` | Column 0 is an invariant metadata constant (e.g. unit_number = 1.0). | Handled automatically: importer skips zero-variance columns and locks onto monotonic flight cycle steps. |
+| `Plot lag under 25+ live channels` | Excessive paint events on off-screen stripcharts during high-density runs. | Handled automatically: viewport-only redraw optimization throttles painting of hidden plots, preserving 60 FPS. |
 
 ---
 

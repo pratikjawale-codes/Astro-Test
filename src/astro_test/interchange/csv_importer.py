@@ -104,6 +104,7 @@ class CsvImporter:
         re.compile(r"^clock.*", re.IGNORECASE),
         re.compile(r"^tick.*", re.IGNORECASE),
         re.compile(r"^step$", re.IGNORECASE),
+        re.compile(r"^cycle.*", re.IGNORECASE),
     ]
 
     UNIT_EXTRACTION_PATTERN = re.compile(r"[\[\(\/\_]([a-zA-Z0-9\/\^\-\.\%°]+)[\]\)]?$")
@@ -383,10 +384,24 @@ class CsvImporter:
                     channel_cols = [c for c in cleaned_headers if c not in ignored_set]
                     channel_indices = [i for i in range(len(cleaned_headers)) if cleaned_headers[i] not in ignored_set]
                 else:
-                    timestamp_col = cleaned_headers[0]
-                    timestamp_idx = 0
-                    channel_cols = [c for c in cleaned_headers[1:] if c not in ignored_set]
-                    channel_indices = [i for i in range(1, len(cleaned_headers)) if cleaned_headers[i] not in ignored_set]
+                    # Check if column 0 is a static metadata ID with zero variance in preview
+                    chosen_idx = 0
+                    if data_sample_lines:
+                        try:
+                            reader_s = csv.reader(data_sample_lines[:15], delimiter=delimiter)
+                            col0_vals = [r[0].strip() for r in reader_s if r and len(r) > 1]
+                            if len(set(col0_vals)) <= 1 and len(col0_vals) >= 3:
+                                reader_s2 = csv.reader(data_sample_lines[:15], delimiter=delimiter)
+                                col1_vals = [r[1].strip() for r in reader_s2 if r and len(r) > 1]
+                                if len(set(col1_vals)) > 1:
+                                    chosen_idx = 1
+                        except Exception:
+                            chosen_idx = 0
+
+                    timestamp_col = cleaned_headers[chosen_idx]
+                    timestamp_idx = chosen_idx
+                    channel_cols = [c for i, c in enumerate(cleaned_headers) if i != chosen_idx and c not in ignored_set]
+                    channel_indices = [i for i in range(len(cleaned_headers)) if i != chosen_idx and cleaned_headers[i] not in ignored_set]
         else:
             is_synthetic = False
             timestamp_col = "source_timestamp"

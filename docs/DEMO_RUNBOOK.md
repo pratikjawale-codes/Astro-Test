@@ -22,7 +22,7 @@ ASTRO-TEST is an enterprise-grade desktop DAQ telemetry suite engineered with a 
 - **Digital Signal Processing:** NumPy, SciPy (FFT amplitude spectrum, Welch PSD periodograms, Pearson correlation).
 - **Machine Learning:** Scikit-Learn (Isolation Forest multivariate anomaly detection, rolling statistical Z-Score).
 - **Reporting & Export:** ReportLab publication-ready vector PDF generator + standardized CSV archive bundles.
-- **Verification Harness:** Pytest + Pytest-Qt + pytest-xdist (561 automated unit, integration, and responsiveness tests, 100% pass rate).
+- **Verification Harness:** Pytest + Pytest-Qt + pytest-xdist (600 automated unit, integration, and worst-case stress tests, 100% pass rate).
 
 ---
 
@@ -47,11 +47,11 @@ python main.py --test-launch
 ```
 
 ### Step 2.3: Execute Full Automated Test Suite
-Confirm that all 561 unit and integration tests pass cleanly:
+Confirm that all 600 unit, integration, and worst-case stress tests pass cleanly:
 ```bash
 pytest -n auto tests/unit/
 ```
-*Expected Outcome:* `561 passed` in ~75-80 seconds (all tests pass, 100% green).
+*Expected Outcome:* `600 passed` (all tests pass, 100% green).
 
 ---
 

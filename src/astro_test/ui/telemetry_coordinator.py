@@ -94,6 +94,7 @@ class TelemetryCoordinator(QObject):
         self.stream_rate_threshold_hz = 1000.0
         self.last_shutdown_error: str | None = None
         self._start_perf_time: float | None = None
+        self._stream_timeline_anchor: datetime | None = None
         self._latest_samples: dict[str, dict] = {}
         self._sample_batch_buffer: list[MeasurementRecord] = []
         self._channel_sample_counts: dict[str, int] = {}
@@ -255,6 +256,7 @@ class TelemetryCoordinator(QObject):
             self.plc_heartbeat_emitter.set_active_run_id(run_id)
 
         # Reset alarm engine and prepare historical configuration snapshot
+        self._stream_timeline_anchor = None
         self.alarm_engine.reset(run_id=run_id)
         self.trigger_service.reset(run_id=run_id)
         self.trigger_service.arm_all()
@@ -558,6 +560,7 @@ class TelemetryCoordinator(QObject):
 
         self._drain_timer.stop()
         self._watchdog_timer.stop()
+        self._stream_timeline_anchor = None
         self.pipeline.stop()
 
         # Seal and finalize DirectStreamSink (Phase 2)
@@ -775,8 +778,13 @@ class TelemetryCoordinator(QObject):
         batch_points: dict[str, list[tuple[float, float, float | None]]] = {}
 
         for rec in records:
-            # 1. Update plot point buffer
-            t_offset = (rec.source_timestamp - (self._active_run.start_time or rec.source_timestamp)).total_seconds()
+            if self._active_run and rec.run_id != self._active_run.run_id:
+                rec = rec.model_copy(update={"run_id": self._active_run.run_id})
+
+            # 1. Update plot point buffer with normalized, strictly non-negative timeline offset
+            if self._stream_timeline_anchor is None:
+                self._stream_timeline_anchor = rec.source_timestamp
+            t_offset = max(0.0, (rec.source_timestamp - self._stream_timeline_anchor).total_seconds())
             if rec.channel_id not in batch_points:
                 batch_points[rec.channel_id] = []
             batch_points[rec.channel_id].append((t_offset, rec.engineering_value, rec.raw_value))
@@ -865,6 +873,11 @@ class TelemetryCoordinator(QObject):
 
     def _check_staleness(self) -> None:
         """Watchdog check for stale/disconnected channels and dropout alarms."""
+        from astro_test.acquisition.base_source import SourceStatus
+        if hasattr(self, "source") and getattr(self.source, "_status", None) == SourceStatus.COMPLETED:
+            # Replay stream completed cleanly; preserve final data on dashboard
+            return
+
         stale_channels = self.pipeline.validator.check_stale_channels()
         if stale_channels:
             self.channels_stale.emit(stale_channels)

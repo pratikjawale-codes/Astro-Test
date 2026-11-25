@@ -376,6 +376,20 @@ To guarantee mission qualification before AstroBase test stand deployment, ASTRO
 * **Sub-10 $\mu\text{s}$ Crosshair Alignment:** Vectorized binary search (`np.searchsorted`) sweeps a yellow crosshair across 4 synchronized pyqtgraph stripcharts (Chamber Pressure, Nozzle Temperature, Turbopump Vibration, Fuel Manifold Pressure).
 * **Automated Event & Anomaly Discovery:** Discovers and catalogues Ignition, Chamber Pressure Ramp, Steady Mainstage, Acoustic Screech Surges, and Engine Cutoff with 1-click timeline jumping.
 
+### 11.5 Real-World External Flight Dataset Ingestion & Timeline Normalization
+* **Monotonic Flight Cycle Detection:** Importer recognizes `cycle` and `cycle_index` patterns, enabling native replay of cyclic aerospace telemetry (e.g. NASA C-MAPSS turbomachinery).
+* **Static Zero-Variance Metadata Isolation:** Evaluates row variance across potential time columns, automatically bypassing invariant identifiers (e.g. `unit_number == 1.0`) to prevent zero-delta ($dt=0$) ingestion stalls.
+* **Dynamic Timeline Anchor Normalization:** Replay timestamps starting from arbitrary epochs or cycle numbers are normalized to elapsed test time ($T+$) via `_stream_timeline_anchor`, maintaining clean 60 FPS stripchart scrolling.
+* **Precision Wall-Clock Accumulator:** High-precision accumulator pacing (`time.perf_counter()`) prevents thread drift and sample flood spikes during long multi-cycle replays.
+* **Active Session ID Synchronization:** Incoming records dynamically inherit `_active_run.run_id`, preventing SQLite primary key unique constraint collisions.
+
+### 11.6 Operations Dashboard Responsive Architecture (Zero Layout Crush)
+* **Dark QScrollArea Enclosure:** Dashboard is wrapped within a dark-themed `QScrollArea` with `setWidgetResizable(True)`.
+* **Hard Minimum Dimensions:** Channel cards enforce `setMinimumHeight(135)` and `setMinimumWidth(220)`. When external datasets stream 25+ simultaneous channels across 11 rows, cards retain full aspect ratio, sharp typography, and smooth vertical scrolling with zero vertical compression.
+* **CSS Cascade Isolation:** Explicit object ID selectors (`#auxContainer`, `#resultsSummaryCard`, `#quickStrip`) prevent container borders from cascading into child `QLabel` widgets, eliminating gray boxes and text truncation.
+* **Header Deduplication & Unit Scoping:** Re-brands identical channel keys and labels into clean, single-line gold identifiers (e.g. `P15 BYPASS DUCT PRESS PSIA PRESSURE`), with unit combo-boxes strictly constrained.
+* **Live Monitoring Viewport Throttling:** PyQtGraph plot refresh cycles skip off-screen stripcharts in multi-channel configurations, ensuring consistent 60 FPS graphics rendering without CPU starvation.
+
 ---
 
 ## 12. Quickstart & Verification Guide
@@ -415,6 +429,16 @@ uv run python main.py --test-launch
 3. Click **START TEST RUN** to begin live playback.
 4. Watch the real-time stripcharts, digital meters, and alarm annunciators react to all 7 regimes.
 5. Once complete, click **📄 Build PDF Report** to view or export the formal compliance document.
+
+### 12.5 Replay External Real-World Flight Datasets
+1. On the **Operations Dashboard**, click **IMPORT CSV...** or launch **⚡ INGESTION WIZARD +** (`Ctrl+3`).
+2. Select any external flight matrix under `sample_data/external/`:
+   * `nasa_cmapss_propulsion_turbomachinery.csv` (25-channel turbomachinery flight cycles)
+   * `snu_turbopump_cavitation_run402.csv` (Turbopump inducer cavitation telemetry)
+   * `screech_combustor_acoustic_run.csv` (High-frequency combustion screech acoustic surge)
+   * `super_guppy_turboprop_vibe.csv` (Propeller vibration harmonics)
+3. Click **CONFIRM & ACTIVATE INGESTION**, then click **START TEST RUN**.
+4. The Operations Dashboard smoothly streams all channels within the responsive, scrollable layout at 60 FPS.
 
 ---
 
