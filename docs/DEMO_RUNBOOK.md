@@ -2,7 +2,7 @@
 **Document Version:** 1.0.0 (Production Deliverable)  
 **System Classification:** PASSIVE TELEMETRY MONITORING & ADVISORY DIAGNOSTICS  
 **Date:** 18 November 2026  
-**Author:** Lead Software & Systems Engineer (Pratik Jawale)  
+**Author:** AI/ML Engineer (Pratik Jawale)  
 
 ---
 

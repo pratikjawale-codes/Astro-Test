@@ -3,7 +3,7 @@
 **Document ID:** `SOP-ASTRO-001`  
 **Revision:** 2.5.0-PRODUCTION  
 **Effective Date:** 24 November 2026  
-**Lead Systems Author:** Pratik Jawale (Lead Architect & Data Scientist)  
+**Lead Systems Author:** Pratik Jawale (AI/ML Engineer)  
 **Security Classification:** Critical Infrastructure / Rocket Test Stand Operations  
 **Governing Standard:** ISO/IEC 17025:2017, NASA-STD-8719.13C (Software Safety), Master Spec v2.0  
 **Target Audience:** Test Directors, Lead Propulsion Engineers, Metrology Engineers, Test Stand Operators  
@@ -200,7 +200,7 @@ ASTRO-TEST transmits continuous 100 ms heartbeat pulses to the test stand Safety
 
 ## 15. Document Sign-Off & Verification Seal
 
-* **Prepared & Verified by:** Pratik Jawale, Lead Systems Architect & Data Scientist  
+* **Prepared & Verified by:** Pratik Jawale, AI/ML Engineer  
 * **Approved by:** Chief Propulsion Engineer, EVEREST Engine Flight Program  
 * **Quality Assurance Audit:** Software Safety Officer, ISO/IEC 17025 Compliance Desk  
 * **Cryptographic Seal:** SHA-256 & Ed25519 Verified Release

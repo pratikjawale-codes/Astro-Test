@@ -262,7 +262,7 @@ def build_engineers_manual_pdf(output_path: Path):
         ],
         [
             Paragraph("Lead Systems Author:", style_meta_label),
-            Paragraph("Pratik Jawale (Lead Architect & Data Scientist)", style_meta_val),
+            Paragraph("Pratik Jawale (AI/ML Engineer)", style_meta_val),
             Paragraph("Compliance Standard:", style_meta_label),
             Paragraph("ISO/IEC 17025, GUM JCGM 100, REQ-SAFE-001", style_meta_val),
         ],
@@ -809,7 +809,7 @@ def build_engineers_manual_pdf(output_path: Path):
     story.append(Paragraph("12. Formal Engineering Sign-Off Block", style_h1))
     sign_data = [
         [
-            Paragraph("<b>PREPARED & VERIFIED BY:</b><br/>Pratik Jawale<br/>Lead Systems Architect & Data Scientist", style_td),
+            Paragraph("<b>PREPARED & VERIFIED BY:</b><br/>Pratik Jawale<br/>AI/ML Engineer", style_td),
             Paragraph("<b>APPROVED & CERTIFIED BY:</b><br/>Chief Propulsion Engineer<br/>EVEREST Engine Flight Program", style_td),
             Paragraph("<b>QUALITY ASSURANCE AUDIT:</b><br/>Software Safety Officer<br/>ISO/IEC 17025 Compliance Desk", style_td),
         ]

@@ -76,7 +76,7 @@ class SlideNumberedCanvas(canvas.Canvas):
             self.drawString(255, PAGE_H - 24, "• EVEREST PROPULSION FLIGHT PROGRAM")
             self.setFont("Helvetica-Bold", 8)
             self.setFillColor(COLOR_SKY)
-            self.drawRightString(PAGE_W - 36, PAGE_H - 24, "PRATIK JAWALE — LEAD ARCHITECT")
+            self.drawRightString(PAGE_W - 36, PAGE_H - 24, "PRATIK JAWALE — AI/ML ENGINEER")
 
             self.setStrokeColor(COLOR_CARD_BORDER)
             self.setLineWidth(0.6)
@@ -207,8 +207,8 @@ def build_presentation_pdf(output_path: Path):
 
     # Presenter Bar
     pres_data = [[
-        Paragraph("<b>PRESENTER: PRATIK JAWALE</b> | Lead Systems Architect & Data Scientist<br/>"
-                  "B.E. Mechanical Engineering • AI/ML & Agentic Systems • Contact: psjawale79@gmail.com • github.com/pratikjawale-codes", style_body)
+        Paragraph("<b>PRESENTER: PRATIK JAWALE</b> | AI/ML Engineer<br/>"
+                  "B.E. Mechanical Engineering • Production Agentic AI & Systems • Contact: psjawale79@gmail.com • github.com/pratikjawale-codes", style_body)
     ]]
     t_pres = Table(pres_data, colWidths=[720])
     t_pres.setStyle(TableStyle([
@@ -222,8 +222,8 @@ def build_presentation_pdf(output_path: Path):
     # SLIDE 2: PRESENTER PROFILE & ENGINEERING FOUNDATION
     # =========================================================================
     story.append(PageBreak())
-    story.append(Paragraph("LEAD ARCHITECT PROFILE", style_cat))
-    story.append(Paragraph("Presenter Profile: Mechanical Engineering Rigor Meets AI Systems", style_slide_title))
+    story.append(Paragraph("AI/ML ENGINEER PROFILE", style_cat))
+    story.append(Paragraph("Presenter Profile: AI/ML Engineer with Mechanical Engineering Rigor", style_slide_title))
 
     col_l = [
         Paragraph("<b>ENGINEERING BACKGROUND & EXPERIENCE</b>", style_card_title),
@@ -238,7 +238,7 @@ def build_presentation_pdf(output_path: Path):
 
     col_r = [
         Paragraph("<b>ZERO HALLUCINATION PHILOSOPHY FOR ASTROBASE</b>", style_card_title),
-        Paragraph("✔ <b>Physics-First Data Science:</b> Rocket telemetry is treated as real, physical pressures and cryogenic temperatures—never abstract numbers. Safety redlines protect test stand capital.", style_body),
+        Paragraph("✔ <b>Physics-First AI/ML & Metrology:</b> Rocket telemetry is treated as real, physical pressures and cryogenic temperatures—never abstract numbers. Safety redlines protect test stand capital.", style_body),
         Spacer(1, 4),
         Paragraph("✔ <b>Anti-Hallucination Mandate:</b> In rocket testing, statistical smoothing or naive averaging can erase explosive water-hammer shocks or acoustic screech. Enforces 100% peak capture.", style_body),
         Spacer(1, 4),
@@ -500,7 +500,7 @@ def build_presentation_pdf(output_path: Path):
         Spacer(1, 4),
         Paragraph("✔ <b>AstroBase Ready:</b> Tailored specifically for rocket test stands, feedline cryogenic chilldown, and combustor screech.", style_body),
         Spacer(1, 4),
-        Paragraph("✔ <b>Mechanical Rigor & Data Science:</b> Combines mechanical engineering physical reality with robust software architecture.", style_body),
+        Paragraph("✔ <b>AI/ML Engineer with Mechanical Rigor:</b> Combines mechanical engineering physical reality with advanced AI/ML systems and robust software architecture.", style_body),
         Spacer(1, 4),
         Paragraph("✔ <b>Full Handover:</b> Complete repository, documentation, and evaluation records ready for immediate test bay adoption.", style_body),
     ]

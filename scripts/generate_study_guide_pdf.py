@@ -2,7 +2,7 @@
 """
 ASTRO-TEST — Comprehensive Engineering Study Book & Technical Defense Guide PDF Generator.
 Compiles a publication-grade, decorated aerospace engineering study book and defense manual
-for Lead Architect & Systems Engineer Pratik Jawale before AstroBase engineering evaluations.
+for AI/ML Engineer Pratik Jawale before AstroBase engineering evaluations.
 """
 
 import os
@@ -246,7 +246,7 @@ def build_study_guide_pdf(output_path: Path):
     meta_data = [
         [
             Paragraph("<b>Prepared For:</b>", style_body),
-            Paragraph("Pratik Jawale (Lead Presenter & Systems Architect)", style_body),
+            Paragraph("Pratik Jawale (AI/ML Engineer)", style_body),
             Paragraph("<b>Target Audience:</b>", style_body),
             Paragraph("AstroBase Propulsion Engineers & DAQ Specialists", style_body),
         ],

@@ -44,5 +44,5 @@ All identified software failure modes have been evaluated and systematically mit
 3. **Data Integrity & Traceability:** All aborts, buffer drops, watchdog drops, and parameter updates are logged to the immutable SQLite WAL audit trail.
 
 **CERTIFIED BY:**  
-*Lead Software Architect & DAQ Systems Engineer: Pratik Jawale*  
+*AI/ML Engineer: Pratik Jawale*  
 *Document Version: 1.0.0-RELEASE*

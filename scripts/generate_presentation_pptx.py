@@ -71,7 +71,7 @@ def create_deck(output_path: Path):
         tf_f = footer_box.text_frame
         tf_f.margin_left = tf_f.margin_top = tf_f.margin_right = tf_f.margin_bottom = 0
         p_f = tf_f.paragraphs[0]
-        p_f.text = "ASTRO-TEST Telemetry & Advisory Monitoring Platform • ISO/IEC 17025 • Lead Architect: Pratik Jawale"
+        p_f.text = "ASTRO-TEST Telemetry & Advisory Monitoring Platform • ISO/IEC 17025 • AI/ML Engineer: Pratik Jawale"
         p_f.font.name = "Arial"
         p_f.font.size = Pt(9)
         p_f.font.color.rgb = COLOR_MUTED
@@ -172,13 +172,13 @@ def create_deck(output_path: Path):
     ptf = ptb.text_frame
     ptf.margin_left = ptf.margin_top = ptf.margin_right = ptf.margin_bottom = 0
     pp1 = ptf.paragraphs[0]
-    pp1.text = "PRESENTER: PRATIK JAWALE  |  Lead Systems Architect & Data Scientist"
+    pp1.text = "PRESENTER: PRATIK JAWALE  |  AI/ML Engineer"
     pp1.font.name = "Consolas"
     pp1.font.size = Pt(11.5)
     pp1.font.bold = True
     pp1.font.color.rgb = COLOR_AMBER
     pp2 = ptf.add_paragraph()
-    pp2.text = "B.E. Mechanical Engineering • AI/ML & Agentic Systems • Contact: psjawale79@gmail.com • github.com/pratikjawale-codes"
+    pp2.text = "B.E. Mechanical Engineering • Production Agentic AI & Systems • Contact: psjawale79@gmail.com • github.com/pratikjawale-codes"
     pp2.font.name = "Arial"
     pp2.font.size = Pt(10)
     pp2.font.color.rgb = COLOR_MUTED
@@ -187,9 +187,9 @@ def create_deck(output_path: Path):
     # =========================================================================
     # SLIDE 2: PRESENTER PROFILE & ENGINEERING FOUNDATION
     # =========================================================================
-    slide2 = add_slide_base("Presenter Introduction: Engineering & AI Foundation", "LEAD ARCHITECT PROFILE")
+    slide2 = add_slide_base("Presenter Introduction: AI/ML Engineer with Mechanical Rigor", "AI/ML ENGINEER PROFILE")
 
-    add_card(slide2, 0.8, 1.6, 5.7, 5.1, "Background: Mechanical Rigor Meets AI Systems")
+    add_card(slide2, 0.8, 1.6, 5.7, 5.1, "Background: Mechanical Rigor Meets AI/ML Systems")
     tb2_l = slide2.shapes.add_textbox(Inches(1.0), Inches(2.2), Inches(5.3), Inches(4.3))
     tf2_l = tb2_l.text_frame
     tf2_l.word_wrap = True
@@ -223,7 +223,7 @@ def create_deck(output_path: Path):
     tf2_r.margin_left = tf2_r.margin_top = tf2_r.margin_right = tf2_r.margin_bottom = 0
 
     values = [
-        ("Physics-First Data Science:", "Unlike generic software developers, I treat rocket telemetry as real physical pressures and cryogenic temperatures—never abstract numbers. Redlines and limits protect test stand capital."),
+        ("Physics-First AI/ML & Metrology:", "Unlike generic software developers, I treat rocket telemetry as real physical pressures and cryogenic temperatures—never abstract numbers. Redlines and limits protect test stand capital."),
         ("Anti-Hallucination Mandate:", "In aerospace test stands, synthetic averages can mask destructive combustion screech or water-hammer spikes. ASTRO-TEST enforces 100% peak capture and ground-truth validation."),
         ("Deterministic Metrology (ISO 17025):", "Built from the ground up complying with ISO/IEC 17025 and JCGM 100:2008 (GUM) calibration standards, ensuring audit-proof test qualifications."),
         ("Direct Stakeholder Communication:", "Comfortable moving between test bay technicians, DAQ hardware specialists, and executive officers to ensure software delivers operational value."),
@@ -552,7 +552,7 @@ def create_deck(output_path: Path):
     summary_points = [
         ("Production Certified:", "600 / 600 tests passing with 100% green pass rate and 0 write errors."),
         ("AstroBase Ready:", "Designed specifically for liquid rocket test stands, feedline cryogenic chilldown, and combustor screech diagnostics."),
-        ("Data Scientist & Engineer:", "Combines mechanical engineering physical reality with robust, modern software architecture."),
+        ("AI/ML Engineer with Mechanical Rigor:", "Combines mechanical engineering physical reality with advanced AI/ML systems and robust software architecture."),
         ("Full Repository Handover:", "Complete open codebase, documentation, and evaluation records ready for immediate test bay adoption."),
     ]
     for idx, (h, desc) in enumerate(summary_points):
