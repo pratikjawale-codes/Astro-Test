@@ -73,10 +73,14 @@ def run_metric_1_ingestion(trials: int = 10) -> dict:
     best_idx = int(np.argmax(rates))
     return {
         "metric_id": "METRIC-01",
-        "name": "Ingestion Throughput",
+        "name": "CSV Import & Unpivot Throughput",
         "unit": "records/second",
-        "dataset": "NASA Turbomachinery (515,775 rows, 25 ch)",
+        "dataset": "NASA C-MAPSS Simulated Turbofan Matrix (515,775 records, 25 ch)",
         "qualification_threshold": 20000.0,
+        "lossless_note": (
+            "lossless=False because C-MAPSS stacks 100 separate engines whose cycle_index resets to 1.0 at each "
+            "unit boundary (99 non-monotonic warnings) plus a 1 Hz Nyquist alert; 0 cells were dropped or missing."
+        ),
         "runs": runs,
         "mean_rate": round(float(np.mean(rates)), 2),
         "std_rate": round(float(np.std(rates)), 2),

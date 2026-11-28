@@ -11,8 +11,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import logging
-from pathlib import Path
-import struct
 import threading
 import time
 from typing import Any, Callable, Optional
@@ -603,12 +601,11 @@ class DirectStreamSink:
                 c_t = np.concatenate(t_blocks).astype(np.int64)
 
                 offset_bytes = f_out.tell()
-                # Interleave timestamp (int64) and value (float64)
-                interleaved = np.empty((len(c_v), 2), dtype=object)
-                # Pack sequentially
-                data_bytes = bytearray()
-                for t_val, v_val in zip(c_t, c_v):
-                    data_bytes.extend(struct.pack("<qd", int(t_val), float(v_val)))
+                # Interleave int64 timestamps and float64 values in little-endian structured bytes
+                structured = np.empty(len(c_v), dtype=[("t", "<i8"), ("v", "<f8")])
+                structured["t"] = c_t
+                structured["v"] = c_v
+                data_bytes = structured.tobytes()
 
                 f_out.write(data_bytes)
                 length_bytes = len(data_bytes)

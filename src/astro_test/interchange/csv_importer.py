@@ -9,8 +9,6 @@ Solves:
 import csv
 from datetime import datetime, timezone, timedelta
 import hashlib
-import io
-import json
 import logging
 import math
 from pathlib import Path
@@ -372,6 +370,9 @@ class CsvImporter:
                     elif k in cleaned_headers:
                         channel_units[k] = v
 
+            # Pre-slice sample data lines for zero-variance check and sample rate estimation
+            data_sample_lines = all_raw_lines[header_row_index + 1 : header_row_index + 20]
+
             # If no timestamp column matched by name, check whether first column is an explicit physical channel
             is_synthetic = False
             if timestamp_col is None and cleaned_headers:
@@ -409,7 +410,8 @@ class CsvImporter:
 
         # 6. Estimate sample rate and evaluate Nyquist acoustic bandwidth
         est_rate = 100.0 if is_synthetic else None
-        data_sample_lines = all_raw_lines[header_row_index + 1 : header_row_index + 20]
+        if "data_sample_lines" not in locals():
+            data_sample_lines = all_raw_lines[header_row_index + 1 : header_row_index + 20]
         if is_wide and not is_synthetic and timestamp_col and data_sample_lines and timestamp_idx >= 0:
             try:
                 reader = csv.reader(data_sample_lines, delimiter=delimiter)

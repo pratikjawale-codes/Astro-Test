@@ -6,7 +6,7 @@ Requirements:
 - REQ-ENG-001: Calibration Provenance & In-Situ Wizards
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import math
 from typing import Sequence
 import numpy as np
@@ -62,7 +62,7 @@ class ShuntCalibrationResult:
 
 
 class CalibrationWizardEngine:
-    """Calculates linear, polynomial, and shunt calibrations with ISO/IEC 17025 rigor."""
+    """Calculates linear, polynomial, and shunt calibrations with methods informed by ISO/IEC 17025 and GUM practices."""
 
     @staticmethod
     def calculate_two_point_linear(
@@ -112,7 +112,7 @@ class CalibrationWizardEngine:
         """
         Performs least-squares polynomial fit y = sum(c_i * x^i) across n calibration points.
         Asserts:
-            1. R^2 >= r_squared_threshold (default 0.9999 per ISO/IEC 17025 standard)
+            1. R^2 >= r_squared_threshold (default 0.9999, informed by ISO/IEC 17025 and GUM practices)
             2. max_residual_pct_fs <= max_residual_pct_threshold (default 0.10% FS)
             3. rmse_pct_fs <= max_rmse_pct_threshold (default 0.05% FS)
         Guards against Runge's phenomenon boundary oscillation in higher-degree fits.

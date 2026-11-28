@@ -10,14 +10,11 @@ import math
 import statistics
 import time
 import tracemalloc
-from typing import Any, Callable
+from typing import Callable
 
-from astro_test.acquisition.ingestion_pipeline import IngestionPipeline
 from datetime import datetime, timezone
 from astro_test.contracts.channel import ChannelConfig
 from astro_test.contracts.measurement import MeasurementRecord, QualityStatus
-from astro_test.contracts.streaming import DecimationMethod, StreamSinkConfig, StreamStorageFormat
-from astro_test.storage.direct_stream_sink import DirectStreamSink
 from astro_test.system.os_hardening import get_process_memory_mb
 
 logger = logging.getLogger("astro_test.testing.soak_harness")

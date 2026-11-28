@@ -1244,6 +1244,8 @@ class PDFReportGenerator:
             ]
             for m in ml_evaluations:
                 delay_str = f"{m.detection_delay_seconds:.2f}s" if m.detection_delay_seconds is not None else "N/A"
+                if m.fault_events_total > 0:
+                    delay_str = f"{delay_str} ({m.fault_events_missed}/{m.fault_events_total} miss)"
                 gate_str = "SATISFIED" if m.satisfies_held_out_acceptance else "PROXY/EXPL."
                 ml_table_data.append(
                     [

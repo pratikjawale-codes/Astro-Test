@@ -79,7 +79,12 @@ class MLModelConfig(BaseModel):
         ]
     )
     window_size: int = Field(default=20, ge=3, le=500, description="Rolling feature window in samples")
-    contamination: float = Field(default=0.05, gt=0.0, le=0.5, description="Expected outlier fraction for Isolation Forest")
+    contamination: float = Field(
+        default=0.005,
+        gt=0.0,
+        le=0.5,
+        description="Expected outlier fraction for Isolation Forest (lower reduces clean-run false alarms at the cost of lower recall)",
+    )
     z_threshold: float = Field(default=3.0, gt=0.0, description="Standard deviations cutoff for statistical detector")
     n_estimators: int = Field(default=100, ge=10, le=500, description="Number of isolation trees")
     random_state: int = Field(default=42, description="Deterministic seed for reproducibility")
@@ -129,7 +134,10 @@ class MLEvaluationMetrics(BaseModel):
     f1_score: float
     false_alarm_rate_per_1000: float  # False alarms per 1,000 samples
     false_alarm_rate_per_hour: float  # Extrapolated false alarms per stream hour
-    detection_delay_seconds: float | None = None  # Delay from fault onset to first detection
+    detection_delay_seconds: float | None = None  # Mean delay across detected fault intervals only
+    fault_events_total: int = 0
+    fault_events_detected: int = 0
+    fault_events_missed: int = 0
     features_used: list[str] = Field(default_factory=list)
     hyperparameters: dict[str, Any] = Field(default_factory=dict)
     disclaimer: str = MANDATORY_ML_DISCLAIMER
@@ -189,11 +197,12 @@ class ModelCard(BaseModel):
     )
     factors_and_limitations: list[str] = Field(
         default_factory=lambda: [
+            "Evaluated on synthetic injected faults only; not validated on physical hot-fire failure telemetry",
+            "Contamination trade-off: lowering contamination (default 0.005) cuts clean-run false alarms at the cost of lower recall on subtle faults",
             "Unsupervised detection is sensitive to uncalibrated sensor drift and thermal transients",
             "Requires continuous finite QualityStatus.GOOD samples during baseline fitting",
             "Does NOT estimate physical failure probability or structural damage progression",
             "Sampling frequency dependent sliding-window statistics",
-            "Synthetic fault models do not fully replicate real-world multi-physics flight failures",
         ]
     )
     feature_pipeline: list[str] = Field(

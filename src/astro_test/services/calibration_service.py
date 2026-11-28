@@ -66,7 +66,7 @@ class SensorCalibrationAuditReport(BaseModel):
     report_id: str = Field(..., description="Unique calibration audit report identifier")
     audit_timestamp_utc: str = Field(..., description="Timestamp of metrological fleet evaluation")
     total_sensors_audited: int = Field(..., description="Total number of evaluated sensors")
-    valid_sensors_count: int = Field(..., description="Number of currently valid, accredited sensors")
+    valid_sensors_count: int = Field(..., description="Number of sensors with valid calibration records")
     expired_sensors_count: int = Field(..., description="Number of sensors with expired calibrations")
     missing_sensors_count: int = Field(..., description="Number of sensors with missing laboratory certificates")
     not_yet_valid_sensors_count: int = Field(..., description="Number of sensors with future certificate dates")
@@ -74,8 +74,8 @@ class SensorCalibrationAuditReport(BaseModel):
     all_calibrations_nominal: bool = Field(..., description="True if 100% of sensors possess valid certificates")
     calculation_gating_enforced: bool = Field(default=True, description="True if uncalibrated sensors are gated from calculations")
     metrology_standards_applied: list[str] = Field(
-        default_factory=lambda: ["ISO/IEC 17025", "NIST Traceable", "SEN-04"],
-        description="Governing metrological standards"
+        default_factory=lambda: ["Informed by ISO/IEC 17025 & GUM", "SEN-04"],
+        description="Reference metrological practices"
     )
     sensor_audits: dict[str, CalibrationAuditResult] = Field(..., description="Detailed audit outcome keyed by sensor_id")
     audit_summary: str = Field(..., description="Executive summary of calibration status and calculation gating")

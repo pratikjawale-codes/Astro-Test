@@ -5,7 +5,6 @@ Provides dimensionally validated real-time conversions for all aerospace
 and test-stand physical quantities.
 """
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QComboBox,

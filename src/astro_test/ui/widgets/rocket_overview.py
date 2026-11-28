@@ -14,8 +14,6 @@ Governing Safety Standards:
 """
 
 import math
-from typing import Any
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,

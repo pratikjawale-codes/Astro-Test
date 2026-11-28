@@ -9,7 +9,6 @@ Governing Specifications:
 
 from datetime import datetime, timezone
 import logging
-import math
 from pathlib import Path
 from typing import Optional, Sequence, Tuple, Union
 import uuid
@@ -30,7 +29,6 @@ from astro_test.contracts.valve import (
     ValveHealthStatus,
     ValveMetrologyConfig,
     ValveTimingMetrics,
-    ValveType,
 )
 
 logger = logging.getLogger("astro_test.analytics.valve_engine")

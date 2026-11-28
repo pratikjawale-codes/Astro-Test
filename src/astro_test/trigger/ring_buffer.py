@@ -7,7 +7,6 @@ Requirement: REQ-TRIG-001 (Deterministic Pre-Trigger Bounded Circular Ring Buffe
 import collections
 import logging
 import threading
-from typing import Sequence
 
 from astro_test.contracts.measurement import MeasurementRecord
 

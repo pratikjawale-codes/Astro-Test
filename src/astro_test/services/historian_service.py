@@ -12,14 +12,11 @@ Implements Master Specification v2.0 Section 15 & Stage 12 Exit Gate:
 
 from datetime import datetime, timezone
 import hashlib
-import json
 import logging
 import math
 from typing import Any, Type
-import numpy as np
 
 from astro_test.analytics.anomaly_detector import (
-    FeatureExtractor,
     IsolationForestDetector,
     ModelEvaluator,
     StatisticalBaselineDetector,
@@ -297,11 +294,12 @@ class HistorianService:
                 "Physical component remaining useful life (RUL) estimation",
             ],
             factors_and_limitations=[
+                "Evaluated on synthetic injected faults only; not validated on physical hot-fire failure telemetry",
+                "Contamination trade-off: lowering contamination (default 0.005) cuts clean-run false alarms at the cost of lower recall on subtle faults",
                 "Unsupervised detection is sensitive to uncalibrated sensor drift and thermal transients",
                 "Requires continuous finite QualityStatus.GOOD samples during baseline fitting",
                 "Does NOT estimate physical failure probability or structural damage progression",
                 "Sampling frequency dependent sliding-window statistics",
-                "Synthetic fault models do not fully replicate real-world multi-physics flight failures",
             ],
             feature_pipeline=cfg.features,
             hyperparameters={
@@ -354,7 +352,7 @@ class HistorianService:
 
         is_iforest = issubclass(detector_class, IsolationForestDetector)
         if is_iforest:
-            steps = threshold_steps or [0.01, 0.02, 0.05, 0.08, 0.10, 0.15]
+            steps = threshold_steps or [0.001, 0.005, 0.01, 0.02, 0.05, 0.10]
         else:
             steps = threshold_steps or [1.5, 2.0, 2.5, 3.0, 3.5, 4.0]
 
@@ -399,6 +397,9 @@ class HistorianService:
                     "false_alarm_rate_per_1000": metrics.false_alarm_rate_per_1000,
                     "false_alarm_rate_per_hour": metrics.false_alarm_rate_per_hour,
                     "detection_delay_seconds": metrics.detection_delay_seconds,
+                    "fault_events_total": metrics.fault_events_total,
+                    "fault_events_detected": metrics.fault_events_detected,
+                    "fault_events_missed": metrics.fault_events_missed,
                 }
             )
 

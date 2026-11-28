@@ -17,7 +17,6 @@ import re
 from typing import Any, Optional
 import numpy as np
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -30,7 +29,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
-    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -40,7 +38,6 @@ from PySide6.QtWidgets import (
 )
 
 from astro_test.analytics.anomaly_detector import (
-    FeatureExtractor,
     IsolationForestDetector,
     ModelEvaluator,
     StatisticalBaselineDetector,
@@ -48,14 +45,11 @@ from astro_test.analytics.anomaly_detector import (
 from astro_test.contracts.ml import (
     MANDATORY_ML_DISCLAIMER,
     DataLineageRecord,
-    MLEvaluationMetrics,
     MLModelConfig,
     MLModelType,
     ModelCard,
     ModelValidationReport,
     PrognosticsBlockedError,
-    PrognosticsGateStatus,
-    RULStatusRecord,
 )
 from astro_test.contracts.quality_status import QualityStatus
 
@@ -235,9 +229,13 @@ class MLAdvisoryView(QWidget):
         lbl_contam.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
         ctrl_layout.addWidget(lbl_contam, 2, 0)
         self.spin_contamination = QDoubleSpinBox()
+        self.spin_contamination.setDecimals(3)
         self.spin_contamination.setRange(0.001, 0.20)
-        self.spin_contamination.setValue(0.05)
-        self.spin_contamination.setSingleStep(0.01)
+        self.spin_contamination.setValue(0.005)
+        self.spin_contamination.setSingleStep(0.005)
+        self.spin_contamination.setToolTip(
+            "Expected outlier fraction (default 0.005). Lowering reduces clean-run false alarms at the cost of lower recall on subtle faults."
+        )
         self.spin_contamination.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         ctrl_layout.addWidget(self.spin_contamination, 2, 1)
 

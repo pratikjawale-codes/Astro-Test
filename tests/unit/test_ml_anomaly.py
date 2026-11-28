@@ -1490,4 +1490,47 @@ def test_isolation_forest_robust_scaling():
     assert all(0.0 <= s.normalized_score <= 1.0 for s in scores)
 
 
+def test_default_contamination_and_missed_fault_event_reporting():
+    """Verify low-FAR default contamination (0.005) and missed fault event reporting."""
+    cfg = MLModelConfig()
+    assert cfg.contamination == 0.005
+
+    detector = IsolationForestDetector(cfg)
+    assert not hasattr(detector, "_score_mean")
+    assert not hasattr(detector, "_score_std")
+
+    t0 = datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc)
+    # 2 fault intervals: [20..25] (detected) and [60..65] (missed)
+    fault_intervals = [
+        (t0 + timedelta(seconds=20), t0 + timedelta(seconds=25)),
+        (t0 + timedelta(seconds=60), t0 + timedelta(seconds=65)),
+    ]
+    preds = []
+    for i in range(100):
+        is_anom = 22 <= i <= 24
+        preds.append(
+            AnomalyScoreRecord(
+                run_id="RUN-MISS-TEST",
+                channel_id="CH-1",
+                sequence_number=i,
+                timestamp=t0 + timedelta(seconds=i),
+                raw_score=-0.2 if is_anom else 0.2,
+                normalized_score=0.9 if is_anom else 0.1,
+                is_anomaly=is_anom,
+                model_name="IsolationForest",
+            )
+        )
+
+    metrics = ModelEvaluator.evaluate(
+        predictions=preds,
+        ground_truth_intervals=fault_intervals,
+        sample_rate_hz=1.0,
+    )
+    assert metrics.fault_events_total == 2
+    assert metrics.fault_events_detected == 1
+    assert metrics.fault_events_missed == 1
+    assert metrics.detection_delay_seconds == pytest.approx(2.0, abs=1e-6)
+
+
+
 

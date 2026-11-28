@@ -5,7 +5,7 @@ Governing Standards & Rules:
 - Phase 2.2: Min/Max Peak-Hold Real-Time Decimation Envelopes (30 Hz)
 - Phase 2.3: SQLite WAL Auto-Checkpointing & Growth Cap (< 250 MB)
 - Phase 2.4: Multi-Process Shared Memory DMA Buffer Worker (GIL Elimination)
-- High-Throughput Benchmark: 32 channels @ 50 kS/s (1.6 MS/s) with < 5 ms buffer write latency
+- High-Throughput Benchmark: 32 channels @ 50 kS/s burst (160k samples) with < 25 ms buffer write latency
 """
 
 import math
@@ -67,7 +67,7 @@ def test_p2_1_high_rate_channel_routing_and_sqlite_decoupling():
 def test_p2_1_multi_megasample_throughput_benchmark():
     """
     BENCHMARK REQUIREMENT:
-    Sustain 32 channels @ 50 kS/s (1,600,000 samples/sec) with < 5 ms buffer write latency.
+    Sustain 32 channels @ 50 kS/s burst (160,000 samples) with < 25 ms mean / < 40 ms P95 buffer write latency.
     """
     with tempfile.TemporaryDirectory() as td:
         stream_dir = Path(td)

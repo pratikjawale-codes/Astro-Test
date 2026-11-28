@@ -6,20 +6,16 @@ Governing Specifications:
 - REQ-SAFE-001 / REQ-SAFE-002: Passive Read-Only Metrology & Advisory Visualization
 """
 
-import tempfile
 from pathlib import Path
 from typing import Optional
 import numpy as np
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from astro_test.analytics.post_fire_engine import PostFireDiagnosticEngine

@@ -3,16 +3,13 @@
 import logging
 from pathlib import Path
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QCloseEvent, QIcon, QPixmap
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QDockWidget,
-    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QMenuBar,
     QMessageBox,
     QPushButton,
     QStackedWidget,
@@ -336,7 +333,7 @@ class MainWindow(QMainWindow):
         banner_layout.setContentsMargins(16, 6, 16, 6)
 
         banner_text = QLabel(
-            "[ + ] ELEVATION 026 FT // LEO CAPACITY 70+ TONS // ENGINE EVEREST // REQ-SAFE-001 PASSIVE ADVISORY [ + ]"
+            "[ + ] ASTRO-TEST PROTOTYPE // SIMULATOR & FILE REPLAY // REQ-SAFE-001 PASSIVE ADVISORY [ + ]"
         )
         banner_text.setObjectName("safetyBannerText")
         banner_layout.addWidget(banner_text)
@@ -504,7 +501,7 @@ class MainWindow(QMainWindow):
 
         # Quick Tools: In-Situ Metrology & Recalibration Assistant Button
         btn_quick_recal = QPushButton("⚖️ RECALIBRATION +")
-        btn_quick_recal.setToolTip("Open In-Situ Sensor Recalibration Assistant for zero-taring, polynomial curves, and ISO 17025 audit logs")
+        btn_quick_recal.setToolTip("Open In-Situ Sensor Recalibration Assistant for zero-taring, polynomial curves, and audit logs (informed by ISO/IEC 17025 and GUM practices)")
         btn_quick_recal.setStyleSheet("""
             QPushButton {
                 background-color: rgba(16, 185, 129, 0.08);

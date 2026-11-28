@@ -1,18 +1,18 @@
 """Automated In-Situ Metrology, Sensor Recalibration Assistant & Audit Ledger.
 
-Governing Specifications:
-- ISO/IEC 17025:2017 Section 7.6 (Evaluation of Measurement Uncertainty)
+Reference Practices (Prototype; not certified or accredited):
+- Informed by ISO/IEC 17025:2017 Section 7.6 and GUM uncertainty practices
 - ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 9.2)
 - Requirements: SEN-01, SEN-02, SEN-03, SEN-04, REQ-VAL-002, REQ-ENG-001, REQ-DATA-001
 
 Provides:
 - In-situ pre-ignition Zero-Tare calculation (offset drift correction preserving sensitivity)
-- Multi-point least-squares polynomial curve fitting with ISO/IEC 17025 validation
+- Multi-point least-squares polynomial curve fitting with goodness-of-fit threshold checks
 - Interactive 2-point span calibration & Wheatstone bridge shunt verification
-- Cryptographically sealed Calibration Audit Ledger (JSONL persistence & ISO 17025 cert generation)
+- Cryptographically hashed Calibration Audit Ledger (JSONL persistence & illustrative calibration record export)
 """
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import Enum
 import hashlib
@@ -20,9 +20,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Any, Sequence
-import uuid
 
-import numpy as np
 
 from astro_test.metrology.calibration_wizard import (
     CalibrationWizardEngine,
@@ -109,7 +107,7 @@ class CalibrationAuditRecord:
 class CalibrationAuditLedger:
     """
     Append-only persistent metrology audit trail ledger.
-    Stores calibration events to JSONL and produces ISO/IEC 17025 calibration certificates.
+    Stores calibration events to JSONL and produces illustrative calibration records.
     """
 
     def __init__(self, ledger_path: Path | str | None = None) -> None:
@@ -183,7 +181,7 @@ class CalibrationAuditLedger:
 
     def generate_iso_17025_certificate_markdown(self, record: CalibrationAuditRecord) -> str:
         """
-        Generates an official ISO/IEC 17025 Calibration Certificate in Markdown.
+        Generates a calibration record (illustrative; not an accredited laboratory certificate) in Markdown.
         """
         degree = len(record.new_coefficients) - 1
         poly_terms = []
@@ -199,10 +197,10 @@ class CalibrationAuditLedger:
         r2_str = f"{record.r_squared:.6f}" if record.r_squared is not None else "N/A (Offset adjustment)"
         rmse_str = f"{record.rmse_pct_fs:.4f}% FS" if record.rmse_pct_fs is not None else "N/A"
         max_res_str = f"{record.max_residual_pct_fs:.4f}% FS" if record.max_residual_pct_fs is not None else "N/A"
-        comp_badge = "✅ COMPLIANT (PASS)" if record.iso_17025_compliant else "⚠️ CONDITIONAL / OUT OF ACCREDITATION"
+        comp_badge = "✅ GATES PASSED (ILLUSTRATIVE)" if record.iso_17025_compliant else "⚠️ THRESHOLD EXCEEDED"
 
-        return f"""# ISO/IEC 17025 IN-SITU CALIBRATION CERTIFICATE
-**Certificate Number:** `{record.certificate_id}`  
+        return f"""# IN-SITU CALIBRATION RECORD (ILLUSTRATIVE — NOT CERTIFIED)
+**Record / Reference Number:** `{record.certificate_id}`  
 **Audit Record ID:** `{record.audit_id}`  
 **Issue Timestamp (UTC):** `{record.timestamp_utc}`  
 
@@ -212,7 +210,7 @@ class CalibrationAuditLedger:
 - **Sensor Identifier:** `{record.sensor_id}`
 - **Channel Reference:** `{record.channel_id or 'PRIMARY'}`
 - **Calibration Operation:** `{record.calibration_type}`
-- **Certified Operator:** `{record.operator_id}`
+- **Operator:** `{record.operator_id}`
 
 ---
 
@@ -231,8 +229,8 @@ $$y = \\sum_{{i=0}}^{{{degree}}} c_i \\cdot V^i$$
 
 ---
 
-### 3. Statistical Metrology & Quality Gates
-| Parameter | Evaluated Value | ISO/IEC 17025 Limit | Accreditation Status |
+### 3. Statistical Metrology & Quality Gates (Informed by ISO/IEC 17025 & GUM)
+| Parameter | Evaluated Value | Configured Gate Limit | Gate Status |
 | :--- | :--- | :--- | :--- |
 | **Coefficient of Determination ($R^2$)** | `{r2_str}` | $\\ge 0.999900$ | {comp_badge} |
 | **Root-Mean-Square Error (RMSE)** | `{rmse_str}` | $\\le 0.0500\\%\\text{{ FS}}$ | {comp_badge} |
@@ -240,15 +238,15 @@ $$y = \\sum_{{i=0}}^{{{degree}}} c_i \\cdot V^i$$
 
 ---
 
-### 4. Cryptographic Provenance & Tamper-Evidence
+### 4. Cryptographic Provenance (Local Audit Log)
 - **SHA-256 Digest:** `{record.sha256_hash}`
-- **Ledger Storage:** Append-Only Immutable Journal (`data/calibration_audit_trail.jsonl`)
+- **Ledger Storage:** Append-Only Journal (`data/calibration_audit_trail.jsonl`)
 - **Notes / Environmental Conditions:** {record.notes or "Pre-ignition zero tare performed at ambient atmospheric conditions."}
 
 ```text
-APPROVED BY:
-[ {record.operator_id} ] 
-Aerospace Metrology Lead Engineer, ASTRO-TEST Automated Systems
+RECORDED BY:
+[ {record.operator_id} ]
+Status: Illustrative local calibration record (not an accredited sign-off)
 ```
 """
 
@@ -329,7 +327,7 @@ class InSituCalibrationEngine:
         max_rmse_pct_threshold: float = 0.05,
     ) -> MultiPointPolynomialResult:
         """
-        Executes multi-point polynomial curve fitting with ISO/IEC 17025 verification.
+        Executes multi-point polynomial curve fitting with threshold gates informed by ISO/IEC 17025 and GUM practices.
         """
         return CalibrationWizardEngine.calculate_multi_point_polynomial(
             voltages=voltages,

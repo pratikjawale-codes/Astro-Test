@@ -8,9 +8,7 @@ Requirements:
 
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,

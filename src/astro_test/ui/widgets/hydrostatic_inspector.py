@@ -8,11 +8,9 @@ Governing Specifications:
 - REQ-SAFE-001 / REQ-SAFE-002: Passive Read-Only Metrology & Advisory Visualization
 """
 
-import tempfile
 from pathlib import Path
 from typing import Optional
 import numpy as np
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -21,7 +19,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from astro_test.analytics.hydrostatic_engine import HydrostaticDiagnosticEngine
@@ -29,7 +26,6 @@ from astro_test.contracts.hydrostatic import (
     HydrostaticInspectionReport,
     HydrostaticTestConfig,
     HydrostaticTestType,
-    HydrostaticTestVerdict,
 )
 from astro_test.contracts.measurement import MeasurementRecord
 from astro_test.ui.widgets.base_widget import BaseWorkspaceWidget

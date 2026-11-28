@@ -1,55 +1,56 @@
 [
   {
     "metric_id": "METRIC-01",
-    "name": "Ingestion & Unpivoting Throughput",
+    "name": "CSV Import & Unpivot Throughput",
     "unit": "records/second",
-    "dataset": "NASA Turbomachinery (515,775 samples, 25 channels)",
+    "dataset": "NASA C-MAPSS Simulated Turbofan Matrix (515,775 samples, 25 ch)",
+    "lossless_note": "lossless=False because C-MAPSS stacks 100 units whose cycle_index resets to 1.0 (99 non-monotonic warnings) plus a 1 Hz Nyquist alert; 0 cells dropped or missing.",
     "runs": [
       {
         "run": 1,
         "samples": 515775,
-        "elapsed_s": 9.7575,
-        "records_per_sec": 52859.6,
-        "lossless": true
+        "elapsed_s": 9.8744,
+        "records_per_sec": 52233.7,
+        "lossless": false
       },
       {
         "run": 2,
         "samples": 515775,
-        "elapsed_s": 9.7885,
-        "records_per_sec": 52692.05,
-        "lossless": true
+        "elapsed_s": 9.8683,
+        "records_per_sec": 52265.62,
+        "lossless": false
       },
       {
         "run": 3,
         "samples": 515775,
-        "elapsed_s": 9.6716,
-        "records_per_sec": 53328.83,
-        "lossless": true
+        "elapsed_s": 10.0022,
+        "records_per_sec": 51566.32,
+        "lossless": false
       },
       {
         "run": 4,
         "samples": 515775,
-        "elapsed_s": 9.6671,
-        "records_per_sec": 53353.56,
-        "lossless": true
+        "elapsed_s": 9.642,
+        "records_per_sec": 53492.46,
+        "lossless": false
       },
       {
         "run": 5,
         "samples": 515775,
-        "elapsed_s": 9.6801,
-        "records_per_sec": 53281.84,
-        "lossless": true
+        "elapsed_s": 9.6243,
+        "records_per_sec": 53591.07,
+        "lossless": false
       }
     ],
-    "mean_rate": 53103.18,
-    "std_rate": 273.45,
-    "mean_time_s": 9.713,
+    "mean_rate": 52629.83,
+    "std_rate": 785.97,
+    "mean_time_s": 9.8022,
     "best_run": {
-      "run": 4,
+      "run": 5,
       "samples": 515775,
-      "elapsed_s": 9.6671,
-      "records_per_sec": 53353.56,
-      "lossless": true
+      "elapsed_s": 9.6243,
+      "records_per_sec": 53591.07,
+      "lossless": false
     }
   },
   {
@@ -62,8 +63,8 @@
         "run": 1,
         "input_points": 500000,
         "output_points": 2000,
-        "elapsed_ms": 23.209,
-        "points_per_sec": 21543088.34,
+        "elapsed_ms": 134.133,
+        "points_per_sec": 3727640.68,
         "peak_max_preserved_pct": 100.0,
         "peak_min_preserved_pct": 100.0
       },
@@ -71,8 +72,8 @@
         "run": 2,
         "input_points": 500000,
         "output_points": 2000,
-        "elapsed_ms": 22.675,
-        "points_per_sec": 22051105.65,
+        "elapsed_ms": 22.877,
+        "points_per_sec": 21856012.59,
         "peak_max_preserved_pct": 100.0,
         "peak_min_preserved_pct": 100.0
       },
@@ -80,8 +81,8 @@
         "run": 3,
         "input_points": 500000,
         "output_points": 2000,
-        "elapsed_ms": 23.137,
-        "points_per_sec": 21610407.56,
+        "elapsed_ms": 22.951,
+        "points_per_sec": 21785543.12,
         "peak_max_preserved_pct": 100.0,
         "peak_min_preserved_pct": 100.0
       },
@@ -89,8 +90,8 @@
         "run": 4,
         "input_points": 500000,
         "output_points": 2000,
-        "elapsed_ms": 22.756,
-        "points_per_sec": 21971744.34,
+        "elapsed_ms": 22.919,
+        "points_per_sec": 21815484.63,
         "peak_max_preserved_pct": 100.0,
         "peak_min_preserved_pct": 100.0
       },
@@ -98,21 +99,21 @@
         "run": 5,
         "input_points": 500000,
         "output_points": 2000,
-        "elapsed_ms": 22.754,
-        "points_per_sec": 21973868.67,
+        "elapsed_ms": 22.977,
+        "points_per_sec": 21760796.62,
         "peak_max_preserved_pct": 100.0,
         "peak_min_preserved_pct": 100.0
       }
     ],
-    "mean_rate": 21830042.91,
-    "std_rate": 209864.95,
-    "mean_latency_ms": 22.906,
+    "mean_rate": 18189095.53,
+    "std_rate": 7230797.18,
+    "mean_latency_ms": 45.171,
     "best_run": {
       "run": 2,
       "input_points": 500000,
       "output_points": 2000,
-      "elapsed_ms": 22.675,
-      "points_per_sec": 22051105.65,
+      "elapsed_ms": 22.877,
+      "points_per_sec": 21856012.59,
       "peak_max_preserved_pct": 100.0,
       "peak_min_preserved_pct": 100.0
     }
@@ -126,42 +127,42 @@
       {
         "run": 1,
         "value_count": 500000,
-        "elapsed_ms": 2.738,
-        "conversions_per_sec": 182601709.34
+        "elapsed_ms": 2.775,
+        "conversions_per_sec": 180154211.75
       },
       {
         "run": 2,
         "value_count": 500000,
-        "elapsed_ms": 2.363,
-        "conversions_per_sec": 211631253.36
+        "elapsed_ms": 2.471,
+        "conversions_per_sec": 202322664.02
       },
       {
         "run": 3,
         "value_count": 500000,
-        "elapsed_ms": 2.369,
-        "conversions_per_sec": 211050610.37
+        "elapsed_ms": 2.371,
+        "conversions_per_sec": 210837023.08
       },
       {
         "run": 4,
         "value_count": 500000,
-        "elapsed_ms": 2.387,
-        "conversions_per_sec": 209485503.7
+        "elapsed_ms": 3.146,
+        "conversions_per_sec": 158947134.16
       },
       {
         "run": 5,
         "value_count": 500000,
-        "elapsed_ms": 2.376,
-        "conversions_per_sec": 210437710.08
+        "elapsed_ms": 2.464,
+        "conversions_per_sec": 202905607.8
       }
     ],
-    "mean_rate": 205041357.37,
-    "std_rate": 11242301.49,
-    "mean_latency_ms": 2.447,
+    "mean_rate": 191033328.16,
+    "std_rate": 19018230.62,
+    "mean_latency_ms": 2.645,
     "best_run": {
-      "run": 2,
+      "run": 3,
       "value_count": 500000,
-      "elapsed_ms": 2.363,
-      "conversions_per_sec": 211631253.36
+      "elapsed_ms": 2.371,
+      "conversions_per_sec": 210837023.08
     }
   },
   {
@@ -173,42 +174,42 @@
       {
         "run": 1,
         "record_count": 100000,
-        "elapsed_s": 2.8622,
-        "inserts_per_sec": 34938.11
+        "elapsed_s": 2.8292,
+        "inserts_per_sec": 35345.8
       },
       {
         "run": 2,
         "record_count": 100000,
-        "elapsed_s": 3.8522,
-        "inserts_per_sec": 25959.07
+        "elapsed_s": 3.6313,
+        "inserts_per_sec": 27538.06
       },
       {
         "run": 3,
         "record_count": 100000,
-        "elapsed_s": 2.9869,
-        "inserts_per_sec": 33479.16
+        "elapsed_s": 4.1229,
+        "inserts_per_sec": 24254.67
       },
       {
         "run": 4,
         "record_count": 100000,
-        "elapsed_s": 2.9259,
-        "inserts_per_sec": 34177.88
+        "elapsed_s": 3.8013,
+        "inserts_per_sec": 26306.45
       },
       {
         "run": 5,
         "record_count": 100000,
-        "elapsed_s": 3.4233,
-        "inserts_per_sec": 29211.75
+        "elapsed_s": 5.0346,
+        "inserts_per_sec": 19862.59
       }
     ],
-    "mean_rate": 31553.19,
-    "std_rate": 3430.24,
-    "mean_time_s": 3.2101,
+    "mean_rate": 26661.51,
+    "std_rate": 5066.15,
+    "mean_time_s": 3.8839,
     "best_run": {
       "run": 1,
       "record_count": 100000,
-      "elapsed_s": 2.8622,
-      "inserts_per_sec": 34938.11
+      "elapsed_s": 2.8292,
+      "inserts_per_sec": 35345.8
     }
   },
   {
@@ -221,47 +222,47 @@
         "run": 1,
         "seeks_evaluated": 1000,
         "total_points_loaded": 1000000,
-        "us_per_seek": 8.701,
-        "seeks_per_sec": 114926.68
+        "us_per_seek": 8.978,
+        "seeks_per_sec": 111383.38
       },
       {
         "run": 2,
         "seeks_evaluated": 1000,
         "total_points_loaded": 1000000,
-        "us_per_seek": 8.691,
-        "seeks_per_sec": 115060.23
+        "us_per_seek": 8.874,
+        "seeks_per_sec": 112684.94
       },
       {
         "run": 3,
         "seeks_evaluated": 1000,
         "total_points_loaded": 1000000,
-        "us_per_seek": 8.674,
-        "seeks_per_sec": 115291.05
+        "us_per_seek": 8.78,
+        "seeks_per_sec": 113891.32
       },
       {
         "run": 4,
         "seeks_evaluated": 1000,
         "total_points_loaded": 1000000,
-        "us_per_seek": 8.726,
-        "seeks_per_sec": 114598.73
+        "us_per_seek": 8.759,
+        "seeks_per_sec": 114174.8
       },
       {
         "run": 5,
         "seeks_evaluated": 1000,
         "total_points_loaded": 1000000,
-        "us_per_seek": 8.67,
-        "seeks_per_sec": 115334.93
+        "us_per_seek": 8.751,
+        "seeks_per_sec": 114273.96
       }
     ],
-    "mean_latency_us": 8.692,
-    "std_latency_us": 0.02,
-    "mean_seeks_per_sec": 115042.32,
+    "mean_latency_us": 8.828,
+    "std_latency_us": 0.087,
+    "mean_seeks_per_sec": 113281.68,
     "best_run": {
       "run": 5,
       "seeks_evaluated": 1000,
       "total_points_loaded": 1000000,
-      "us_per_seek": 8.67,
-      "seeks_per_sec": 115334.93
+      "us_per_seek": 8.751,
+      "seeks_per_sec": 114273.96
     }
   }
 ]

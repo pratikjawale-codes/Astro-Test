@@ -5,8 +5,7 @@ Requirements:
 - REQ-UI-001: Decoupled UI rendering, stable channel binding by ID, title bar controls.
 """
 
-from typing import Any
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -17,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from astro_test.contracts.measurement import MeasurementRecord
-from astro_test.contracts.workspace import WidgetConfig, WidgetCatalogType
+from astro_test.contracts.workspace import WidgetConfig
 
 
 class BaseWorkspaceWidget(QFrame):

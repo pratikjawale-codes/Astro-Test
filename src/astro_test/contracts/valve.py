@@ -10,7 +10,7 @@ Governing Specifications:
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ValveActuationDirection(str, Enum):

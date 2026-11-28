@@ -226,7 +226,7 @@ class ReportsView(QWidget):
         title_vbox.addWidget(lbl_subtitle)
         h_layout.addLayout(title_vbox, 1)
 
-        badge_synthetic = QLabel("REPRODUCIBLE ARTIFACTS • ISO/IEC 17025")
+        badge_synthetic = QLabel("REPRODUCIBLE ARTIFACTS • PROTOTYPE (NOT CERTIFIED)")
         badge_synthetic.setStyleSheet("background-color: #141414; border: 1px solid #ffb829; color: #ffb829; padding: 4px 10px; border-radius: 1px; font-family: 'Geist Mono', monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
         h_layout.addWidget(badge_synthetic)
         main_layout.addWidget(header_frame)

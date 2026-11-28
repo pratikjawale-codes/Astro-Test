@@ -1,6 +1,6 @@
 """SQLite database schema and DDL definitions for ASTRO-TEST."""
 
-SCHEMA_VERSION = "1.10.0"
+SCHEMA_VERSION = "1.11.0"
 
 CREATE_SCHEMA_SQL = """
 -- Core Pragmas
@@ -206,7 +206,7 @@ CREATE TABLE IF NOT EXISTS run_annotations (
 CREATE INDEX IF NOT EXISTS idx_annotations_lookup 
 ON run_annotations(run_id, timestamp);
 
--- 11. Immutable Audit Log
+-- 11. Trigger-Protected Append-Only Audit Log (guards against accidental SQL edits; not hash-chained)
 CREATE TABLE IF NOT EXISTS audit_log (
     audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
     actor TEXT NOT NULL,
@@ -221,6 +221,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 CREATE INDEX IF NOT EXISTS idx_audit_lookup 
 ON audit_log(timestamp);
+
+CREATE TRIGGER IF NOT EXISTS prevent_audit_update
+BEFORE UPDATE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Mutation of audit log records is prohibited.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS prevent_audit_delete
+BEFORE DELETE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Deletion of audit log records is prohibited.');
+END;
 
 -- 12. Signal Analysis Results
 CREATE TABLE IF NOT EXISTS analysis_results (

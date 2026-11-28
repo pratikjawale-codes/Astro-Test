@@ -6,7 +6,6 @@ Requirement: REQ-TRIG-001 (Deterministic Pre/Post Trigger Capture Boundaries).
 
 import logging
 import uuid
-from datetime import datetime, timezone
 from typing import Callable
 
 from astro_test.contracts.measurement import MeasurementRecord

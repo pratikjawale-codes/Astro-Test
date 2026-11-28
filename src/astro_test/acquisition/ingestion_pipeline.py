@@ -4,7 +4,6 @@ import logging
 import math
 import queue
 import time
-from datetime import datetime, timezone
 from typing import Any, Callable
 
 from astro_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus

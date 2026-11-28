@@ -8,7 +8,6 @@ Enables cloning, custom grades, and automatic property conversions.
 """
 
 from datetime import date
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,

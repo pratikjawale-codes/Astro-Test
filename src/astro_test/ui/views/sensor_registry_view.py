@@ -176,7 +176,7 @@ class SensorRegistryView(BasePlaceholderView):
 
         if self.repository:
             try:
-                from astro_test.services.calibration_service import CalibrationService, CalibrationStatusEnum
+                from astro_test.services.calibration_service import CalibrationService
                 cal_service = CalibrationService(self.repository)
                 db_sensors = self.repository.get_sensors()
                 db_cals = {c["sensor_id"]: c for c in self.repository.get_calibration_records()}

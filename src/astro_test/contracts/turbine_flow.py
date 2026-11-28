@@ -8,7 +8,6 @@ Governing Standards & References:
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
 from pydantic import BaseModel, Field
 
 from astro_test.contracts.calculation import CalculationGateCheck

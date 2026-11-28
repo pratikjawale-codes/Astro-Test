@@ -7,7 +7,6 @@ Requirement: REQ-OS-001 (Host Hardening, Process Priority & Sleep Prevention).
 import ctypes
 from ctypes import wintypes
 import logging
-import os
 import platform
 import subprocess
 import sys

@@ -332,8 +332,8 @@ class TelemetryRepository:
                 snap_dict["archived_source_path"] = run.archived_source_path
             if snap_dict:
                 cfg_snap_str = json.dumps(snap_dict)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to serialize config_snapshot_json for run %s: %s", run.run_id, exc, exc_info=True)
 
         with self.db.transaction() as cur:
             cur.execute(
@@ -417,8 +417,8 @@ class TelemetryRepository:
                     src_hashes = snap.get("source_file_hashes", [])
                     src_path = snap.get("source_file_path")
                     archived_path = snap.get("archived_source_path")
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to parse config_snapshot_json for run %s: %s", row["run_id"], exc, exc_info=True)
 
         is_degraded = bool(row["is_degraded"]) if "is_degraded" in row.keys() else False
         queue_drops = int(row["queue_drops"]) if "queue_drops" in row.keys() else 0

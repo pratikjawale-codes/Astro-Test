@@ -1,18 +1,17 @@
 """Automated In-Situ Metrology & Sensor Recalibration Assistant Dialog.
 
-Compliant with ISO/IEC 17025:2017 Section 7.6, REQ-VAL-002, SEN-01..SEN-04.
+Methods informed by ISO/IEC 17025 and GUM practices, REQ-VAL-002, SEN-01..SEN-04 (prototype; not certified or accredited).
 Features:
 - Pre-ignition 1-click in-situ Zero-Tare with drift % FS guarding
 - Multi-point least-squares polynomial curve fitting with interactive pyqtgraph curve
-- ISO/IEC 17025 compliance gates (R^2 >= 0.9999, residual <= 0.10% FS, RMSE <= 0.05% FS)
+- Goodness-of-fit threshold gates (R^2 >= 0.9999, residual <= 0.10% FS, RMSE <= 0.05% FS)
 - Wheatstone bridge shunt calibration verification
-- Cryptographic SHA-256 immutable audit trail explorer and certificate generator
+- Cryptographic SHA-256 append-only audit trail explorer and calibration record viewer (illustrative)
 """
 
 from datetime import datetime, timezone
 import json
-from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 import uuid
 
 import numpy as np
@@ -30,7 +29,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -166,7 +164,7 @@ class SensorRecalibrationDialog(QDialog):
                     })
                 if loaded:
                     self.current_sensors = loaded
-        except Exception as exc:
+        except Exception:
             pass
 
     def _build_ui(self) -> None:
@@ -267,7 +265,7 @@ class SensorRecalibrationDialog(QDialog):
         hc_layout.addWidget(lbl_title)
 
         lbl_sub = QLabel(
-            "Traceable In-Situ Sensor Recalibration • Pre-Ignition Zero-Tare • ISO/IEC 17025 Polynomial Fitting • Cryptographic Audit Ledger"
+            "In-Situ Sensor Recalibration (Prototype) • Pre-Ignition Zero-Tare • Polynomial Fitting (ISO 17025 / GUM-Informed) • Audit Ledger"
         )
         lbl_sub.setStyleSheet("color: #898989; font-size: 10.5px;")
         hc_layout.addWidget(lbl_sub)
@@ -632,7 +630,7 @@ class SensorRecalibrationDialog(QDialog):
         self.lbl_qm_maxres.setStyleSheet("color: #10b981; font-family: 'Geist Mono', monospace; font-weight: 700;")
         qm_layout.addWidget(self.lbl_qm_maxres)
 
-        self.lbl_qm_status = QLabel("● ISO/IEC 17025 ACCREDITED PASS")
+        self.lbl_qm_status = QLabel("● FIT THRESHOLDS MET (ILLUSTRATIVE)")
         self.lbl_qm_status.setStyleSheet("color: #10b981; font-weight: 800; font-size: 11px;")
         qm_layout.addWidget(self.lbl_qm_status)
 
@@ -760,7 +758,7 @@ class SensorRecalibrationDialog(QDialog):
             self.lbl_qm_maxres.setText(f"Max Res: {res.max_residual_pct_fs:.4f}% FS (ISO <= 0.100% FS)")
 
             if res.is_valid:
-                self.lbl_qm_status.setText("● ISO/IEC 17025 ACCREDITED PASS")
+                self.lbl_qm_status.setText("● FIT THRESHOLDS MET (ILLUSTRATIVE)")
                 self.lbl_qm_status.setStyleSheet("color: #10b981; font-weight: 800; font-size: 11px;")
             else:
                 self.lbl_qm_status.setText(f"⚠️ REJECTED: {res.rejection_reason or 'Residual exceedance'}")
@@ -842,7 +840,7 @@ class SensorRecalibrationDialog(QDialog):
             f"Certificate ID: {cert_id}\n"
             f"R²: {res.r_squared:.6f}\n"
             f"RMSE: {res.rmse_pct_fs:.4f}% FS\n"
-            f"ISO/IEC 17025: {'COMPLIANT' if res.is_valid else 'NON-COMPLIANT'}\n"
+            f"Fit Gates (GUM / ISO 17025-informed): {'PASS' if res.is_valid else 'FAIL'}\n"
             f"SHA-256 Digest: {sha[:16]}...",
         )
 
@@ -910,7 +908,7 @@ class SensorRecalibrationDialog(QDialog):
         self.lbl_shunt_meas.setStyleSheet("color: #00c0f0; font-family: 'Geist Mono', monospace; font-size: 11.5px;")
         sc_layout.addWidget(self.lbl_shunt_meas)
 
-        self.lbl_shunt_status = QLabel("● STATUS: ACCREDITED_NOMINAL (WITHIN ±0.1% TOLERANCE)")
+        self.lbl_shunt_status = QLabel("● STATUS: WITHIN ±0.1% TOLERANCE (ILLUSTRATIVE)")
         self.lbl_shunt_status.setStyleSheet("color: #10b981; font-weight: 800; font-size: 11px;")
         sc_layout.addWidget(self.lbl_shunt_status)
 
@@ -1015,7 +1013,7 @@ class SensorRecalibrationDialog(QDialog):
         btn_refresh.clicked.connect(self._refresh_audit_table)
         tb.addWidget(btn_refresh)
 
-        btn_view_cert = QPushButton("📄 VIEW ISO 17025 CERTIFICATE")
+        btn_view_cert = QPushButton("📄 VIEW CALIBRATION RECORD")
         btn_view_cert.clicked.connect(self._view_selected_certificate)
         tb.addWidget(btn_view_cert)
 
@@ -1033,7 +1031,7 @@ class SensorRecalibrationDialog(QDialog):
         # Audit Table
         self.tbl_audit = QTableWidget(0, 8)
         self.tbl_audit.setHorizontalHeaderLabels([
-            "Timestamp (UTC)", "Type", "Sensor ID", "Operator", "Offset Shift (Δc₀)", "R² Score", "ISO 17025", "SHA-256 Digest"
+            "Timestamp (UTC)", "Type", "Sensor ID", "Operator", "Offset Shift (Δc₀)", "R² Score", "Gate Status", "SHA-256 Digest"
         ])
         self.tbl_audit.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tbl_audit.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -1065,17 +1063,17 @@ class SensorRecalibrationDialog(QDialog):
             self.tbl_audit.setItem(row, 7, QTableWidgetItem(r.sha256_hash[:16] + "..."))
 
     def _view_selected_certificate(self) -> None:
-        """Displays ISO 17025 markdown certificate for selected audit row."""
+        """Displays illustrative calibration record markdown for selected audit row."""
         sel = self.tbl_audit.currentRow()
         if sel < 0 or sel >= len(getattr(self, "_cached_audit_records", [])):
-            QMessageBox.warning(self, "No Selection", "Please select a calibration record to view its certificate.")
+            QMessageBox.warning(self, "No Selection", "Please select a calibration record to view its details.")
             return
 
         rec = self._cached_audit_records[sel]
         cert_md = self.audit_ledger.generate_iso_17025_certificate_markdown(rec)
 
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"ASTRO-TEST // ISO 17025 Certificate [{rec.certificate_id}]")
+        dlg.setWindowTitle(f"ASTRO-TEST // Calibration Record (Illustrative) [{rec.certificate_id}]")
         dlg.resize(680, 560)
         dlg_layout = QVBoxLayout(dlg)
 

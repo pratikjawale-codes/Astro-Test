@@ -8,7 +8,6 @@ Provides JSON profile persistence, validation, and auto-mapping integration.
 from pathlib import Path
 import json
 import logging
-from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger("astro_test.analytics.channel_alias_manager")
@@ -20,7 +19,7 @@ class ChannelAliasProfile(BaseModel):
     """Declarative hardware pin-to-channel mapping and file ingestion profile."""
     model_config = ConfigDict(frozen=True)
 
-    profile_id: str = Field(..., description="Unique profile identifier (e.g. BAY-3-EVEREST)")
+    profile_id: str = Field(..., description="Unique profile identifier (e.g. EXAMPLE_HOTFIRE_PROFILE)")
     stand_id: str = Field(default="DEFAULT_STAND", description="Test bay or stand designation")
     description: str = Field(default="", description="Operator human-readable description")
     delimiter: str = Field(default=",", description="CSV field delimiter character (',', ';', '\\t', '|', ' ')")
@@ -51,12 +50,12 @@ class ChannelAliasManager:
 
     def _ensure_seed_profiles(self) -> None:
         """Seeds default reference profiles if directory is empty."""
-        seed_path = self.profiles_dir / "EVEREST_BAY_3_HOTFIRE.json"
+        seed_path = self.profiles_dir / "EXAMPLE_HOTFIRE_PROFILE.json"
         if not seed_path.exists():
             seed_profile = ChannelAliasProfile(
-                profile_id="EVEREST_BAY_3_HOTFIRE",
-                stand_id="BAY-3-EVEREST",
-                description="AstroBase Everest Engine Hot-Fire DAQ Pin Mapping",
+                profile_id="EXAMPLE_HOTFIRE_PROFILE",
+                stand_id="EXAMPLE-TEST-STAND",
+                description="Example profile (illustrative, not Astrobase data)",
                 aliases={
                     "AI_01": "PT_CHAMBER_101",
                     "AI_02": "PT_LOX_MANIFOLD",

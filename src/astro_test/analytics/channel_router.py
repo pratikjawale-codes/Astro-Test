@@ -10,7 +10,7 @@ Solves Problem 1:
 from enum import Enum
 import re
 from typing import Any
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class ChannelRole(str, Enum):

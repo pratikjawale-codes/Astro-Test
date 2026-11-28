@@ -7,12 +7,10 @@ Requirements: REQ-IO-001 (File Interchange & Portability).
 from datetime import datetime, timezone
 import logging
 from pathlib import Path
-from typing import Optional
 
 from astro_test.contracts.interchange import (
     InterchangeFormat,
     InterchangeLossReport,
-    InterchangeOperation,
 )
 from astro_test.contracts.report import ReportManifest, ReportTemplateType
 from astro_test.interchange.mdf4_interchange import Mdf4ExportConfig, Mdf4Interchange

@@ -12,7 +12,6 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -20,7 +19,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -30,13 +28,9 @@ from PySide6.QtWidgets import (
 )
 
 from astro_test.contracts.workflow import (
-    ReviewStatusEnum,
-    RunReviewRecord,
-    WorkflowSequence,
-    WorkflowStep,
     WorkflowStepStatus,
 )
-from astro_test.workflows.sequencer import NonControllingSequencer, create_rocket_test_stand_sequence
+from astro_test.workflows.sequencer import NonControllingSequencer
 
 logger = logging.getLogger("astro_test.ui.workflows_view")
 

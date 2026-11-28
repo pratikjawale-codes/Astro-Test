@@ -3,19 +3,22 @@
 **Python-First Aerospace DAQ, Real-Time Telemetry Monitoring, Metrology, Digital Signal Processing & Compliance Reporting Platform**
 
 [![Platform: Windows 11 x64](https://img.shields.io/badge/Platform-Windows%2011%20x64-blue.svg)](https://microsoft.com/windows)
-[![Release: v2.5.0 Production Certified](https://img.shields.io/badge/Release-v2.5.0%20Production%20Certified-purple.svg)](https://github.com/pratikjawale-codes)
+[![Release: v0.1.0 Prototype](https://img.shields.io/badge/Release-v0.1.0%20Prototype-purple.svg)](https://github.com/pratikjawale-codes)
 [![Python 3.12 LTS](https://img.shields.io/badge/Python-3.12%20LTS-blue.svg)](https://www.python.org/)
 [![UI: PySide6 6.8+](https://img.shields.io/badge/GUI-PySide6%206.8%2B%20%2F%20Qt%206.8-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Storage: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20(0%20Residue)-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 600 Passed](https://img.shields.io/badge/Tests-600%20Passed%20(100%25)-brightgreen.svg)]()
-[![Compliance: ISO 17025 & GUM](https://img.shields.io/badge/Compliance-ISO%2F17025%20%7C%20GUM-purple.svg)]()
+[![Tests: 613 Passed (1 perf deselected)](https://img.shields.io/badge/Tests-613%20Passed%20(1%20perf%20deselected)-brightgreen.svg)]()
+[![Metrology: Informed by ISO 17025 & GUM](https://img.shields.io/badge/Metrology-Informed%20by%20ISO%2F17025%20%7C%20GUM-purple.svg)]()
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Author: Pratik Jawale](https://img.shields.io/badge/Author-Pratik%20Jawale-blueviolet.svg)](https://github.com/pratikjawale-codes)
 
 ---
 
 ## ⚡ 30-Second Customer Quickstart
+
+![Operations Dashboard Telemetry Readouts](assets/dashboard_readings.png)
+![Real-Time PyQtGraph Streaming Trends](assets/dashboard_graphs.png)
 
 Get up and running immediately on any Windows 11 x64 machine. No external hardware or complex setup is required to evaluate the entire platform.
 
@@ -24,7 +27,7 @@ Simply double-click or run from PowerShell:
 ```cmd
 run_astro_test.bat
 ```
-*Automatically detects or provisions the virtual environment, verifies dependencies, and boots the high-performance aerospace UI in < 2 seconds.*
+*Automatically detects or provisions the virtual environment, verifies dependencies, and boots the UI in about 2 s on a typical PC.*
 
 For an automated corporate workstation setup with desktop shortcuts:
 ```cmd
@@ -61,7 +64,7 @@ uv run python main.py --test-launch
 | :--- | :--- | :--- | :--- |
 | **High-Fidelity Simulation** | Customer demonstration, UI review, training, algorithmic testing | **None** (Zero hardware required) | Pure Python standard stack |
 | **Historical Replay** | Post-test review, flight qualification replay, algorithmic benchmarking | **None** (Loads `.csv`, `.parquet`, `.mf4`) | Standard filesystem access |
-| **Physical NI CompactDAQ** | Live rocket test stand firing, cryogenic chilldown, hydro burst | National Instruments cDAQ Chassis (cDAQ-9177/9187/9189) with C-Series Modules (NI 9205, 9213, 9216/17, 9237, 9234) | NI-DAQmx Runtime 21.0+ (`nicaiu.dll`) |
+| **Physical NI CompactDAQ** *(untested on hardware)* | Live rocket test stand firing, cryogenic chilldown, hydro burst | Implemented & tested against simulated `MockDaqmxBackend` for cDAQ-9177/9187/9189 + C-Series modules; not yet run on physical hardware | NI-DAQmx Runtime 21.0+ (`nicaiu.dll`) |
 
 ---
 
@@ -77,7 +80,7 @@ flowchart LR
     CSV["Archived Data / Replay\n(Multi-Regime CSV)"] -->|File Import| INGEST
     INGEST -->|9-Bit Quality Bitmask| VALIDATE["Validation & Metrology Engine\n(Range, NaN/Inf, Monotonicity)"]
     VALIDATE -->|Decoupled RingBuffer| DUAL_STORAGE["Dual-Path Storage Engine"]
-    DUAL_STORAGE -->|Metadata & Events| SQLITE["SQLite 3 WAL Database\n(Append-Only Audit Log)"]
+    DUAL_STORAGE -->|Metadata & Events| SQLITE["SQLite 3 WAL Database\n(Trigger-Protected Raw & Audit Tables)"]
     DUAL_STORAGE -->|High-Rate Waveforms| MDF4["DirectStreamSink\n(ASAM MDF4 / Parquet)"]
     VALIDATE -->|Real-Time Telemetry| UI["PySide6 Aerospace UI\n(30 Hz pyqtgraph Stripcharts)"]
     VALIDATE -->|Excursions| ALARM["4-Stage Alarm Engine\n(Active, Ack, Clear, Review)"]
@@ -119,7 +122,7 @@ flowchart TD
 
     subgraph AstroBase_Station["SUPERVISORY & TELEMETRY LAYER (ASTRO-TEST on PC)"]
         NIDAQ["NI CompactDAQ Chassis (USB / Ethernet)\n(Read-Only Analog Input Scanning)"]
-        ASTRO_APP["ASTRO-TEST Workstation Application\n• Real-Time Stripcharts & Digital Meters (30 Hz)\n• High-Level Advisory Alarms & Warnings\n• Tamper-Evident Storage (SQLite WAL / MDF4 / Parquet)\n• Automated Cryptographic PDF Compliance Reports"]
+        ASTRO_APP["ASTRO-TEST Workstation Application\n• Real-Time Stripcharts & Digital Meters (30 Hz)\n• High-Level Advisory Alarms & Warnings\n• Trigger-Protected Storage (SQLite WAL / MDF4 / Parquet)\n• Ed25519-Signed PDF Summary Reports"]
     end
 
     Transducers --> PLC
@@ -158,7 +161,7 @@ flowchart TD
 
     subgraph Layer4["4. DUAL-PATH PERSISTENCE ARCHITECTURE"]
         D1["StorageWorker Daemon\n(Bounded Batch Flushes & Overflow Buffer)"]
-        D2["SQLite 3 Database (WAL Mode)\n(Runs, Channels, Events, Raw Telemetry)\nAppend-Only Schema Triggers"]
+        D2["SQLite 3 Database (WAL Mode)\n(Runs, Channels, Events, Raw Telemetry)\nTrigger-Protected Raw & Audit Tables"]
         D3["DirectStreamSink (High-Bandwidth > 1 kS/s)\n(Direct to Binary ASAM MDF4 / Apache Parquet)\nBypasses Database Row Lock Contention"]
     end
 
@@ -338,8 +341,8 @@ Standardized on **National Instruments (NI) CompactDAQ & C Series** instrumentat
 
 To guarantee mission qualification before AstroBase test stand deployment, ASTRO-TEST was subjected to a rigorous **5-Run Empirical Stress Benchmark Suite** on Windows 11 x64 hardware. Every test was conducted across **5 independent trials** with garbage collection cycles and memory flushes between runs.
 
-**Raw Benchmark JSON:** [`benchmarks/evaluation_results_5runs.json`](file:///d:/AAPratik/AstroBase/benchmarks/evaluation_results_5runs.json)  
-**Publication PDF Record:** [`docs/ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf`](file:///d:/AAPratik/AstroBase/docs/ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf)
+**Raw Benchmark JSON:** [`benchmarks/evaluation_results_5runs.json`](benchmarks/evaluation_results_5runs.json)  
+**Local Benchmark PDF Record:** Generated locally (gitignored) when running `benchmarks/run_evaluation_metrics_5runs.py`.
 
 | # | Evaluation Metric | Dataset / Workload | 5-Run Mean | Best Trial Performance | Qualification Threshold | Safety Margin | Status |
 | :-: | :--- | :--- | :-: | :-: | :-: | :-: | :-: |
@@ -353,7 +356,7 @@ To guarantee mission qualification before AstroBase test stand deployment, ASTRO
 
 ---
 
-## 11. Advanced Subsystems & Operational Capabilities (v2.5.0)
+## 11. Advanced Subsystems & Operational Capabilities (`v0.1.0` Prototype)
 
 ### 11.1 Universal Telemetry Ingestion Wizard (`TelemetryIngestionWizardDialog`)
 * **Multi-Format Delimiter Sniffing:** Probes comma, semicolon, tab, pipe, and whitespace delimiters, identifying encoding and BOMs automatically.
@@ -368,16 +371,16 @@ To guarantee mission qualification before AstroBase test stand deployment, ASTRO
 
 ### 11.3 In-Situ Sensor Recalibration Assistant & Zero-Tare Ledger
 * **Pre-Fire Zero-Tare Offset:** Computes ambient sensor drift prior to ignition: $\Delta c_0 = y_{\text{target}} - \sum c_i V_{\text{zero}}^i$, correcting zero-point offsets while strictly preserving factory polynomial sensitivity ($c_1 \dots c_n$).
-* **ISO/IEC 17025 Compliance:** Issues automated warnings if zero drift exceeds 5.0% FS. Requires $R^2 \ge 0.9999$ and residual $\le 0.10\%$ FS.
-* **Cryptographic Calibration Ledger:** Every calibration event is recorded immutably in `data/calibration_audit_trail.jsonl` with an SHA-256 seal and exportable calibration certificate.
+* **Goodness-of-Fit Gates (informed by ISO/IEC 17025 and GUM practices):** Issues automated warnings if zero drift exceeds 5.0% FS. Requires $R^2 \ge 0.9999$ and residual $\le 0.10\%$ FS.
+* **Cryptographic Calibration Ledger:** Every calibration event is appended to `data/calibration_audit_trail.jsonl` with an SHA-256 digest and exportable calibration record (illustrative; not a certified lab certificate).
 
 ### 11.4 Interactive Mission Playback Scrubber & Post-Test Event HUD
 * **10,000-Step Scrubber Timeline:** Enables ultra-fine mission timeline seeking with synchronized digital clock readout ($T+ \text{MM:SS.sss}$).
 * **Sub-10 $\mu\text{s}$ Crosshair Alignment:** Vectorized binary search (`np.searchsorted`) sweeps a yellow crosshair across 4 synchronized pyqtgraph stripcharts (Chamber Pressure, Nozzle Temperature, Turbopump Vibration, Fuel Manifold Pressure).
 * **Automated Event & Anomaly Discovery:** Discovers and catalogues Ignition, Chamber Pressure Ramp, Steady Mainstage, Acoustic Screech Surges, and Engine Cutoff with 1-click timeline jumping.
 
-### 11.5 Real-World External Flight Dataset Ingestion & Timeline Normalization
-* **Monotonic Flight Cycle Detection:** Importer recognizes `cycle` and `cycle_index` patterns, enabling native replay of cyclic aerospace telemetry (e.g. NASA C-MAPSS turbomachinery).
+### 11.5 Multi-Column CSV Dataset Ingestion & Timeline Normalization
+* **Monotonic Cycle Detection:** Importer recognizes `cycle` and `cycle_index` patterns, enabling replay of cyclic multi-unit matrices (e.g., NASA C-MAPSS simulated aircraft-engine degradation data, used to test large-file import).
 * **Static Zero-Variance Metadata Isolation:** Evaluates row variance across potential time columns, automatically bypassing invariant identifiers (e.g. `unit_number == 1.0`) to prevent zero-delta ($dt=0$) ingestion stalls.
 * **Dynamic Timeline Anchor Normalization:** Replay timestamps starting from arbitrary epochs or cycle numbers are normalized to elapsed test time ($T+$) via `_stream_timeline_anchor`, maintaining clean 60 FPS stripchart scrolling.
 * **Precision Wall-Clock Accumulator:** High-precision accumulator pacing (`time.perf_counter()`) prevents thread drift and sample flood spikes during long multi-cycle replays.
@@ -404,10 +407,10 @@ cd AstroBase-Test-Monitoring-system
 uv sync
 ```
 
-### 12.2 Run Full Verification Test Suite (600 Tests Passing)
+### 12.2 Run Full Verification Test Suite (613 Default Tests Passing; 614 Total with `-m perf`)
 ```powershell
-# Run full unit, regression, and worst-case scenario test suite (100% green pass rate)
-uv run pytest tests/unit/ -q
+# Run default test suite (613 passed; excludes 1 @pytest.mark.perf timing SLA test; wheel test skips unless wheel built)
+uv run pytest
 ```
 
 ### 12.3 1-Click Launch Options
@@ -430,15 +433,17 @@ uv run python main.py --test-launch
 4. Watch the real-time stripcharts, digital meters, and alarm annunciators react to all 7 regimes.
 5. Once complete, click **📄 Build PDF Report** to view or export the formal compliance document.
 
-### 12.5 Replay External Real-World Flight Datasets
+### 12.5 Replay Sample & External Datasets (`sample_data/external/`)
+> *See [`sample_data/SOURCES.md`](sample_data/SOURCES.md) for exact provenance, synthetic/simulated status, and license details for every file.*
+
 1. On the **Operations Dashboard**, click **IMPORT CSV...** or launch **⚡ INGESTION WIZARD +** (`Ctrl+3`).
-2. Select any external flight matrix under `sample_data/external/`:
-   * `nasa_cmapss_propulsion_turbomachinery.csv` (25-channel turbomachinery flight cycles)
-   * `snu_turbopump_cavitation_run402.csv` (Turbopump inducer cavitation telemetry)
-   * `screech_combustor_acoustic_run.csv` (High-frequency combustion screech acoustic surge)
-   * `super_guppy_turboprop_vibe.csv` (Propeller vibration harmonics)
+2. Select any dataset under `sample_data/external/`:
+   * `nasa_cmapss_propulsion_turbomachinery.csv` — NASA C-MAPSS (**simulated aircraft-engine degradation**, 25 sensor/setting channels across 100 units), used only to test large-file import and multi-channel layout
+   * `synthetic_hotfire_example.csv` — **Synthetic** 4-channel hot-fire example generated by `scripts/prepare_external_hotfire_telemetry.py`
+   * `high_frequency_acoustic_screech_teststand.csv` — 5 kHz synthetic-style high-frequency pressure/thrust/vibration fixture (unsourced; illustrative channel names)
+   * `aerospace_nu_super_guppy_flight_telemetry.csv` — AerospaceNU rocket flight telemetry (84-channel IMU, gyro, magnetometer, barometer, GPS; GPL-3.0 licensed fixture)
 3. Click **CONFIRM & ACTIVATE INGESTION**, then click **START TEST RUN**.
-4. The Operations Dashboard smoothly streams all channels within the responsive, scrollable layout at 60 FPS.
+4. The Operations Dashboard streams all mapped channels within the scrollable layout.
 
 ---
 
@@ -454,34 +459,35 @@ AstroBase/
 │   ├── astro_telemetry.db
 │   ├── calibration_audit_trail.jsonl
 │   └── channel_profiles/        # Stand-specific channel aliasing profiles
-├── docs/                        # Formal engineering manuals, study guides, and specs
-│   ├── ASTRO_TEST_Comprehensive_Engineering_Study_Book_and_Defense_Guide.pdf
-│   ├── ASTRO_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf
-│   ├── ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf
+├── docs/                        # Engineering manuals, FMEA, scorecard, specs, and release notes
 │   ├── SOP-ASTRO-001_Operator_Field_Manual.md
+│   ├── USER_GUIDE.md
+│   ├── FMEA_Software_Safety_Analysis.md
+│   ├── RELEASE_SCORECARD.md
+│   ├── RESIDUAL_LIMITATIONS.md
 │   └── RELEASE_NOTES_v2.5.0.md
 ├── packaging/                   # PyInstaller spec & installer assets
-├── reports/                     # Generated PDF qualification certificates & test records
-├── sample_data/                 # Verified test datasets (7-phase hot-fire, NASA turbomachinery)
-├── scripts/                     # PDF generation scripts, installers, launchers
+├── reports/                     # Local gitignored PDF reports & certificates
+├── sample_data/                 # Test datasets (7-phase hot-fire, external fixtures, SOURCES.md)
+├── scripts/                     # Telemetry prep, commissioning, soak test, SBOM, installers, launchers
 ├── src/                         # Core Python package (astro_test)
-└── tests/                       # 600 pytest verification tests (100% passing)
+└── tests/                       # 614 pytest verification tests (613 default + 1 perf)
 ```
 
 ---
 
-## 14. Formal Engineering Documentation & Study Guides
+## 14. Engineering Documentation
 
-The following aerospace publication-grade PDF documents are included in the repository and compiled directly from verified system telemetry:
+The following engineering documentation is tracked in the repository (PDF/PPTX deliverables are excluded via `.gitignore`):
 
-1. **Test Engineer's Operations Manual & Technical Specifications:**  
-   [`docs/ASTRO_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf`](file:///d:/AAPratik/AstroBase/docs/ASTRO_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf)  
-   *SOP-ASTRO-001 standard operating procedure covering safety PLC interlocks, Universal Ingestion Wizard, LOD downsampling, In-Situ Zero-Tare, Mission Playback HUD, and troubleshooting matrix.*
+1. **SOP-ASTRO-001 Operator Field Manual:**  
+   [`docs/SOP-ASTRO-001_Operator_Field_Manual.md`](docs/SOP-ASTRO-001_Operator_Field_Manual.md)  
+   *Draft SOP covering safety PLC interlocks, Universal Ingestion Wizard, LOD downsampling, In-Situ Zero-Tare, Mission Playback HUD, and troubleshooting matrix.*
 
-2. **Comprehensive Engineering Study Book & Defense Guide:**  
-   [`docs/ASTRO_TEST_Comprehensive_Engineering_Study_Book_and_Defense_Guide.pdf`](file:///d:/AAPratik/AstroBase/docs/ASTRO_TEST_Comprehensive_Engineering_Study_Book_and_Defense_Guide.pdf)  
-   *Complete technical manual covering propulsion thermodynamics, 14 subsystems, mathematical formulas, and 21 defense interview questions with answers.*
+2. **User Guide & Residual Limitations:**  
+   [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and [`docs/RESIDUAL_LIMITATIONS.md`](docs/RESIDUAL_LIMITATIONS.md)  
+   *Quickstart operations workflow, hardware validation status (`MockDaqmxBackend`), ML scope boundaries, and known limitations.*
 
-3. **Engineering Evaluation Metrics Presentation Record:**  
-   [`docs/ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf`](file:///d:/AAPratik/AstroBase/docs/ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf)  
-   *5-run empirical benchmark report documenting real throughput, latency, and peak-preservation metrics for presentation to AstroBase test stand leadership.*
+3. **FMEA & Release Scorecard:**  
+   [`docs/FMEA_Software_Safety_Analysis.md`](docs/FMEA_Software_Safety_Analysis.md) and [`docs/RELEASE_SCORECARD.md`](docs/RELEASE_SCORECARD.md)  
+   *Software safety failure-mode analysis, requirements coverage, and draft verification scorecard.*

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 Comprehensive Empirical Verification Script for External CSV Files in ASTRO-TEST.
-Tests all 4 external real-world files:
-1. snu_open_hotfire_telemetry.csv
-2. high_frequency_acoustic_screech_teststand.csv
-3. nasa_cmapss_propulsion_turbomachinery.csv
-4. aerospace_nu_super_guppy_flight_telemetry.csv
+Tests all 4 datasets in sample_data/external/:
+1. synthetic_hotfire_example.csv (synthetic)
+2. high_frequency_acoustic_screech_teststand.csv (unsourced / synthetic-style fixture)
+3. nasa_cmapss_propulsion_turbomachinery.csv (NASA C-MAPSS simulated aircraft-engine data)
+4. aerospace_nu_super_guppy_flight_telemetry.csv (AerospaceNU flight telemetry, GPL-3.0)
 
 Empirically verifies:
 - Timeline anchor normalization (t_offset starts cleanly at 0.000s)
@@ -193,7 +193,7 @@ def verify_file(csv_path: Path) -> dict:
 def main():
     external_dir = Path("sample_data/external")
     files = [
-        external_dir / "snu_open_hotfire_telemetry.csv",
+        external_dir / "synthetic_hotfire_example.csv",
         external_dir / "high_frequency_acoustic_screech_teststand.csv",
         external_dir / "nasa_cmapss_propulsion_turbomachinery.csv",
         external_dir / "aerospace_nu_super_guppy_flight_telemetry.csv",

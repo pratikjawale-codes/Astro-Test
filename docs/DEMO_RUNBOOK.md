@@ -1,5 +1,5 @@
 # ASTRO-TEST — Demonstration Runbook & Operational Verification Manual
-**Document Version:** 1.0.0 (Production Deliverable)  
+**Document Version:** 0.1.0 (Prototype)  
 **System Classification:** PASSIVE TELEMETRY MONITORING & ADVISORY DIAGNOSTICS  
 **Date:** 18 November 2026  
 **Author:** AI/ML Engineer (Pratik Jawale)  
@@ -22,7 +22,7 @@ ASTRO-TEST is an enterprise-grade desktop DAQ telemetry suite engineered with a 
 - **Digital Signal Processing:** NumPy, SciPy (FFT amplitude spectrum, Welch PSD periodograms, Pearson correlation).
 - **Machine Learning:** Scikit-Learn (Isolation Forest multivariate anomaly detection, rolling statistical Z-Score).
 - **Reporting & Export:** ReportLab publication-ready vector PDF generator + standardized CSV archive bundles.
-- **Verification Harness:** Pytest + Pytest-Qt + pytest-xdist (600 automated unit, integration, and worst-case stress tests, 100% pass rate).
+- **Verification Harness:** Pytest + Pytest-Qt (613 default unit/integration tests + 1 `@pytest.mark.perf` SLA test = 614 total).
 
 ---
 
@@ -47,11 +47,11 @@ python main.py --test-launch
 ```
 
 ### Step 2.3: Execute Full Automated Test Suite
-Confirm that all 600 unit, integration, and worst-case stress tests pass cleanly:
+Confirm that the test suite passes cleanly:
 ```bash
-pytest -n auto tests/unit/
+uv run pytest
 ```
-*Expected Outcome:* `600 passed` (all tests pass, 100% green).
+*Expected Outcome:* `613 passed, 1 deselected` (`612 passed, 1 skipped, 1 deselected` if no wheel is built in `dist/`).
 
 ---
 
@@ -218,14 +218,14 @@ When a channel exceeds an operational threshold (e.g. chamber pressure > 5,500 k
 - **Test Procedure:** Automated test `test_high_throughput_storage_sla_benchmark` in [`tests/integration/test_crash_recovery_resilience.py`](file:///d:/AAPratik/AstroBase/tests/integration/test_crash_recovery_resilience.py).
 - **Reproduction Command:**
   ```bash
-  pytest tests/integration/test_crash_recovery_resilience.py -k test_high_throughput_storage_sla_benchmark -v
+  pytest tests/integration/test_crash_recovery_resilience.py -m perf -k test_high_throughput_storage_sla_benchmark -v
   ```
 - **Test Condition:** 4,000 measurement records across 4 channels enqueued in 40 consecutive 100-sample batches to `StorageWorker` with live SQLite WAL disk commits.
 - **Measured Metrics (Automated Test SLA Criteria):**
   - **Sustained Batch Persistence Throughput:** Asserted $> 1,000\text{ samples/sec}$ (exceeding the $400\text{ samples/sec}$ NFR-002 SLA by $> 250\%$).
   - **Measured Per-Batch Write Latency (Instrumentation via `worker.batch_latencies_ms`):**
-    - Mean Transaction Latency: Asserted $< 25.0\text{ ms}$ per 100-sample commit.
-    - P95 Transaction Latency: Asserted $< 25.0\text{ ms}$ per 100-sample commit (Nearest-Rank percentile).
+    - Mean Transaction Latency: Asserted $< 35.0\text{ ms}$ per 100-sample commit.
+    - P95 Transaction Latency: Asserted $< 50.0\text{ ms}$ per 100-sample commit (Nearest-Rank percentile).
   - **Measured Ingestion Heap Memory:** Peak allocation asserted $< 50\text{ MB}$ measured via Python `tracemalloc`.
   - **ACID Commitment Verification:** 100% of 4,000 records queried and verified post-flush with 0 write errors.
 

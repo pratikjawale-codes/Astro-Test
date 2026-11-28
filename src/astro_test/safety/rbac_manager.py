@@ -1,4 +1,4 @@
-"""Role-Based Access Control (RBAC) Enforcement Manager (Phase 7.3).
+"""Role-Based Permission Model (Demo, No Authentication) (Phase 7.3).
 
 Governing Specifications:
 - NASA-STD-5001 / AIAA S-080
@@ -24,9 +24,9 @@ logger = logging.getLogger("astro_test.safety.rbac")
 
 class RBACManager:
     """
-    Enforces role-based action permissions across telemetry workstation features.
-    Guarantees that sensitive metrology, alarm limit modifications, arming states,
-    and database management actions can only be executed by authorized engineering tiers.
+    Role-based permission model (demo, no authentication).
+    Enforces role-based action permissions once a role is selected via switch_user()
+    without credential verification, logging role switches and permission denials to audit_log.
     """
 
     def __init__(

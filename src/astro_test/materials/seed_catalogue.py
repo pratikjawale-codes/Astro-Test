@@ -700,7 +700,7 @@ def get_seed_materials() -> dict[str, MaterialRecord]:
         condition="Cryogenic Liquid at 90.19 K, 1 atm",
         evidence_domain=EvidenceDomain.GENERIC_REFERENCE_CANDIDATE,
         properties=lox_props,
-        notes="Primary cryogenic oxidizer for EVEREST staged-combustion rocket engine.",
+        notes="Typical cryogenic oxidizer for methalox staged-combustion rocket propulsion.",
     )
 
     lch4_props = {
@@ -715,7 +715,7 @@ def get_seed_materials() -> dict[str, MaterialRecord]:
         condition="Cryogenic Liquid at 111.66 K, 1 atm",
         evidence_domain=EvidenceDomain.GENERIC_REFERENCE_CANDIDATE,
         properties=lch4_props,
-        notes="Methalox fuel for Astrobase EVEREST engine; clean combustion with zero soot deposition.",
+        notes="Typical methalox propellant fuel; clean combustion with low soot deposition.",
     )
 
     rp1_props = {
@@ -778,7 +778,7 @@ def get_seed_materials() -> dict[str, MaterialRecord]:
         condition="Printed Copper Lattice",
         evidence_domain=EvidenceDomain.ASTROBASE_PUBLIC_EVIDENCE,
         properties={},  # Strictly empty: exact alloy, AM feedstock, and properties are unconfirmed
-        notes="Public career posting mentions regenerative-cooled copper liner and printed copper lattice. Exact alloy unknown.",
+        notes="Public company website and career postings mention a printed copper lattice / regenerative-cooled copper liner (source: https://astrobase.in, accessed 2026-11-28). Exact alloy unknown.",
     )
 
     materials["ASTRO-VEHICLE-STAINLESS"] = MaterialRecord(
@@ -788,7 +788,7 @@ def get_seed_materials() -> dict[str, MaterialRecord]:
         condition="Welded / Formed",
         evidence_domain=EvidenceDomain.ASTROBASE_PUBLIC_EVIDENCE,
         properties={},  # Strictly empty: exact grade (304, 316, etc.) unconfirmed
-        notes="Public company statements describe vehicle structure as stainless steel. Exact grade and temper unknown.",
+        notes="Public company website describes vehicle structure as stainless steel (source: https://astrobase.in, accessed 2026-11-28). Exact grade and temper unknown.",
     )
 
     return materials

@@ -34,6 +34,12 @@ analytics = [
     "reportlab>=4.2.0",
     "scikit-learn>=1.4.0",
 ]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-qt>=4.4.0",
+    "ruff>=0.8.0",
+    "bandit>=1.7.0",
+]
 
 [project.scripts]
 astro-test = "astro_test.app:main"
@@ -48,4 +54,7 @@ packages = ["src/astro_test"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-q --tb=short"
+addopts = "-q --tb=short -m \"not perf\""
+markers = [
+    "perf: performance and timing SLA benchmarks (run explicitly with -m perf; excluded from default run)",
+]

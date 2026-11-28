@@ -15,14 +15,12 @@ Provides:
 """
 
 import logging
-import math
 import multiprocessing as mp
 from multiprocessing import shared_memory
-import os
 import struct
 import time
 import uuid
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 import numpy as np
 
 logger = logging.getLogger("astro_test.acquisition.dma_shared_memory")

@@ -12,7 +12,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 import numpy as np
 import pyarrow as pa
@@ -21,9 +21,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from astro_test.contracts.audit import AuditEvent
 from astro_test.contracts.channel import ChannelConfig
-from astro_test.contracts.interchange import InterchangeFormat, InterchangeLossReport, InterchangeOperation
+from astro_test.contracts.interchange import InterchangeLossReport
 from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
-from astro_test.contracts.quality_status import QualityFlag, QualityStatus
+from astro_test.contracts.quality_status import QualityStatus
 from astro_test.storage.repository import TelemetryRepository
 
 logger = logging.getLogger("astro_test.interchange.parquet")

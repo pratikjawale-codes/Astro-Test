@@ -1,11 +1,11 @@
 # ASTRO-TEST Standard Operating Procedure (SOP) & Operator Field Manual
 
 **Document ID:** `SOP-ASTRO-001`  
-**Revision:** 2.5.0-PRODUCTION  
+**Revision:** 0.1.0-PROTOTYPE  
 **Effective Date:** 24 November 2026  
 **Lead Systems Author:** Pratik Jawale (AI/ML Engineer)  
 **Security Classification:** Critical Infrastructure / Rocket Test Stand Operations  
-**Governing Standard:** ISO/IEC 17025:2017, NASA-STD-8719.13C (Software Safety), Master Spec v2.0  
+**Reference Practices:** Informed by ISO/IEC 17025 and GUM practices, NASA-STD-8719.13C (Software Safety), Master Spec v2.0 (Prototype; not certified or accredited)
 **Target Audience:** Test Directors, Lead Propulsion Engineers, Metrology Engineers, Test Stand Operators  
 
 ---
@@ -37,7 +37,7 @@ Before deploying ASTRO-TEST on any test stand workstation:
 
 ---
 
-## 3. In-Situ Metrology & Transducer Calibration (ISO/IEC 17025)
+## 3. In-Situ Metrology & Transducer Calibration (Informed by ISO/IEC 17025 & GUM)
 
 Before arming any hot-fire test, all active transducers must possess valid calibration records.
 
@@ -46,7 +46,7 @@ Before arming any hot-fire test, all active transducers must possess valid calib
 2. Click **Launch Shunt Wizard**:
    - Verify unforced tare: Click **Zero Tare Baseline** ($\bar{V}_0 \le 0.005\text{ mV/V}$).
    - Engage precision shunt resistor ($R_{\text{shunt}} = 100.000\text{ k}\Omega \pm 0.01\%$).
-   - Confirm Shunt Calibration response and verify calculated expanded uncertainty complies with **ISO/IEC 17025** ($U_{95} \le 0.15\%$ Full Scale).
+   - Confirm Shunt Calibration response and verify calculated expanded uncertainty meets the configured threshold ($U_{95} \le 0.15\%$ Full Scale; method informed by **ISO/IEC 17025** and GUM practices, not an accredited lab calibration).
 3. Commit the cryptographically sealed calibration record to the local audit vault.
 
 ---
@@ -80,7 +80,7 @@ Commercial DAQ devices deploy varying conventions for time headers:
 
 Test technicians often wire sensors to arbitrary ADC pins on the DAQ card (`AI_01`, `Slot3_Pin12`). ASTRO-TEST decouples physical wiring from operational displays via **Channel Alias Profiles**:
 
-* **Pre-Seeded Profile:** `data/channel_profiles/EVEREST_BAY_3_HOTFIRE.json`
+* **Illustrative Seeded Profile:** `data/channel_profiles/EXAMPLE_HOTFIRE_PROFILE.json` (example mapping; not Astrobase hardware data)
   * `AI_01` $\rightarrow$ `PT_CHAMBER_101` (Combustion Chamber Pressure, bar)
   * `AI_02` $\rightarrow$ `PT_LOX_MANIFOLD` (LOX Injector Dome, bar)
   * `AI_03` $\rightarrow$ `PT_FUEL_MANIFOLD` (Fuel Manifold Pressure, bar)
@@ -117,7 +117,7 @@ For high-rate static hot-fires ($10\text{ kHz}$ to $100\text{ kHz}$):
 
 ---
 
-## 9. In-Situ Metrology & Pre-Fire Zero-Tare Assistant (ISO/IEC 17025)
+## 9. In-Situ Metrology & Pre-Fire Zero-Tare Assistant (GUM / ISO 17025-Informed)
 
 Sensor zero-drift caused by mechanical clamping torque and thermal gradients must be accounted for before hot-fire ignition:
 1. Open **Sensor Recalibration** (`Ctrl+4`) to launch `SensorRecalibrationDialog`.
@@ -188,7 +188,7 @@ ASTRO-TEST transmits continuous 100 ms heartbeat pulses to the test stand Safety
 | `File exceeds 500 MB limit` | Raw high-speed file exceeds memory bounds. | Run `MinMaxEnvelopeDecimator.decimate_csv_file()` or export via binary ASAM MDF4 (`.mf4`). |
 | `Zero Drift > 5.0% FS Warning` | Sensor zero offset shifted excessively due to clamp torque or thermal gradient. | Verify mechanical mounting integrity. In Recalibration dialog, review SHA-256 ledger. If verified safe, apply zero-tare offset. |
 | `Synthetic Clock Active Banner` | CSV lacks an explicit time header. | Informational only. 100 Hz synthetic clock reconstructed. If true time is required, export with `Time [s]`. |
-| `HUD Pc displays 0.00 bar` | Channels exported with raw hardware pin names. | In Acquisition Setup, select `Alias Profile: EVEREST_BAY_3_HOTFIRE`, or run Ingestion Wizard to auto-map channels. |
+| `HUD Pc displays 0.00 bar` | Channels exported with raw hardware pin names. | In Acquisition Setup, select `Alias Profile: EXAMPLE_HOTFIRE_PROFILE`, or run Ingestion Wizard to auto-map channels. |
 | `High-frequency screech smoothed out` | Plot decimation mode is set to LTTB or moving average. | Switch LOD dropdown to **MIN_MAX (Peak Preservation)** mode (100% peak capture guarantee) or zoom in past LOD budget. |
 | `Acoustic Aliasing Warning` | Sampling rate $f_s < 2000\text{ Hz}$ ($f_{\text{Nyquist}} < 1000\text{ Hz}$). | Resolves chug (<100 Hz). For high-speed screech tracking, ensure dynamic PCB sensors sample at $\ge 10-50\text{ kHz}$. |
 | `Sensor Fault / INVALID Flag` | Open circuit, broken BNC wire, or out-of-range ADC voltage. | Inspect sensor wiring on test stand. The channel is safely isolated and will not corrupt other channels. |
@@ -198,10 +198,8 @@ ASTRO-TEST transmits continuous 100 ms heartbeat pulses to the test stand Safety
 
 ---
 
-## 15. Document Sign-Off & Verification Seal
+## 15. Document Status
 
-* **Prepared & Verified by:** Pratik Jawale, AI/ML Engineer  
-* **Approved by:** Chief Propulsion Engineer, EVEREST Engine Flight Program  
-* **Quality Assurance Audit:** Software Safety Officer, ISO/IEC 17025 Compliance Desk  
-* **Cryptographic Seal:** SHA-256 & Ed25519 Verified Release
+* **Prepared by:** Pratik Jawale, AI/ML Engineer  
+* **Status:** Draft, unreviewed (prototype documentation; no external or independent engineering sign-off)
 

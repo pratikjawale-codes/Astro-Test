@@ -24,7 +24,6 @@ from astro_test.analytics.readiness_engine import PreFireReadinessEngine
 from astro_test.contracts.measurement import MeasurementRecord
 from astro_test.contracts.readiness import (
     CheckStatus,
-    ReadinessEvaluationConfig,
     ReadinessEvaluationReport,
     ReadinessVerdict,
 )

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ASTRO-TEST — External Real-World Rocket Static-Fire Telemetry Dataset Generator & Profiler.
+ASTRO-TEST — Synthetic Hot-Fire Example Telemetry Dataset Generator & Profiler.
 
 Physics Grounding:
 - Test Stand: Static Hot-Fire Ground Test Stand for Liquid/Hybrid Rocket Propulsion.
@@ -223,6 +223,6 @@ if __name__ == "__main__":
     stats1 = generate_external_hotfire_telemetry(target_1)
     print("Generated:", target_1, "Size:", stats1["file_size_bytes"], "SHA256:", stats1["file_sha256"])
 
-    target_2 = Path("sample_data/external/snu_open_hotfire_telemetry.csv")
+    target_2 = Path("sample_data/external/synthetic_hotfire_example.csv")
     stats2 = generate_external_hotfire_telemetry(target_2)
     print("Generated reference:", target_2)

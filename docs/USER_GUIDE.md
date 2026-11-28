@@ -1,7 +1,7 @@
 # ASTRO-TEST — Operational User Guide & Runbook
 
 **Document ID:** DOC-USER-001  
-**Version:** 1.0.0-RELEASE  
+**Version:** 0.1.0-PROTOTYPE  
 **Date:** 22 November 2026  
 **Governing Specification:** `ASTRO_TEST_Development_Ready_Master_Specification_v2.0.pdf`  
 
@@ -83,8 +83,8 @@ If the host workstation experiences unexpected power loss or process termination
 1. Navigate to **Acquisition Setup** (`Ctrl+3`).
 2. Under **CSV Telemetry Replay & Ingestion**:
    - Click **Browse** and select any external CSV recording up to **500 MB** and **1,000,000 rows**.
-   - Select the test stand in the **Alias Profile** dropdown (e.g. `EVEREST_BAY_3_HOTFIRE`).
+   - Select an illustrative profile in the **Alias Profile** dropdown (e.g. `EXAMPLE_HOTFIRE_PROFILE`).
    - Click **Inspect CSV**: Review the SHA-256 hash, verified row count, and any Advisory Warnings (Synthetic Clock Reconstruction or Nyquist Acoustic Limits).
 3. Click **Activate CSV Replay Source** to configure the coordinator for live playback.
 4. For ultra-high-rate telemetry ($10\text{ kHz}$ to $100\text{ kHz}$), use the **Min-Max Envelope Decimator** (`envelope_decimator.py`) to guarantee 100% peak capture of acoustic shockwaves and water-hammer spikes.
-5. Refer to `reports/ASTRO_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf` (SOP-ASTRO-001) for detailed test stand operating procedures.
+5. Refer to `docs/SOP-ASTRO-001_Operator_Field_Manual.md` (SOP-ASTRO-001) for detailed test stand operating procedures.

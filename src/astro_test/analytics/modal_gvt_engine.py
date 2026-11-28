@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import logging
 import math
 from pathlib import Path
-from typing import Optional, Sequence, Tuple, Union
+from typing import Optional, Sequence, Union
 import uuid
 
 import numpy as np
@@ -29,7 +29,6 @@ from astro_test.contracts.modal_gvt import (
     FRFSpectrumData,
     GVTInspectionReport,
     GVTMetrologyConfig,
-    ModalDampingMethod,
     StructuralModalPole,
 )
 

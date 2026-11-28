@@ -8,10 +8,8 @@ Defines:
 """
 
 from enum import Enum
-from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
-from astro_test.contracts.material import MaterialPropertyType
 
 
 class CalculationType(str, Enum):

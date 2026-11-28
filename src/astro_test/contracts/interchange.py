@@ -6,7 +6,6 @@ Requirements: REQ-IO-001 (ASAM MDF4 and Apache Parquet with Interchange Loss Rep
 
 from datetime import datetime, timezone
 from enum import Enum
-from pathlib import Path
 from typing import Any, Optional
 from pydantic import BaseModel, ConfigDict, Field
 

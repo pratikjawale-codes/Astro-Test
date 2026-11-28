@@ -1,15 +1,15 @@
-"""ISO/IEC 17025 and GUM (Guide to the Expression of Uncertainty in Measurement) Engine.
+"""Uncertainty Budget Engine informed by ISO/IEC 17025 and GUM (Guide to the Expression of Uncertainty in Measurement).
 
-Governing Specifications:
+Reference Practices (Prototype; not certified or accredited):
 - ISO/IEC Guide 98-3:2008 (GUM)
-- ISO/IEC 17025:2017 Section 7.6 (Evaluation of Measurement Uncertainty)
+- Informed by ISO/IEC 17025:2017 Section 7.6 (Evaluation of Measurement Uncertainty)
 - Master Specification v2.0, Section 9.2 (SEN-03 / SEN-04)
 """
 
 from dataclasses import dataclass, field
 from enum import Enum
 import math
-from typing import Any, Sequence
+from typing import Any
 
 
 class DistributionType(str, Enum):
@@ -64,7 +64,7 @@ class UncertaintyComponent:
 
 @dataclass
 class UncertaintyBudget:
-    """Comprehensive ISO/IEC 17025 compliant uncertainty budget."""
+    """Uncertainty budget structured using practices informed by ISO/IEC 17025 and GUM."""
 
     measurand_name: str
     nominal_value: float
@@ -110,7 +110,7 @@ class UncertaintyBudget:
         return (self.expanded_uncertainty / abs(self.nominal_value)) * 100.0
 
     def generate_iso17025_table(self) -> list[dict[str, Any]]:
-        """Generates structured table entries suitable for ISO/IEC 17025 calibration certificates."""
+        """Generates structured uncertainty table entries informed by ISO/IEC 17025 and GUM practices."""
         rows = []
         uc2 = max(1e-15, self.combined_variance)
         for c in self.components:

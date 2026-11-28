@@ -173,7 +173,7 @@ class ThrustStandDecoupler:
                 gate_id="G-THRUST-01",
                 gate_name="Input Voltage Finiteness & Count",
                 passed=finite_v,
-                detail=f"6 finite voltages provided" if finite_v else f"Invalid voltage vector (len={n_vals}).",
+                detail="6 finite voltages provided" if finite_v else f"Invalid voltage vector (len={n_vals}).",
             )
         )
 

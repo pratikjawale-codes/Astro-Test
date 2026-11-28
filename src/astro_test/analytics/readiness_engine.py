@@ -9,7 +9,7 @@ Governing Specifications:
 
 from datetime import datetime, timezone
 import logging
-from typing import Any, Optional
+from typing import Optional
 import uuid
 
 from astro_test.contracts.readiness import (

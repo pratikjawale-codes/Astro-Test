@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from astro_test.analytics.signal_analyzer import SignalAnalyzer
 from astro_test.contracts.analysis import RunAnalysisSummary
@@ -519,6 +520,9 @@ class CSVBundleExporter:
                 "false_alarm_rate_per_1000",
                 "false_alarm_rate_per_hour",
                 "detection_delay_seconds",
+                "fault_events_total",
+                "fault_events_detected",
+                "fault_events_missed",
                 "features_used",
                 "hyperparameters",
                 "disclaimer",
@@ -553,6 +557,9 @@ class CSVBundleExporter:
                     m.false_alarm_rate_per_1000,
                     m.false_alarm_rate_per_hour,
                     m.detection_delay_seconds if m.detection_delay_seconds is not None else "",
+                    m.fault_events_total,
+                    m.fault_events_detected,
+                    m.fault_events_missed,
                     json.dumps(m.features_used),
                     json.dumps(m.hyperparameters),
                     m.disclaimer,

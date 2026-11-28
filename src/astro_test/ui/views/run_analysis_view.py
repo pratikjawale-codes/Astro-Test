@@ -525,9 +525,13 @@ class RunAnalysisView(QWidget):
 
         ctrl_layout.addWidget(QLabel("Contamination:"))
         self.spn_ml_contamination = QDoubleSpinBox()
-        self.spn_ml_contamination.setRange(0.01, 0.50)
-        self.spn_ml_contamination.setSingleStep(0.01)
-        self.spn_ml_contamination.setValue(0.05)
+        self.spn_ml_contamination.setDecimals(3)
+        self.spn_ml_contamination.setRange(0.001, 0.50)
+        self.spn_ml_contamination.setSingleStep(0.005)
+        self.spn_ml_contamination.setValue(0.005)
+        self.spn_ml_contamination.setToolTip(
+            "Expected outlier fraction (default 0.005). Lowering reduces clean-run false alarms at the cost of lower recall on subtle faults."
+        )
         self.spn_ml_contamination.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px;")
         ctrl_layout.addWidget(self.spn_ml_contamination)
 
@@ -1148,6 +1152,8 @@ class RunAnalysisView(QWidget):
         self.card_ml_recall.lbl_val.setText(f"{metrics.recall * 100.0:.1f}%")
         self.card_ml_f1.lbl_val.setText(f"{metrics.f1_score:.3f}")
         delay_str = f"{metrics.detection_delay_seconds:.3f} s" if metrics.detection_delay_seconds is not None else "N/A"
+        if metrics.fault_events_total > 0:
+            delay_str = f"{delay_str} (missed {metrics.fault_events_missed}/{metrics.fault_events_total})"
         self.card_ml_delay.lbl_val.setText(delay_str)
         self.card_ml_far.lbl_val.setText(f"{metrics.false_alarm_rate_per_1000:.1f} / 1k")
         self.card_ml_detections.lbl_val.setText(f"TP:{metrics.true_positives} FP:{metrics.false_positives} FN:{metrics.false_negatives}")

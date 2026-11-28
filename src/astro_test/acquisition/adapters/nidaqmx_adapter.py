@@ -33,9 +33,7 @@ from astro_test.contracts.hardware import (
 from astro_test.contracts.measurement import SampleChunkContract
 from astro_test.contracts.nidaqmx import (
     CSeriesModuleModel,
-    ChassisModel,
     NIDaqmxChannelConfig,
-    NIDaqmxDeviceConfig,
 )
 from astro_test.acquisition.adapters.nidaqmx_backend import (
     BaseDaqmxBackend,

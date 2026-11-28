@@ -57,7 +57,7 @@ def create_rocket_test_stand_sequence(
             title="Sensor TEDS & Calibration Expiration Verification",
             description=(
                 "Query IEEE 1451.4 TEDS smart transducers on all active C Series channels. "
-                "Verify metrology calibration certificates are accredited and non-expired (SEN-04)."
+                "Verify metrology calibration records are valid and non-expired (SEN-04)."
             ),
             step_type=WorkflowStepType.METROLOGY_AUDIT,
             is_critical=True,

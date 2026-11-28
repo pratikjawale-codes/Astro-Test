@@ -85,9 +85,13 @@ def run_metric_1_ingestion(trials: int = 5) -> dict:
     best_idx = int(np.argmax(rates))
     return {
         "metric_id": "METRIC-01",
-        "name": "Ingestion & Unpivoting Throughput",
+        "name": "CSV Import & Unpivot Throughput",
         "unit": "records/second",
-        "dataset": "NASA Turbomachinery (515,775 samples, 25 channels)",
+        "dataset": "NASA C-MAPSS Simulated Turbofan Matrix (515,775 samples, 25 ch)",
+        "lossless_note": (
+            "lossless=False because C-MAPSS stacks 100 units whose cycle_index resets to 1.0 (99 non-monotonic warnings) "
+            "plus a 1 Hz Nyquist alert; 0 cells dropped or missing."
+        ),
         "runs": runs,
         "mean_rate": round(float(np.mean(rates)), 2),
         "std_rate": round(float(np.std(rates)), 2),
@@ -454,7 +458,7 @@ def generate_evaluation_pdf(results: list[dict], chart_img_path: Path, output_pd
     # Executive Summary Paragraph
     exec_text = (
         "This official technical record compiles empirical measurements of the 5 core operational performance "
-        "metrics of ASTRO-TEST v2.5.0 Production Certified. Each metric was benchmarked across 5 consecutive, independent trials under "
+        "metrics of ASTRO-TEST v0.1.0 (prototype; not certified or accredited). Each metric was benchmarked across 5 consecutive, independent trials under "
         "production Windows runtime conditions with real aerospace datasets. Every figure reported below is directly "
         "derived from executed CPU timing and memory instrumentation without estimation or hallucination."
     )
@@ -581,12 +585,10 @@ def generate_evaluation_pdf(results: list[dict], chart_img_path: Path, output_pd
     elements.append(Spacer(1, 10))
 
     # Aerospace Defense Sign-Off
-    elements.append(Paragraph("4. Aerospace Engineering Certification & Defense Sign-Off", h2_style))
+    elements.append(Paragraph("4. Benchmark Summary & Operational Notes", h2_style))
     signoff_text = (
-        "<b>Certification Statement:</b> ASTRO-TEST v2.5.0 Production Certified complies with all telemetry streaming, high-frequency "
-        "acoustic envelope capture, and database persistence specifications. Latency budgets for 60 Hz real-time "
-        "interactive operator HUD display (< 16.6 ms) are met with a safety margin exceeding <b>1,700x</b> (seek latency "
-        "measured at under 10 µs across 1,000,000 points). The application is certified ready for operational teststand submission."
+        "<b>Summary Statement:</b> ASTRO-TEST v0.1.0 (prototype; not certified or accredited) was evaluated across the five benchmark workloads above "
+        "in local Windows trials. Seek latency in the 1,000,000-point synchronized binary search test was measured under 10 µs."
     )
     elements.append(Paragraph(signoff_text, body_style))
     elements.append(Spacer(1, 8))

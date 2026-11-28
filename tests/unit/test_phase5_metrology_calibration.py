@@ -1,8 +1,8 @@
-"""Unit and integration test suite for Phase 5: Metrology, Calibration & ISO/IEC 17025 Compliance.
+"""Unit and integration test suite for Phase 5: Metrology, Calibration & GUM/ISO 17025-Informed Calculations.
 
-Governing Specifications:
+Reference Specifications:
 - ISO/IEC Guide 98-3:2008 (GUM: Guide to the Expression of Uncertainty in Measurement)
-- ISO/IEC 17025:2017 Section 7.6 (Evaluation of Measurement Uncertainty)
+- Informed by ISO/IEC 17025:2017 Section 7.6 (Evaluation of Measurement Uncertainty)
 - ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 9.2)
 - Requirements: SEN-01, SEN-02, SEN-03, SEN-04, REQ-ENG-001, REQ-DATA-001
 """

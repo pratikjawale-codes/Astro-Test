@@ -4,7 +4,6 @@ Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Sec
 Requirement: REQ-DATA-002 (Durable Run Manifest).
 """
 
-import json
 import logging
 import subprocess
 from datetime import datetime, timezone
@@ -12,7 +11,7 @@ from pathlib import Path
 from typing import Any
 import uuid
 
-from astro_test.contracts.run import RunManifestContract, TestRunRecord
+from astro_test.contracts.run import RunManifestContract
 from astro_test.storage.repository import TelemetryRepository
 
 logger = logging.getLogger("astro_test.storage.manifest")
@@ -30,8 +29,8 @@ def get_git_commit_hash() -> str:
         )
         if res.returncode == 0:
             return res.stdout.strip()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to resolve git commit hash: %s", exc, exc_info=True)
     return "UNKNOWN"
 
 

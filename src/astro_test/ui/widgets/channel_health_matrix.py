@@ -6,7 +6,6 @@ Features:
 """
 
 from collections import defaultdict
-from datetime import datetime, timezone
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QHeaderView,

@@ -5,7 +5,7 @@ Formulations conform to NASA SP-8000 series, Sutton & Biblarz Rocket Propulsion 
 """
 
 from enum import Enum
-from typing import Annotated, Optional
+from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 

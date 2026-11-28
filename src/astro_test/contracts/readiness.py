@@ -7,10 +7,9 @@ Governing Specifications:
 - REQ-SAFE-001 / REQ-SAFE-002: Passive Read-Only Advisory Safety Boundary
 """
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
-from typing import Any, Optional
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ReadinessSubsystem(str, Enum):

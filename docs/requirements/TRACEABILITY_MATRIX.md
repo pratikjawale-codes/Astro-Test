@@ -57,18 +57,18 @@ This matrix establishes end-to-end traceability between the governing Master Spe
 
 ---
 
-## 4. Hardware Integration Traceability (National Instruments Baseline)
+## 4. Hardware Integration Traceability (Implemented Against Simulated Backend; Not Yet Run on Physical Hardware)
 
 | Hardware Component | Hardware Specification | Driver / Adapter Target | Test Verification | Status | Subsystem |
 | :--- | :--- | :--- | :--- | :---: | :---: |
-| **NI cDAQ-9177** | 8-slot USB 2.0 / USB-C Desktop Chassis | `src/astro_test/acquisition/adapters/nidaqmx_adapter.py` | `test_chassis_discovery_and_device_descriptors` | **IMPLEMENTED / VERIFIED** | Hardware Adapters |
-| **NI cDAQ-9187** | 8-slot Gigabit Ethernet Chassis | `src/astro_test/acquisition/adapters/nidaqmx_adapter.py` | `test_chassis_discovery_and_device_descriptors` | **IMPLEMENTED / VERIFIED** | Hardware Adapters |
-| **NI cDAQ-9189** | 8-slot TSN Gigabit Ethernet Chassis | `src/astro_test/acquisition/adapters/nidaqmx_adapter.py` | `test_adapter_connection_and_capability_query` | **IMPLEMENTED / VERIFIED** | Hardware Adapters |
-| **NI 9205** | 32-ch SE / 16-ch DIFF Voltage ($\pm 10\text{ V}$) | `NIDaqmxVoltageChannel` | `test_ni_9205_voltage_channel_scaling` | **IMPLEMENTED / VERIFIED** | Hardware Adapters |
-| **NI 9213** | 16-ch Thermocouple (Types J,K,T,E,R,S,B,N, CJC) | `NIDaqmxThermocoupleChannel` | `test_ni_9213_thermocouple_cjc_temperature_compensation` | **IMPLEMENTED / VERIFIED** | Hardware Adapters |
-| **NI 9237** | 4-ch Bridge/Strain Gauge (50 kS/s/ch, Excitation) | `NIDaqmxStrainChannel` | `test_ni_9237_strain_bridge_balance_and_shunt_calibration` | **IMPLEMENTED / VERIFIED** | Hardware Adapters |
-| **NI 9216 / 9217**| 8-ch / 4-ch RTD Temperature (PT100/PT1000) | `NIDaqmxRTDChannel` | `test_ni_9216_rtd_callendar_van_dusen_curve_and_lead_compensation` | **IMPLEMENTED / VERIFIED** | Hardware Adapters |
-| **NI 9234** | 4-ch IEPE Vibration / Acoustic (51.2 kS/s/ch) | `NIDaqmxIEPEChannel` | `test_ni_9234_iepe_ac_coupling_and_dynamic_scaling` | **IMPLEMENTED / VERIFIED** | Hardware Adapters |
+| **NI cDAQ-9177** | 8-slot USB 2.0 / USB-C Desktop Chassis | `src/astro_test/acquisition/adapters/nidaqmx_adapter.py` | `test_chassis_discovery_and_device_descriptors` | **SIMULATED BACKEND ONLY** | Hardware Adapters |
+| **NI cDAQ-9187** | 8-slot Gigabit Ethernet Chassis | `src/astro_test/acquisition/adapters/nidaqmx_adapter.py` | `test_chassis_discovery_and_device_descriptors` | **SIMULATED BACKEND ONLY** | Hardware Adapters |
+| **NI cDAQ-9189** | 8-slot TSN Gigabit Ethernet Chassis | `src/astro_test/acquisition/adapters/nidaqmx_adapter.py` | `test_adapter_connection_and_capability_query` | **SIMULATED BACKEND ONLY** | Hardware Adapters |
+| **NI 9205** | 32-ch SE / 16-ch DIFF Voltage ($\pm 10\text{ V}$) | `NIDaqmxVoltageChannel` | `test_ni_9205_voltage_channel_scaling` | **SIMULATED BACKEND ONLY** | Hardware Adapters |
+| **NI 9213** | 16-ch Thermocouple (Types J,K,T,E,R,S,B,N, CJC) | `NIDaqmxThermocoupleChannel` | `test_ni_9213_thermocouple_cjc_temperature_compensation` | **SIMULATED BACKEND ONLY** | Hardware Adapters |
+| **NI 9237** | 4-ch Bridge/Strain Gauge (50 kS/s/ch, Excitation) | `NIDaqmxStrainChannel` | `test_ni_9237_strain_bridge_balance_and_shunt_calibration` | **SIMULATED BACKEND ONLY** | Hardware Adapters |
+| **NI 9216 / 9217**| 8-ch / 4-ch RTD Temperature (PT100/PT1000) | `NIDaqmxRTDChannel` | `test_ni_9216_rtd_callendar_van_dusen_curve_and_lead_compensation` | **SIMULATED BACKEND ONLY** | Hardware Adapters |
+| **NI 9234** | 4-ch IEPE Vibration / Acoustic (51.2 kS/s/ch) | `NIDaqmxIEPEChannel` | `test_ni_9234_iepe_ac_coupling_and_dynamic_scaling` | **SIMULATED BACKEND ONLY** | Hardware Adapters |
 
 ---
 

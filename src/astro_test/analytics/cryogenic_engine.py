@@ -8,7 +8,7 @@ Governing Specifications:
 """
 
 import math
-from typing import Optional, Sequence
+from typing import Optional
 import numpy as np
 
 from astro_test.contracts.cryogenic import (

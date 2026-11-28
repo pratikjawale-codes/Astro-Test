@@ -11,7 +11,6 @@ import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import Any, Optional
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -54,7 +53,6 @@ class DigitalSignatureService:
         private_key = ed25519.Ed25519PrivateKey.generate()
         public_key = private_key.public_key()
 
-        from cryptography.hazmat.primitives import serialization
         priv_bytes = private_key.private_bytes_raw()
         pub_bytes = public_key.public_bytes_raw()
 

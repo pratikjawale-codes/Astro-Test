@@ -28,7 +28,7 @@ def test_channel_alias_manager_lifecycle(tmp_path):
     # 1. Verify seed profile created
     profiles = manager.list_profiles()
     assert len(profiles) >= 1
-    assert any(p.profile_id == "EVEREST_BAY_3_HOTFIRE" for p in profiles)
+    assert any(p.profile_id == "EXAMPLE_HOTFIRE_PROFILE" for p in profiles)
 
     # 2. Save custom profile
     custom = ChannelAliasProfile(
@@ -193,19 +193,19 @@ def test_acquisition_setup_view_alias_and_warnings(tmp_path, qapp: QApplication)
 
     view = AcquisitionSetupView()
     assert hasattr(view, "combo_alias_profile")
-    assert view.combo_alias_profile.count() >= 2  # None + at least EVEREST_BAY_3_HOTFIRE
+    assert view.combo_alias_profile.count() >= 2  # None + at least EXAMPLE_HOTFIRE_PROFILE
 
-    # Find the Everest Bay 3 profile index
-    everest_idx = -1
+    # Find the illustrative example profile index
+    example_idx = -1
     for idx in range(view.combo_alias_profile.count()):
-        if "EVEREST" in view.combo_alias_profile.itemText(idx):
-            everest_idx = idx
+        if "EXAMPLE_HOTFIRE" in view.combo_alias_profile.itemText(idx):
+            example_idx = idx
             break
-    assert everest_idx != -1
+    assert example_idx != -1
 
     # Set file and select profile
     view.csv_path_input.setText(str(test_csv))
-    view.combo_alias_profile.setCurrentIndex(everest_idx)
+    view.combo_alias_profile.setCurrentIndex(example_idx)
     view._on_inspect_csv()
 
     # Verify preview headers were mapped

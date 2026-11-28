@@ -1,13 +1,13 @@
-# ASTRO-TEST — Official Release Scorecard (v1.0.0-RELEASE)
+# ASTRO-TEST — Prototype Verification Checklist (v0.1.0 Prototype)
 
 **Document ID:** SCORECARD-ASTRO-001  
-**Version:** 1.0.0-RELEASE-FINAL  
+**Version:** 0.1.0-PROTOTYPE  
 **Date:** 24 November 2026  
 **Governing Specification:** ASTRO_TEST Development Ready Master Specification v2.0 (Doc ID: `ASTRO-MASTER-PY-DAQ-002`)  
 **Target Platform:** Windows 11 x64 / Python 3.12 LTS / PySide6 6.8+  
-**Test Suite Verdict:** 561 passed, 0 failed, 0 warnings (100% Pass Rate across Complete Suite)  
-**Lead Systems Engineer:** Lead Software Architect & Systems Engineer  
-**Project Owner:** Pratik Jawale  
+**Test Suite Verdict:** Automated prototype verification suite (see README for current pass count; not independently certified)  
+**Prepared by:** Pratik Jawale  
+**Status:** Draft, unreviewed  
 
 ---
 
@@ -67,7 +67,7 @@ All residual limitations have been formally recorded in `docs/RESIDUAL_LIMITATIO
 | **MS-07** | File Interoperability | ASAM MDF4 & Parquet round-trips with explicit loss reports. | Commit `c360114` | **PASSED** |
 | **MS-08** | DSP & Eng Validation | Golden reference vectors pass for filters, PSD, hoop/axial stress. | Commit `c360114` | **PASSED** |
 | **MS-09** | Modular Workspace UI | 19-widget catalog, JSON save/restore, corrupt layout recovery. | Commit `c360114` | **PASSED** |
-| **MS-10** | Hardware Adapters | Read-only adapter for cDAQ-9177/9187/9189 and 5 C Series modules. | Commit `c360114` | **PASSED** |
+| **MS-10** | Hardware Adapters | Read-only adapter for cDAQ-9177/9187/9189 and 5 C Series modules (implemented and tested against simulated NI-DAQmx backend; not yet run on physical hardware). | Commit `c360114` | **SIMULATED ONLY** |
 | **MS-11** | Timing & Sensor Maturity | Measured timing report, calibration export, TEDS parser. | Commit `f537532` | **PASSED** |
 | **MS-12** | Reports & Workflows | Deterministic report rebuild from archive; non-controlling sequencer. | Commit `8025798` | **PASSED** |
 | **MS-13** | Advisory ML / Historian | Model cards, cryptographic data lineage, validation report, RUL gate. | Commit `87ea042` | **PASSED** |
@@ -87,13 +87,8 @@ All residual limitations have been formally recorded in `docs/RESIDUAL_LIMITATIO
 
 ---
 
-## 6. Official Sign-Off
+## 6. Document Provenance & Status
 
-I hereby certify that ASTRO-TEST v1.0.0 has satisfied all exit criteria, safety constraints, performance targets, and metrological standards established by Master Specification v2.0.
-
-**Lead Systems Engineer:**  
-*Lead Software Architect & DAQ Systems Engineer*  
+**Prepared by:** Pratik Jawale.  
+**Status:** Draft, unreviewed (internal prototype checklist; not an independent or accredited qualification sign-off).  
 *Date: 22 November 2026*
-
-**Project Owner:**  
-*Pratik Jawale*  

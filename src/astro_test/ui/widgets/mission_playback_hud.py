@@ -14,7 +14,7 @@ Features:
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 import logging
 from typing import Any, Sequence
 
@@ -39,8 +39,6 @@ from PySide6.QtWidgets import (
 )
 
 from astro_test.contracts.measurement import MeasurementRecord
-from astro_test.contracts.quality_status import QualityStatus
-from astro_test.storage.repository import TelemetryRepository
 
 logger = logging.getLogger("astro_test.ui.mission_playback_hud")
 
@@ -211,10 +209,10 @@ class MissionPlaybackHUDWidget(QWidget):
             c_layout.addWidget(lbl_title)
 
             lbl_val = QLabel(f"0.00 {eng_u}")
-            lbl_val.setStyleSheet(f"color: #ffffff; font-size: 15px; font-weight: 800; font-family: 'Geist Mono', monospace;")
+            lbl_val.setStyleSheet("color: #ffffff; font-size: 15px; font-weight: 800; font-family: 'Geist Mono', monospace;")
             c_layout.addWidget(lbl_val)
 
-            lbl_sec = QLabel(f"Raw: 0.000 V | dP/dt: 0.0")
+            lbl_sec = QLabel("Raw: 0.000 V | dP/dt: 0.0")
             lbl_sec.setStyleSheet("color: #898989; font-size: 9.5px; font-family: 'Geist Mono', monospace;")
             c_layout.addWidget(lbl_sec)
 

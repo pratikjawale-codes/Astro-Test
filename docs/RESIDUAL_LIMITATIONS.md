@@ -1,11 +1,11 @@
 # ASTRO-TEST — Explicit Residual Limitations & Operational Boundaries
 
 **Document ID:** LIM-ASTRO-001  
-**Version:** 1.0.0-RELEASE  
+**Version:** 0.1.0-PROTOTYPE  
 **Date:** 22 November 2026  
 **Governing Specification:** `ASTRO_TEST_Development_Ready_Master_Specification_v2.0.pdf` (Page 18 Exit Gate, Section 15, Section 26)  
 **Classification:** Controlled Operational Safety & System Boundary Document  
-**Lead Systems Engineer:** Lead Software Architect & Systems Engineer  
+**Author:** Pratik Jawale (Draft, unreviewed)  
 
 ---
 
@@ -25,7 +25,7 @@ Engineers, test conductors, and operators **must review and respect these bounda
 * **Non-Controlling Sequencer:** The operational workflow sequencer (`NonControllingSequencer`) guides human operator checklists only. Any attempt to invoke hardware actuation raises a non-negotiable safety `RuntimeError`.
 
 ### 2.2 National Instruments Hardware Adapter Scope
-* **Supported Models:** Hardware acquisition via NI-DAQmx is tested and validated exclusively for:
+* **Implemented Target Models (Simulated Backend Only):** Hardware acquisition via NI-DAQmx is implemented and tested against a simulated NI-DAQmx backend (`MockDaqmxBackend`); not yet run on physical hardware. Target models:
   - Chassis: NI CompactDAQ Ethernet/USB (cDAQ-9177, cDAQ-9187, cDAQ-9189).
   - Modules: NI 9205 (Voltage), NI 9213 (Thermocouple), NI 9237 (Bridge/Strain), NI 9216/9217 (RTD), NI 9234 (IEPE Vibration).
 * **Unsupported Hardware:** PXI/PXIe chassis, SCXI chassis, FieldPoint, and third-party unsupported proprietary DAQ hardware are **not supported** in v1.0.0.
@@ -42,7 +42,7 @@ Engineers, test conductors, and operators **must review and respect these bounda
 * **Run-Level Partitioning:** Models must be trained on distinct, clean baseline runs (`is_held_out = True`). Same-run evaluation is flagged as exploratory self-evaluation with sample leakage present.
 
 ### 2.5 Storage & Ingestion Performance Boundaries
-* **Maximum Continuous Workload:** Validated up to 50,000 samples/sec continuous aggregate ingestion throughput across 32 active channels. Workloads exceeding 100,000 samples/sec may encounter bounded queue drops under slow disk I/O.
+* **Measured Stream & Persistence Throughput:** In-memory stream-sink buffer writes tested at 32 channels × 50 kS/s in a 160,000-sample burst (< 25 ms per 16,000-sample batch); SQLite persistence measured at about 27,000–32,000 records/s in local batched benchmarks. Workloads exceeding 100,000 samples/sec may encounter bounded queue drops under slow disk I/O.
 * **Queue Overflow Accounting:** When bounded ingestion queues (capacity 50,000 samples) experience backpressure, samples are counted and logged as `QUEUE_OVERFLOW` audit events. ASTRO-TEST never silently drops data.
 * **Database Concurrency:** Storage relies on SQLite WAL mode (`PRAGMA journal_mode = WAL`). Multi-threaded reads are concurrent; writes are serialized via `DatabaseManager` connection locks.
 
@@ -53,10 +53,8 @@ Engineers, test conductors, and operators **must review and respect these bounda
 
 ---
 
-## 3. Residual Limitations Sign-Off
+## 3. Document Provenance & Status
 
-I hereby certify that all known operational boundaries, hardware constraints, and safety limitations of ASTRO-TEST v1.0.0 have been explicitly disclosed, tested, and documented.
-
-**Signed:**  
-*Lead Software Architect & DAQ Systems Engineer*  
+**Prepared by:** Pratik Jawale.  
+**Status:** Draft, unreviewed (prototype operational boundaries; not independently certified or hardware-tested).  
 *Date: 22 November 2026*

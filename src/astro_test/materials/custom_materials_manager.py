@@ -7,7 +7,6 @@ Supports:
 Automated bidirectional conversion to Canonical SI properties with full provenance.
 """
 
-from datetime import date
 from enum import Enum
 import json
 import logging
@@ -16,12 +15,8 @@ from typing import Any
 
 from astro_test.contracts.material import (
     EvidenceDomain,
-    MaterialFamily,
-    MaterialPropertyRecord,
     MaterialPropertyType,
     MaterialRecord,
-    ProvenanceQuality,
-    StatisticType,
 )
 
 logger = logging.getLogger("astro_test.materials.custom_materials_manager")

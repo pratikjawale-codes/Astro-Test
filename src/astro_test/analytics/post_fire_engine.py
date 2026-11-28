@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import logging
 import math
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 import uuid
 
 import numpy as np
@@ -32,7 +32,6 @@ from reportlab.platypus import (
 from astro_test.contracts.post_fire import (
     CutoffTransientMetrics,
     PerformanceIntegralMetrics,
-    PostFireGateCheck,
     PostFireHotRunReport,
     TransientTimingMetrics,
 )
@@ -423,11 +422,11 @@ class PostFireDiagnosticEngine:
         timing_data = [
             [Paragraph("Milestone / Parameter", cell_bold), Paragraph("Value", cell_bold), Paragraph("Parameter Significance", cell_bold)],
             [Paragraph("Thrust Rise Time (10% -> 90%)", cell_style), Paragraph(f"{timing.t_rise_ms:.1f} ms", cell_bold), Paragraph(f"Ramp from {timing.t_10pct_thrust_s:.3f} s to {timing.t_90pct_thrust_s:.3f} s", cell_style)],
-            [Paragraph("Steady-State Burn Duration", cell_style), Paragraph(f"{timing.t_burn_s:.3f} s", cell_bold), Paragraph(f"Plateau duration >= 90% rated thrust", cell_style)],
+            [Paragraph("Steady-State Burn Duration", cell_style), Paragraph(f"{timing.t_burn_s:.3f} s", cell_bold), Paragraph("Plateau duration >= 90% rated thrust", cell_style)],
             [Paragraph("Shutdown Tailoff Decay Time", cell_style), Paragraph(f"{timing.t_decay_ms:.1f} ms", cell_bold), Paragraph(f"90% to 10% decay from cutoff at {timing.t_cutoff_s:.3f} s", cell_style)],
             [Paragraph("Total Action Time", cell_style), Paragraph(f"{timing.t_action_s:.3f} s", cell_bold), Paragraph("Comprehensive ignition-to-decay integral domain", cell_style)],
             [Paragraph("Peak Cutoff Water Hammer", cell_style), Paragraph(f"{wh.peak_water_hammer_bar:.2f} bar", cell_bold), Paragraph(f"Acoustic surge: +{wh.water_hammer_surge_bar:.2f} bar (Surge ratio: {wh.water_hammer_ratio:.2f}x)", cell_style)],
-            [Paragraph("Proof Pressure Margin", cell_style), Paragraph(f"{wh.proof_pressure_margin_pct:.1f}%", cell_bold), Paragraph(f"Safety margin against proof pressure limit", cell_style)],
+            [Paragraph("Proof Pressure Margin", cell_style), Paragraph(f"{wh.proof_pressure_margin_pct:.1f}%", cell_bold), Paragraph("Safety margin against proof pressure limit", cell_style)],
             [Paragraph("Residual Cutoff Impulse", cell_style), Paragraph(f"{wh.cutoff_impulse_ns:.1f} N·s", cell_bold), Paragraph("Tail-off impulse delivered post-cutoff command", cell_style)],
         ]
         t_timing = Table(timing_data, colWidths=[180, 90, 270])

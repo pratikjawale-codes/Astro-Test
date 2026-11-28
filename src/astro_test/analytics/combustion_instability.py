@@ -15,7 +15,7 @@ Evaluates:
 """
 
 import math
-from typing import Any, Optional
+from typing import Optional
 import numpy as np
 
 from astro_test.contracts.combustion_instability import (

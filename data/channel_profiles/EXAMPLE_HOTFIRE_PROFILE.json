@@ -1,7 +1,7 @@
 {
-  "profile_id": "EVEREST_BAY_3_HOTFIRE",
-  "stand_id": "BAY-3-EVEREST",
-  "description": "AstroBase Everest Engine Hot-Fire DAQ Pin Mapping",
+  "profile_id": "EXAMPLE_HOTFIRE_PROFILE",
+  "stand_id": "EXAMPLE-TEST-STAND",
+  "description": "Example profile (illustrative, not Astrobase data)",
   "aliases": {
     "AI_01": "PT_CHAMBER_101",
     "AI_02": "PT_LOX_MANIFOLD",

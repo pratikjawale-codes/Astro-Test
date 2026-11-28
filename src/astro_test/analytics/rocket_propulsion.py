@@ -17,7 +17,6 @@ Calculates:
 """
 
 import math
-from typing import Any
 import numpy as np
 
 from astro_test.contracts.rocket_propulsion import (

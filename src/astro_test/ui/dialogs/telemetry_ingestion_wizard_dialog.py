@@ -8,11 +8,9 @@ Solves the multi-source external telemetry ingestion challenge:
 - Full profile import/export for 1-click space agency dataset loading (NASA, ESA, ISRO, Flight Test).
 """
 
-import csv
 from datetime import datetime, timezone
 import logging
 from pathlib import Path
-import re
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
@@ -21,7 +19,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -41,13 +38,11 @@ from astro_test.analytics.channel_alias_manager import (
     ChannelAliasProfile,
 )
 from astro_test.analytics.channel_router import ChannelRole, ChannelRouter
-from astro_test.contracts.unit import CanonicalQuantity
 from astro_test.interchange.csv_importer import (
     CsvFormatProfile,
     CsvImportPreview,
     CsvImporter,
 )
-from astro_test.services.unit_service import unit_service
 
 logger = logging.getLogger("astro_test.ui.dialogs.ingestion_wizard")
 

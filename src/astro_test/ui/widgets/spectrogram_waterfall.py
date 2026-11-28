@@ -7,7 +7,6 @@ Governing Specifications:
 - REQ-SAFE-001 / REQ-SAFE-002: Passive Read-Only Metrology & Advisory Visualization
 """
 
-import time
 from typing import Optional
 import numpy as np
 import pyqtgraph as pg
@@ -15,12 +14,10 @@ from PySide6.QtCore import QRectF, QTimer, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QSplitter,
     QVBoxLayout,
-    QWidget,
 )
 
 from astro_test.analytics.spectrogram_engine import SpectrogramEngine

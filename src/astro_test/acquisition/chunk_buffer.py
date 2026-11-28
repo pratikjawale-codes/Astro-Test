@@ -14,7 +14,7 @@ import struct
 import uuid
 from typing import Any, Callable
 
-from astro_test.contracts.measurement import MeasurementRecord, SampleChunkContract, TimebaseDescriptor
+from astro_test.contracts.measurement import MeasurementRecord, SampleChunkContract
 
 logger = logging.getLogger("astro_test.acquisition.chunk_buffer")
 

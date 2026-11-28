@@ -1,4 +1,4 @@
-"""Unit test verifying integrity and compliance of external hotfire telemetry datasets.
+"""Unit test verifying integrity and format compliance of synthetic hot-fire example CSV datasets.
 
 Governing Specification: ASTRO-MASTER-PY-DAQ-002 (Master Specification v2.0, Section 13.1 & 13.2).
 """
@@ -12,13 +12,14 @@ from astro_test.acquisition.csv_replay_source import CsvReplaySource
 from astro_test.interchange.csv_importer import CsvImporter
 
 EXTERNAL_CSV_1 = Path("data/imported_sources/external_hotfire_telemetry_sample.csv")
-EXTERNAL_CSV_2 = Path("sample_data/external/snu_open_hotfire_telemetry.csv")
+EXTERNAL_CSV_2 = Path("sample_data/external/synthetic_hotfire_example.csv")
 
 @pytest.mark.parametrize("csv_path", [EXTERNAL_CSV_1, EXTERNAL_CSV_2])
 def test_external_hotfire_dataset_integrity(csv_path: Path):
     """Verify file integrity, format profile, and channel parsing."""
     if not csv_path.exists() and csv_path == EXTERNAL_CSV_1 and EXTERNAL_CSV_2.exists():
         import shutil
+        EXTERNAL_CSV_1.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(EXTERNAL_CSV_2, EXTERNAL_CSV_1)
 
     assert csv_path.exists(), f"File does not exist: {csv_path}"

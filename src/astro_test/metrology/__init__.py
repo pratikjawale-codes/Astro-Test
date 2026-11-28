@@ -1,4 +1,4 @@
-"""Metrology, ISO/IEC 17025 calibration wizards, and GUM uncertainty budget engine."""
+"""Metrology calibration wizards and GUM uncertainty budget engine (informed by ISO/IEC 17025 and GUM practices)."""
 
 from astro_test.metrology.calibration_wizard import (
     CalibrationWizardEngine,

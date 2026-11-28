@@ -92,7 +92,7 @@ def test_zero_tare_polynomial_degree_2_and_drift_warning():
 
 
 def test_multi_point_polynomial_curve_fit():
-    """Verify multi-point polynomial curve generator produces ISO/IEC 17025 accredited results."""
+    """Verify multi-point polynomial curve generator meets configured goodness-of-fit gates."""
     # 5-point calibration bench data: 0 to 5 V -> 0 to 1000 kPa
     volts = [0.000, 1.250, 2.500, 3.750, 5.000]
     pressures = [0.00, 250.00, 500.00, 750.00, 1000.00]
@@ -185,9 +185,9 @@ def test_audit_ledger_persistence_sha256_and_filtering(tmp_path: Path):
         data = json.load(f)
     assert len(data["records"]) == 2
 
-    # Certificate Markdown Generation
+    # Calibration Record Markdown Generation (Illustrative)
     cert_md = ledger.generate_iso_17025_certificate_markdown(rec2)
-    assert "ISO/IEC 17025 IN-SITU CALIBRATION CERTIFICATE" in cert_md
+    assert "IN-SITU CALIBRATION RECORD (ILLUSTRATIVE" in cert_md
     assert rec2.certificate_id in cert_md
     assert "0.999998" in cert_md
     assert rec2.sha256_hash in cert_md

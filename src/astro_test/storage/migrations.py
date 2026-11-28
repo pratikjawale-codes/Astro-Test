@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("astro_test.storage.migrations")
 
-SCHEMA_VERSION = "1.10.0"
+SCHEMA_VERSION = "1.11.0"
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
@@ -163,7 +163,52 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.10.0")
         logger.info("Applied migration v1.10.0 (tables_created=%s)", migrated)
 
+    # 12. Migration v1.11.0: Add append-only triggers to audit_log table
+    if "1.11.0" not in applied_versions:
+        migrated = _migrate_v1_10_0_to_v1_11_0(conn)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO schema_migrations (version_id, applied_at, description) VALUES (?, ?, ?)",
+            ("1.11.0", now_utc, "Add BEFORE UPDATE and BEFORE DELETE protection triggers on audit_log"),
+        )
+        conn.commit()
+        applied.append("1.11.0")
+        logger.info("Applied migration v1.11.0 (triggers_created=%s)", migrated)
+
     return applied
+
+
+def _migrate_v1_10_0_to_v1_11_0(conn: sqlite3.Connection) -> bool:
+    """
+    Migrates schema to v1.11.0 by adding BEFORE UPDATE / BEFORE DELETE triggers on audit_log.
+    """
+    cur = conn.cursor()
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='audit_log'")
+    has_audit_log = cur.fetchone() is not None
+    cur.close()
+    if not has_audit_log:
+        return False
+
+    conn.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS prevent_audit_update
+        BEFORE UPDATE ON audit_log
+        BEGIN
+            SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Mutation of audit log records is prohibited.');
+        END;
+        """
+    )
+    conn.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS prevent_audit_delete
+        BEFORE DELETE ON audit_log
+        BEGIN
+            SELECT RAISE(ABORT, 'IMMUTABILITY ERROR: Deletion of audit log records is prohibited.');
+        END;
+        """
+    )
+    conn.commit()
+    return True
 
 
 def _migrate_v1_9_0_to_v1_10_0(conn: sqlite3.Connection) -> bool:

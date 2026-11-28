@@ -10,7 +10,7 @@ import socket
 import struct
 import threading
 import time
-from typing import Any, Callable
+from typing import Callable
 import zlib
 
 logger = logging.getLogger("astro_test.safety.plc_heartbeat")

@@ -1,11 +1,11 @@
 """Exploratory Machine Learning Anomaly Detection Engine.
 
 Implements REQ-ML-001, REQ-ML-002:
-- Statistical baseline detector (rolling Z-score and MAD).
+- Statistical baseline detector (rolling Z-score).
 - Unsupervised Isolation Forest detector using scikit-learn.
 - Time-series feature engineering (rolling mean, std, RMS, slope, peak-to-peak).
 - Held-out evaluation against ground-truth synthetic fault injection intervals.
-- Metrics: Precision, Recall, F1-Score, False Alarm Rate, and Detection Delay.
+- Metrics: Precision, Recall, F1-Score, False Alarm Rate, Detection Delay, and Missed Fault Events.
 - Mandatory labeling: 'ADVISORY EXPLORATORY DETECTION ONLY'.
 """
 
@@ -229,8 +229,6 @@ class IsolationForestDetector:
         self.model: IsolationForest | None = None
         self.scaler: RobustScaler | None = None
         self.feature_names: list[str] = []
-        self._score_mean: float = 0.0
-        self._score_std: float = 1.0
 
     def fit(self, baseline_records: list[MeasurementRecord]) -> None:
         """Trains Isolation Forest on clean baseline telemetry with zero test leakage."""
@@ -254,11 +252,6 @@ class IsolationForestDetector:
             n_jobs=1,
         )
         self.model.fit(X_train)
-
-        # Baseline decision function statistics for normalization
-        scores = self.model.decision_function(X_train)
-        self._score_mean = float(np.mean(scores))
-        self._score_std = float(np.std(scores)) if len(scores) > 1 and np.std(scores) > 1e-6 else 1.0
 
     def predict(
         self,
@@ -362,6 +355,9 @@ class ModelEvaluator:
                 f1_score=0.0,
                 false_alarm_rate_per_1000=0.0,
                 false_alarm_rate_per_hour=0.0,
+                fault_events_total=len(ground_truth_intervals),
+                fault_events_detected=0,
+                fault_events_missed=len(ground_truth_intervals),
             )
 
         # 1. Determine ground truth label for each sample
@@ -412,7 +408,7 @@ class ModelEvaluator:
             far_per_1000 = 0.0
             far_per_hour = 0.0
 
-        # 5. Detection Delay (seconds from fault onset to first positive prediction)
+        # 5. Detection Delay & Fault Event Coverage (averages only caught intervals; report missed count)
         delays: list[float] = []
         for start, end in ground_truth_intervals:
             first_detection_ts = None
@@ -425,6 +421,9 @@ class ModelEvaluator:
                 delays.append(delay_sec)
 
         mean_delay = float(np.mean(delays)) if delays else None
+        events_total = len(ground_truth_intervals)
+        events_detected = len(delays)
+        events_missed = max(0, events_total - events_detected)
 
         return MLEvaluationMetrics(
             model_name=model_name,
@@ -452,6 +451,9 @@ class ModelEvaluator:
             false_alarm_rate_per_1000=far_per_1000,
             false_alarm_rate_per_hour=far_per_hour,
             detection_delay_seconds=mean_delay,
+            fault_events_total=events_total,
+            fault_events_detected=events_detected,
+            fault_events_missed=events_missed,
             features_used=features_used or [],
             hyperparameters=hyperparameters or {},
             disclaimer=MANDATORY_ML_DISCLAIMER,

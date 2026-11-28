@@ -15,7 +15,6 @@ import numpy as np
 from scipy import signal as sp_signal
 
 from astro_test.contracts.spectrogram import (
-    SpectrogramColorMap,
     SpectrogramConfig,
     SpectrogramGateCheck,
     SpectrogramSlice,

@@ -1247,3 +1247,58 @@ def test_reports_manifest_persistence(repo: TelemetryRepository):
     assert len(all_reports) >= 1
 
 
+def test_audit_log_immutability_triggers_and_migration(tmp_path: Path):
+    """Verify prevent_audit_update and prevent_audit_delete triggers block UPDATE/DELETE on new and migrated DBs."""
+    import sqlite3
+    from astro_test.contracts.audit import AuditEvent
+    from astro_test.storage.connection import DatabaseManager
+    from astro_test.storage.repository import TelemetryRepository
+
+    # 1. Fresh DB (schema v1.11.0)
+    db_fresh = tmp_path / "fresh_audit.db"
+    mgr = DatabaseManager(db_path=db_fresh)
+    repo = TelemetryRepository(db_manager=mgr)
+    repo.log_audit(
+        AuditEvent(
+            actor="alice",
+            action="TEST_INSERT",
+            object_type="SYSTEM",
+            object_id="OBJ-1",
+            timestamp=datetime.now(timezone.utc),
+            reason="Initial insert check",
+        )
+    )
+    with pytest.raises(sqlite3.DatabaseError, match="IMMUTABILITY ERROR"):
+        with mgr.transaction() as cur:
+            cur.execute("UPDATE audit_log SET actor = 'mallory' WHERE actor = 'alice'")
+
+    with pytest.raises(sqlite3.DatabaseError, match="IMMUTABILITY ERROR"):
+        with mgr.transaction() as cur:
+            cur.execute("DELETE FROM audit_log")
+    mgr.close()
+
+    # 2. Legacy v1.10.0 DB without audit_log triggers gets migrated to v1.11.0
+    db_legacy = tmp_path / "legacy_v110.db"
+    conn = sqlite3.connect(str(db_legacy))
+    conn.execute("CREATE TABLE schema_migrations (version_id TEXT PRIMARY KEY, applied_at TEXT NOT NULL, description TEXT NOT NULL)")
+    for ver in ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0", "1.10.0"):
+        conn.execute("INSERT INTO schema_migrations VALUES (?, '2026-11-28T00:00:00Z', 'prior')", (ver,))
+    conn.execute(
+        "CREATE TABLE audit_log (audit_id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, "
+        "object_type TEXT NOT NULL, object_id TEXT NOT NULL, timestamp TEXT NOT NULL, before_state TEXT, after_state TEXT, reason TEXT)"
+    )
+    conn.execute("INSERT INTO audit_log (actor, action, object_type, object_id, timestamp) VALUES ('alice', 'OLD', 'SYS', '1', '2026-11-28T00:00:00Z')")
+    conn.commit()
+    conn.close()
+
+    mgr2 = DatabaseManager(db_path=db_legacy)
+    with mgr2.cursor() as cur:
+        cur.execute("SELECT version_id FROM schema_migrations WHERE version_id = '1.11.0'")
+        assert cur.fetchone() is not None
+    with pytest.raises(sqlite3.DatabaseError, match="IMMUTABILITY ERROR"):
+        with mgr2.transaction() as cur:
+            cur.execute("UPDATE audit_log SET actor = 'mallory'")
+    mgr2.close()
+
+
+

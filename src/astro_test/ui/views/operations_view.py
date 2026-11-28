@@ -261,7 +261,7 @@ class OperationsOverviewView(QWidget):
         qs_layout.addWidget(btn_unit_converter)
 
         btn_recalibrate = QPushButton("⚖️ ZERO-TARE / CALIBRATE +")
-        btn_recalibrate.setToolTip("Pre-ignition zero-tare and ISO/IEC 17025 in-situ sensor recalibration")
+        btn_recalibrate.setToolTip("Pre-ignition zero-tare and in-situ sensor recalibration (informed by ISO/IEC 17025 and GUM practices)")
         btn_recalibrate.setStyleSheet("""
             QPushButton {
                 background-color: rgba(16, 185, 129, 0.10);

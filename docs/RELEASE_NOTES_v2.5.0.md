@@ -1,9 +1,9 @@
-# ASTRO-TEST Release Notes — Version 2.5.0 Production Certified
+# ASTRO-TEST Release Notes — Version 0.1.0 (Prototype; Docs Previously Labeled v2.5.0)
 
 **Release Date:** 25 November 2026  
 **Document ID:** `REL-ASTRO-250`  
-**Classification:** Production Aerospace Software Release  
-**Status:** Certified & Qualified for Test Stand Operations (ISO/IEC 17025)
+**Classification:** Engineering Prototype Software (Not Certified or Accredited)  
+**Status:** Prototype; not certified or accredited (metrology workflows informed by ISO/IEC 17025 and GUM practices)
 
 ---
 
@@ -11,7 +11,7 @@
 
 ASTRO-TEST version **2.5.0** represents the definitive aerospace-grade, production-qualified release engineered for AstroBase Space Technologies test stands. Building upon the core real-time telemetry framework, v2.5.0 delivers high-throughput universal ingestion, dual-engine level-of-detail downsampling, in-situ metrological zero-tare calibration with cryptographic audit trails, an interactive mission playback scrubber HUD, and 1-click Windows native launchers.
 
-The platform has undergone exhaustive validation, achieving **600 / 600 tests passing (100% green)** across all unit, integration, stress, and worst-case scenario test suites.
+The prototype has been verified against its automated test suite, achieving **613 passed, 1 deselected (`@pytest.mark.perf`)** in the default `pytest` run (`614` total including the perf benchmark; `612 passed, 1 skipped, 1 deselected` on a fresh clone prior to `uv build --wheel`).
 
 ---
 
@@ -30,7 +30,7 @@ The platform has undergone exhaustive validation, achieving **600 / 600 tests pa
 
 ### 2.3 In-Situ Sensor Recalibration Assistant & Zero-Tare Ledger
 * **Pre-Fire Zero-Tare Offset:** Corrects pre-ignition drift: $\Delta c_0 = y_{\text{target}} - \sum c_i V_{\text{zero}}^i$, updating offset baseline while preserving polynomial sensitivity ($c_1 \dots c_n$).
-* **ISO/IEC 17025 Compliance:** Issues warnings if zero drift exceeds 5.0% FS. Requires $R^2 \ge 0.9999$ and max residual $\le 0.10\%$ FS.
+* **Goodness-of-Fit Gates (informed by ISO/IEC 17025 and GUM practices):** Issues warnings if zero drift exceeds 5.0% FS. Requires $R^2 \ge 0.9999$ and max residual $\le 0.10\%$ FS.
 * **Cryptographic Calibration Audit Ledger:** Every zero-tare and shunt calibration is immutably appended to `data/calibration_audit_trail.jsonl` with an SHA-256 seal.
 
 ### 2.4 Interactive Mission Playback Scrubber & Post-Test Event HUD
@@ -40,11 +40,11 @@ The platform has undergone exhaustive validation, achieving **600 / 600 tests pa
 * **Live Rate-of-Change ($dP/dt$):** Displays instantaneous values and 50 ms numerical time derivatives.
 
 ### 2.5 1-Click Native Windows Launchers
-* `run_astro_test.bat`: Automatically detects or provisions virtual environment, validates dependencies, and launches the aerospace GUI in < 2 seconds.
+* `run_astro_test.bat`: Automatically detects or provisions virtual environment, validates dependencies, and launches the aerospace GUI in about 2 s on a typical PC.
 * `install_astro_test.bat`: Windows desktop installer with automatic desktop shortcut creation.
 
-### 2.6 Real-World Flight Dataset Ingestion & Timeline Normalization
-* **Monotonic Flight Cycle Recognition:** Added regex detection for `cycle` / `cycle_index` patterns, enabling native replay of cyclic turbomachinery logs (e.g., NASA C-MAPSS).
+### 2.6 Multi-Column CSV Dataset Ingestion & Timeline Normalization
+* **Monotonic Cycle Recognition:** Added regex detection for `cycle` / `cycle_index` patterns, enabling replay of cyclic multi-unit matrices (e.g., NASA C-MAPSS simulated aircraft-engine degradation data, used to test large-file import).
 * **Static Zero-Variance Metadata Bypassing:** Automatically detects and skips invariant identifier columns (e.g., `unit_number == 1.0`), preventing zero-delta ($dt=0$) ingestion stalls.
 * **Timeline Anchor Normalization:** Replay timestamps starting from arbitrary epochs are mapped seamlessly to elapsed test time ($T+$) via `_stream_timeline_anchor`, maintaining smooth 60 FPS stripchart scrolling.
 * **Precision Wall-Clock Accumulator:** `CSVReplaySource` uses `time.perf_counter()` accumulator pacing, eliminating thread drift and sample flood spikes during multi-thousand-point replays.
@@ -71,7 +71,7 @@ Tested on Windows 11 x64 across 5 independent trials with complete memory flushe
 | **4** | **SQLite WAL Batched Persistence**| 100,000 records committed in 5k chunks| 31,553.1 rec/s | **34,938.4 rec/s** (2.86 s) | $\ge 15,000\text{ rec/s}$ | **+132.9%** |
 | **5** | **Mission Playback Seek Latency** | 1,000,000 points loaded, 4 channels | 8.69 $\mu\text{s}$ / seek | **8.67 $\mu\text{s}$ / seek** (115,335 seeks/s) | $\le 100.0\ \mu\text{s}$ | **+1,053.4%** |
 
-*All raw trial data recorded in `benchmarks/evaluation_results_5runs.json` and presented in `docs/ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf`.*
+*All raw trial data recorded in `benchmarks/evaluation_results_5runs.json` (the optional presentation PDF output is local/gitignored).*
 
 ---
 
@@ -84,12 +84,13 @@ New test module `tests/unit/test_worst_case_scenarios.py` validates resilience u
 4. `test_worst_case_scrubber_out_of_bounds_and_empty`: Empty datasets, extreme seeks ($T-1000$s, $T+50,000$s), 500 rapid seeks -> clamped safely with zero index errors.
 5. `test_worst_case_database_persistence_resilience`: Closed/dropped SQLite database cleanly raises `sqlite3.ProgrammingError` without thread crashes.
 
-**Total Test Count:** **600 / 600 PASSED (100%)**.
+**Total Test Count:** **613 / 613 default tests PASSED (plus 1 `@pytest.mark.perf` test = 614 total)**.
 
 ---
 
 ## 5. Documentation Deliverables
 
-* **SOP-ASTRO-001 Operations Manual:** `docs/ASTRO_TEST_Engineers_Operational_Manual_and_Technical_Specifications.pdf`
-* **Comprehensive Engineering Study Book & Defense Guide:** `docs/ASTRO_TEST_Comprehensive_Engineering_Study_Book_and_Defense_Guide.pdf`
-* **Presentation Evaluation Metrics Record:** `docs/ASTRO_TEST_Engineering_Evaluation_Metrics_Presentation_Record.pdf`
+* **SOP-ASTRO-001 Operator Field Manual:** `docs/SOP-ASTRO-001_Operator_Field_Manual.md`
+* **User Guide & Release Scorecard:** `docs/USER_GUIDE.md`, `docs/RELEASE_SCORECARD.md`
+* **Dataset Provenance & Licenses:** `sample_data/SOURCES.md`
+*(Local PDF/PPTX exports are gitignored and not committed to the repository.)*

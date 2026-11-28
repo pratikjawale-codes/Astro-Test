@@ -6,9 +6,7 @@ Features:
 - Dynamic current setpoint needle and percentage readout.
 """
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFrame,
     QHBoxLayout,
     QLabel,
     QProgressBar,

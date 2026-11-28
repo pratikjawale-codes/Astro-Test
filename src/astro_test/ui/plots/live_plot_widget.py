@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
 )
 
 from astro_test.analytics.envelope_decimator import (
-    DecimationStrategy,
     MinMaxEnvelopeDecimator,
 )
 from astro_test.services.unit_service import unit_service
