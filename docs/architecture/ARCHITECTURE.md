@@ -253,7 +253,7 @@ flowchart LR
 
 To satisfy both relational metadata integrity and ultra-high-rate DAQ throughput:
 * **Tier 1: Relational Metadata Database (SQLite 3 WAL Mode)**  
-  Stores project definitions, runs, channels, sensors, calibration records, alarm rules, events, run annotations, analysis recipes, reports, and append-only audit logs. Enforces foreign keys (`PRAGMA foreign_keys=ON;`) and raw data immutability triggers (`prevent_raw_update`, `prevent_raw_delete`).
+  Stores project definitions, runs, channels, sensors, calibration records, alarm rules, events, run annotations, analysis recipes, reports, and append-only audit logs. Enforces foreign keys (`PRAGMA foreign_keys=ON;`) and append-only triggers on raw measurements and audit logs (`prevent_raw_update`, `prevent_raw_delete`, `prevent_audit_update`, `prevent_audit_delete`; guards against accidental SQL edits, not hash-chained).
 * **Tier 2: High-Speed Chunk Store (Binary / Parquet / MDF4)**  
   Stores contiguous numeric measurement arrays (`SampleChunkContract`) with SHA-256 cryptographic digests. Prevents SQLite row-overhead bottlenecks when acquiring $> 100,000\text{ samples/sec}$.
 * **Run Manifests & Recovery Journal:**  

@@ -325,12 +325,12 @@ Standardized on **National Instruments (NI) CompactDAQ & C Series** instrumentat
 | Layer | Library / Engine | License | Role in ASTRO-TEST |
 | :--- | :--- | :---: | :--- |
 | **Language Runtime** | Python 3.12 LTS / 3.15 | PSF | Core execution engine |
-| **Desktop GUI Shell** | PySide6 (Qt 6.12) | LGPLv3 | Cross-platform hardware-accelerated desktop UI |
+| **Desktop GUI Shell** | PySide6 (Qt 6.8.x) | LGPLv3 | Cross-platform hardware-accelerated desktop UI |
 | **Real-Time Plotting** | pyqtgraph (0.14.0) | MIT | High-performance 30 Hz GPU-accelerated stripcharts |
 | **Data Contracts** | Pydantic v2 (2.14) | MIT | Strict JSON schema serialization and validation |
 | **Scientific DSP** | NumPy (2.5) & SciPy (1.18) | BSD-3 | FFT, Welch PSD, digital filtering, regression |
 | **Dimensional Units** | Pint (0.26) | BSD-3 | Unit consistency and SI canonical conversion |
-| **Relational Storage** | SQLite 3 (WAL Mode) | Public Domain | Append-only audit logs, runs, metadata, events |
+| **Relational Storage** | SQLite 3 (WAL Mode) | Public Domain | Trigger-protected append-only audit logs (not hash-chained), runs, metadata, events |
 | **Interchange Formats**| ASAM MDF4 (`asammdf`) & Apache Parquet (`pyarrow`) | MIT / Apache | High-throughput binary time-series streaming |
 | **Engineering Reports**| ReportLab Community Edition | BSD | Automated publication-ready PDF document generator |
 | **Package Toolchain** | `uv` (0.13) | MIT / Apache | Deterministic lockfiles and sub-second virtualenvs |
@@ -339,7 +339,7 @@ Standardized on **National Instruments (NI) CompactDAQ & C Series** instrumentat
 
 ## 10. Empirical Performance Evaluation Metrics (5-Run Stress Trials)
 
-To guarantee mission qualification before AstroBase test stand deployment, ASTRO-TEST was subjected to a rigorous **5-Run Empirical Stress Benchmark Suite** on Windows 11 x64 hardware. Every test was conducted across **5 independent trials** with garbage collection cycles and memory flushes between runs.
+To benchmark throughput and seek latency under controlled load, ASTRO-TEST was subjected to a **5-Run Empirical Benchmark Suite** on Windows 11 x64 hardware. Every test was conducted across **5 independent trials** with garbage collection cycles and memory flushes between runs.
 
 **Raw Benchmark JSON:** [`benchmarks/evaluation_results_5runs.json`](benchmarks/evaluation_results_5runs.json)  
 **Local Benchmark PDF Record:** Generated locally (gitignored) when running `benchmarks/run_evaluation_metrics_5runs.py`.

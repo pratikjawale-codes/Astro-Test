@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary
 
-ASTRO-TEST version **2.5.0** represents the definitive aerospace-grade, production-qualified release engineered for AstroBase Space Technologies test stands. Building upon the core real-time telemetry framework, v2.5.0 delivers high-throughput universal ingestion, dual-engine level-of-detail downsampling, in-situ metrological zero-tare calibration with cryptographic audit trails, an interactive mission playback scrubber HUD, and 1-click Windows native launchers.
+ASTRO-TEST **v0.1.0 (prototype)** (documentation previously labeled v2.5.0) is a simulator-driven DAQ and telemetry monitoring prototype engineered to study rocket test-stand workflows. It includes universal ingestion, dual-engine level-of-detail downsampling, in-situ metrological zero-tare calibration with SHA-256 audit records, an interactive mission playback scrubber HUD, and 1-click Windows launchers.
 
 The prototype has been verified against its automated test suite, achieving **613 passed, 1 deselected (`@pytest.mark.perf`)** in the default `pytest` run (`614` total including the perf benchmark; `612 passed, 1 skipped, 1 deselected` on a fresh clone prior to `uv build --wheel`).
 

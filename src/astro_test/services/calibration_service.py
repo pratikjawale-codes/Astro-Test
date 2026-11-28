@@ -44,7 +44,7 @@ class CalibrationAuditResult(BaseModel):
     sensor_id: str = Field(..., description="Target sensor UUID")
     status: CalibrationStatusEnum = Field(..., description="Metrology validity status")
     is_valid: bool = Field(..., description="True if calibration is currently active and approved for calculations")
-    certificate_id: str | None = Field(default=None, description="Official calibration certificate reference")
+    certificate_id: str | None = Field(default=None, description="Illustrative calibration record reference")
     issue_date_utc: str | None = Field(default=None, description="Issue date in ISO-8601")
     expiry_date_utc: str | None = Field(default=None, description="Expiry date in ISO-8601")
     days_until_expiry: int | None = Field(default=None, description="Days remaining until expiration (negative if expired)")

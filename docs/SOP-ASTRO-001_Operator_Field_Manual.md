@@ -71,7 +71,7 @@ Commercial DAQ devices deploy varying conventions for time headers:
 * **Synthetic Clock Invariant:** If an imported test CSV contains zero time columns (e.g. only raw sensor columns: `AI_01, AI_02, TC_01`), ASTRO-TEST **will not steal column 0 as a time axis** (preventing 75.0 bar pressure from becoming 75.0 seconds). Instead, it retains column 0 as a physical channel and synthesizes a calibrated relative time vector:
   $$t_i = t_0 + \frac{i}{f_s} \quad (f_s = 100.0\text{ Hz})$$
   All generated samples are tagged with `QualityFlag.SYNTHETIC_ORIGIN` (Bit 4), and a visible advisory banner alerts the console operator.
-* **Static Metadata Isolation & Monotonic Flight Cycles:** In external flight logs (such as NASA C-MAPSS turbomachinery), column 0 is frequently an invariant unit identifier (`unit_number == 1.0` across all rows). The importer automatically evaluates sample row variance, skipping static metadata to prevent zero-delta ($dt=0$) ingestion lockups and locking onto monotonic `cycle_index` steps as discrete operational cycles.
+* **Static Metadata Isolation & Monotonic Cycles:** In multi-unit simulated degradation logs (such as NASA C-MAPSS aircraft turbofan data), column 0 is frequently an invariant unit identifier (`unit_number == 1.0` across all rows). The importer automatically evaluates sample row variance, skipping static metadata to prevent zero-delta ($dt=0$) ingestion lockups and locking onto monotonic `cycle_index` steps as discrete operational cycles.
 * **Dynamic Timeline Anchor Normalization:** Replay timestamps starting from arbitrary offsets or cycle numbers are normalized relative to active elapsed test time ($T+$) via `_stream_timeline_anchor`, ensuring zero clock jumps and smooth 60 FPS playback. Replay source pacing utilizes a high-precision wall-clock accumulator (`time.perf_counter()`), eliminating thread drift during long multi-thousand-cycle replays.
 
 ---
@@ -193,7 +193,7 @@ ASTRO-TEST transmits continuous 100 ms heartbeat pulses to the test stand Safety
 | `Acoustic Aliasing Warning` | Sampling rate $f_s < 2000\text{ Hz}$ ($f_{\text{Nyquist}} < 1000\text{ Hz}$). | Resolves chug (<100 Hz). For high-speed screech tracking, ensure dynamic PCB sensors sample at $\ge 10-50\text{ kHz}$. |
 | `Sensor Fault / INVALID Flag` | Open circuit, broken BNC wire, or out-of-range ADC voltage. | Inspect sensor wiring on test stand. The channel is safely isolated and will not corrupt other channels. |
 | `Cards squished / text overlapping` | High channel count (25+ transducers) compressing layout. | Handled automatically: operations dashboard is wrapped in dark QScrollArea with 135px minimum card height guarantee. |
-| `Replay freeze / dt = 0 stall` | Column 0 is an invariant metadata constant (e.g. unit_number = 1.0). | Handled automatically: importer skips zero-variance columns and locks onto monotonic flight cycle steps. |
+| `Replay freeze / dt = 0 stall` | Column 0 is an invariant metadata constant (e.g. unit_number = 1.0). | Handled automatically: importer skips zero-variance columns and locks onto monotonic cycle steps. |
 | `Plot lag under 25+ live channels` | Excessive paint events on off-screen stripcharts during high-density runs. | Handled automatically: viewport-only redraw optimization throttles painting of hidden plots, preserving 60 FPS. |
 
 ---
