@@ -55,4 +55,5 @@ sample_data/*.png
 # Presentations and PDF deliverables (strictly local, never pushed to Git per engineering policy)
 *.pdf
 *.pptx
+scratch/
 
