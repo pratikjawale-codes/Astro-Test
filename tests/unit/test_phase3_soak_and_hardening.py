@@ -79,7 +79,7 @@ def test_telemetry_coordinator_os_hardening_lifecycle(tmp_path: Path):
         assert coord._realtime_os_session is None
 
         # Start run - should arm OS session
-        run_id = coord.start_new_run(run_name="Soak Hardening Run", operator="Flight Test Lead")
+        coord.start_new_run(run_name="Soak Hardening Run", operator="Flight Test Lead")
         assert coord._realtime_os_session is not None
         assert coord._realtime_os_session._is_armed is True
 

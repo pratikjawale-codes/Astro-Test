@@ -257,7 +257,7 @@ def test_worst_case_database_persistence_resilience(tmp_path: Path):
     """
     db_file = tmp_path / "locked_test.db"
     mgr = DatabaseManager(db_path=db_file)
-    repo = TelemetryRepository(db_manager=mgr)
+    TelemetryRepository(db_manager=mgr)
 
     # Intentionally close connection underneath to simulate connection dropped
     mgr.close()

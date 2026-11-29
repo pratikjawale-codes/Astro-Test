@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """
 Comprehensive Empirical Verification Script for External CSV Files in ASTRO-TEST.
-Tests all 4 datasets in sample_data/external/:
+Tests the datasets in sample_data/external/:
 1. synthetic_hotfire_example.csv (synthetic)
 2. high_frequency_acoustic_screech_teststand.csv (unsourced / synthetic-style fixture)
 3. nasa_cmapss_propulsion_turbomachinery.csv (NASA C-MAPSS simulated aircraft-engine data)
-4. aerospace_nu_super_guppy_flight_telemetry.csv (AerospaceNU flight telemetry, GPL-3.0)
 
 Empirically verifies:
 - Timeline anchor normalization (t_offset starts cleanly at 0.000s)
@@ -75,7 +74,7 @@ def verify_file(csv_path: Path) -> dict:
 
     coord = TelemetryCoordinator(db_path=":memory:")
     coord.set_acquisition_source(source)
-    run_id = coord.start_new_run(run_name=f"Verify {csv_path.stem}", operator="DataScientist")
+    coord.start_new_run(run_name=f"Verify {csv_path.stem}", operator="DataScientist")
 
     # Let natural streaming run for 0.4 seconds
     time.sleep(0.4)
@@ -98,7 +97,6 @@ def verify_file(csv_path: Path) -> dict:
 
     # Route received points from coordinator for this channel to the plot
     if target_cid in coord._latest_samples:
-        latest = coord._latest_samples[target_cid]
         # Feed last 20 samples from buffer to verify visual slice
         ch_recs = [r for r in source._rows if r.channel_id == target_cid][:30]
         anchor = coord._stream_timeline_anchor or ch_recs[0].source_timestamp
@@ -196,7 +194,6 @@ def main():
         external_dir / "synthetic_hotfire_example.csv",
         external_dir / "high_frequency_acoustic_screech_teststand.csv",
         external_dir / "nasa_cmapss_propulsion_turbomachinery.csv",
-        external_dir / "aerospace_nu_super_guppy_flight_telemetry.csv",
     ]
 
     all_results = []

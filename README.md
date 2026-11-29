@@ -8,7 +8,7 @@
 [![UI: PySide6 6.8+](https://img.shields.io/badge/GUI-PySide6%206.8%2B%20%2F%20Qt%206.8-green.svg)](https://doc.qt.io/qtforpython-6/)
 [![Plots: pyqtgraph](https://img.shields.io/badge/Plots-pyqtgraph%200.14-orange.svg)](https://www.pyqtgraph.org/)
 [![Storage: SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL%20(0%20Residue)-lightgrey.svg)](https://www.sqlite.org/)
-[![Tests: 613 Passed (1 perf deselected)](https://img.shields.io/badge/Tests-613%20Passed%20(1%20perf%20deselected)-brightgreen.svg)]()
+[![Tests: 612 Passed (1 skipped w/o wheel, 1 perf deselected)](https://img.shields.io/badge/Tests-612%20Passed%20(1%20skipped%20w%2Fo%20wheel%2C%201%20perf%20deselected)-brightgreen.svg)]()
 [![Metrology: Informed by ISO 17025 & GUM](https://img.shields.io/badge/Metrology-Informed%20by%20ISO%2F17025%20%7C%20GUM-purple.svg)]()
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Author: Pratik Jawale](https://img.shields.io/badge/Author-Pratik%20Jawale-blueviolet.svg)](https://github.com/pratikjawale-codes)
@@ -70,7 +70,7 @@ uv run python main.py --test-launch
 
 ## 1. Executive Overview & Mission Mandate
 
-**ASTRO-TEST** is an aerospace-grade, Python-first desktop engineering suite engineered for high-integrity telemetry acquisition, real-time stripchart monitoring, deterministic signal quality validation, structural/thermal metrology, and automated compliance report generation. 
+**ASTRO-TEST** is a Python-first desktop engineering **prototype (not flight-qualified)** built for telemetry acquisition, real-time stripchart monitoring, deterministic signal quality validation, structural/thermal metrology, and automated report generation. 
 
 Tailored specifically for rocket engine test stands (liquid LOX/RP-1, LOX/Methane, solid rocket motors), cryogenic fluid systems, pressure vessel qualification benches (ASME Sec VIII / ISO 11439), and Ground Vibration Testing (GVT), ASTRO-TEST provides an auditable, deterministic metrology platform running on Windows 11 x64 with a $0 commercial licensing footprint.
 
@@ -337,22 +337,23 @@ Standardized on **National Instruments (NI) CompactDAQ & C Series** instrumentat
 
 ---
 
-## 10. Empirical Performance Evaluation Metrics (5-Run Stress Trials)
+## 10. Empirical Performance Evaluation Metrics (10-Run Benchmarks)
 
-To benchmark throughput and seek latency under controlled load, ASTRO-TEST was subjected to a **5-Run Empirical Benchmark Suite** on Windows 11 x64 hardware. Every test was conducted across **5 independent trials** with garbage collection cycles and memory flushes between runs.
+To measure throughput and seek latency under controlled load, ASTRO-TEST was benchmarked using a **10-Run Empirical Benchmark Suite**. Every test was executed across **10 independent trials** with garbage collection cycles and memory flushes between runs.
 
-**Raw Benchmark JSON:** [`benchmarks/evaluation_results_5runs.json`](benchmarks/evaluation_results_5runs.json)  
-**Local Benchmark PDF Record:** Generated locally (gitignored) when running `benchmarks/run_evaluation_metrics_5runs.py`.
+**Benchmark Environment:** Windows 11 x64 (`10.0.26300`), AMD Ryzen 5 4600H (12 logical cores), 8 GB RAM (7.4 GB usable), Python 3.12.16.  
+**Raw Benchmark JSON:** [`benchmarks/evaluation_results_10runs.json`](benchmarks/evaluation_results_10runs.json)  
+**Benchmark Runner:** `benchmarks/run_evaluation_metrics_10runs.py` (optional local PDF output is gitignored).
 
-| # | Evaluation Metric | Dataset / Workload | 5-Run Mean | Best Trial Performance | Qualification Threshold | Safety Margin | Status |
-| :-: | :--- | :--- | :-: | :-: | :-: | :-: | :-: |
-| **1** | **Ingestion Throughput** | NASA Turbomachinery (515,775 rows, multi-channel) | 53,103.6 rec/s | **53,353.6 rec/s** (9.67 s) | $\ge 20,000\text{ rec/s}$ | **+166.8%** | **PASS** |
-| **2** | **Min-Max LOD Decimation** | 500,000 raw samples $\to$ 2,000 display points | 21,833,267 pts/s | **22,051,106 pts/s** (22.67 ms) | $\ge 5,000,000\text{ pts/s}$ | **+341.0%** | **PASS** |
-| **3** | **Vectorized Unit Conversion** | 500,000 samples affine conversion (kPa $\to$ psi) | 205,045,463 conv/s | **211,631,253 conv/s** (2.36 ms) | $\ge 50,000,000\text{ conv/s}$ | **+323.3%** | **PASS** |
-| **4** | **SQLite WAL Batched Persistence** | 100,000 telemetry records committed in 5k chunks | 31,553.1 rec/s | **34,938.4 rec/s** (2.86 s) | $\ge 15,000\text{ rec/s}$ | **+132.9%** | **PASS** |
-| **5** | **Mission Playback Seek Latency** | 1,000,000 points loaded, 4 stacked pyqtgraph channels | 8.69 $\mu\text{s}$ / seek | **8.67 $\mu\text{s}$ / seek** (115,335 seeks/s) | $\le 100.0\ \mu\text{s}$ | **+1,053.4%** | **PASS** |
+| # | Evaluation Metric | Dataset / Workload | 10-Run Mean | Best Trial Performance |
+| :-: | :--- | :--- | :-: | :-: |
+| **1** | **Ingestion Throughput** | NASA C-MAPSS Simulated Turbofan (515,775 records, 25 ch) | 52,462.00 rec/s (std 1,753.84) | **53,932.84 rec/s** (9.56 s) |
+| **2** | **Min-Max LOD Decimation** | Acoustic Screech Array (500,000 raw samples $\to$ 2,000 pts) | 20,087,029.15 pts/s (29.47 ms) | **21,874,179.72 pts/s** (22.86 ms) |
+| **3** | **Vectorized Unit Conversion** | Pressure Array (500,000 samples, kPa $\to$ psi) | 196,415,516.12 conv/s (2.57 ms) | **212,386,373.46 conv/s** (2.35 ms) |
+| **4** | **SQLite WAL Batched Persistence** | Batched Telemetry (100,000 records in 5k chunks) | 25,457.66 rec/s (4.02 s) | **34,146.18 rec/s** (2.93 s) |
+| **5** | **Mission Playback Seek Latency** | Synchronized 4-Channel HUD (1,000,000 pts, 1,000 seeks) | 10.471 $\mu\text{s}$ / seek (107,372.51 seeks/s) | **8.632 $\mu\text{s}$ / seek** (115,845.32 seeks/s) |
 
-*Key Takeaway: ASTRO-TEST exceeds all aerospace qualification throughput thresholds by at least 132%, with zero sample drops and 100% peak capture integrity.*
+*Key Takeaway: Across 10 local benchmark runs, this **prototype (not flight-qualified)** measured 52,462.00 rec/s mean CSV ingestion (53,932.84 rec/s best), 20,087,029.15 pts/s mean min-max LOD decimation (21,874,179.72 pts/s best, preserving min/max peaks in the synthetic screech trial), 196,415,516.12 conv/s mean unit conversion, 25,457.66 rec/s mean SQLite WAL persistence, and 10.471 $\mu\text{s}$/seek mean HUD seek latency.*
 
 ---
 
@@ -365,8 +366,8 @@ To benchmark throughput and seek latency under controlled load, ASTRO-TEST was s
 * **Live Ingestion Matrix & Nyquist Aliasing Alert:** Renders a verified 10-row matrix preview, flags non-finite values (NaN, Inf), checks monotonic time increments, and alerts if $f_{\text{Nyquist}} < 1000\text{ Hz}$ for acoustic screech tracking.
 
 ### 11.2 Level-of-Detail (LOD) Dual Decimation Engine
-* **Min-Max Envelope Mode:** Preserves 100% of sub-millisecond pressure spikes, water-hammer pulses, and acoustic screech transients at over **22,000,000 points/second**.
-* **Largest Triangle Three Buckets (LTTB):** Downsamples high-rate telemetry into geometrically optimal visual waveforms, preserving slopes and curvature with zero visual aliasing at **5,500,000 points/second**.
+* **Min-Max Envelope Mode:** Preserves 100% of sub-millisecond pressure spikes, water-hammer pulses, and acoustic screech transients at **20,087,029.15 pts/s** mean (**21,874,179.72 pts/s** best across 10 trials).
+* **Largest Triangle Three Buckets (LTTB):** Downsamples high-rate telemetry into visual waveforms, preserving slopes and curvature.
 * **Full-Run Overview (0.0s window):** Enables operators to view entire multi-hour hot-fire records in real-time stripcharts without UI thread stalls.
 
 ### 11.3 In-Situ Sensor Recalibration Assistant & Zero-Tare Ledger
@@ -376,7 +377,7 @@ To benchmark throughput and seek latency under controlled load, ASTRO-TEST was s
 
 ### 11.4 Interactive Mission Playback Scrubber & Post-Test Event HUD
 * **10,000-Step Scrubber Timeline:** Enables ultra-fine mission timeline seeking with synchronized digital clock readout ($T+ \text{MM:SS.sss}$).
-* **Sub-10 $\mu\text{s}$ Crosshair Alignment:** Vectorized binary search (`np.searchsorted`) sweeps a yellow crosshair across 4 synchronized pyqtgraph stripcharts (Chamber Pressure, Nozzle Temperature, Turbopump Vibration, Fuel Manifold Pressure).
+* **Fast Crosshair Alignment:** Vectorized binary search (`np.searchsorted`) sweeps a yellow crosshair across 4 synchronized pyqtgraph stripcharts (Chamber Pressure, Nozzle Temperature, Turbopump Vibration, Fuel Manifold Pressure) in **10.471 $\mu\text{s}$** mean (**8.632 $\mu\text{s}$** best).
 * **Automated Event & Anomaly Discovery:** Discovers and catalogues Ignition, Chamber Pressure Ramp, Steady Mainstage, Acoustic Screech Surges, and Engine Cutoff with 1-click timeline jumping.
 
 ### 11.5 Multi-Column CSV Dataset Ingestion & Timeline Normalization
@@ -393,6 +394,12 @@ To benchmark throughput and seek latency under controlled load, ASTRO-TEST was s
 * **Header Deduplication & Unit Scoping:** Re-brands identical channel keys and labels into clean, single-line gold identifiers (e.g. `P15 BYPASS DUCT PRESS PSIA PRESSURE`), with unit combo-boxes strictly constrained.
 * **Live Monitoring Viewport Throttling:** PyQtGraph plot refresh cycles skip off-screen stripcharts in multi-channel configurations, ensuring consistent 60 FPS graphics rendering without CPU starvation.
 
+### 11.7 Exploratory Advisory ML Anomaly Detection (`REQ-ML-001`, `REQ-ML-002`)
+* **Strict Advisory Boundary:** `IsolationForestDetector` and `StatisticalBaselineDetector` (`src/astro_test/analytics/anomaly_detector.py`) operate strictly on held-out runs for post-test exploration; Prognostics / Remaining Useful Life (RUL) forecasting is blocked (`PrognosticsBlockedError`).
+* **Indicative Single-Seed Synthetic Result:** In the synthetic step-fault check (`tests/unit/test_ml_anomaly.py`, `200` baseline / `200` evaluation samples, `30`-sample step fault, `contamination=0.08`), `IsolationForestDetector` recorded **1/1 fault event caught** (sample-level recall **0.9667**, precision **0.4915**, F1 **0.6517**, FAR **176.47 / 1,000 samples**).
+  * **Lenient event metric:** `ModelEvaluator.evaluate` counts a fault event as **"caught" if even one sample in the interval is flagged** (`is_anomaly=True`), which can mask sample-level false positives or missed portions of an interval.
+  * **Single-seed synthetic caveat:** Because this test used a **single seed (`random_state=42`)** on synthetic data, treat these numbers as **indicative only**.
+
 ---
 
 ## 12. Quickstart & Verification Guide
@@ -407,10 +414,13 @@ cd AstroBase-Test-Monitoring-system
 uv sync
 ```
 
-### 12.2 Run Full Verification Test Suite (613 Default Tests Passing; 614 Total with `-m perf`)
+### 12.2 Run Full Verification Test Suite (612 Passed Default on Fresh Clone; 613 with Wheel; 614 Total with `-m perf`)
 ```powershell
-# Run default test suite (613 passed; excludes 1 @pytest.mark.perf timing SLA test; wheel test skips unless wheel built)
+# Fresh clone default test suite (612 passed, 1 wheel test skipped, 1 @pytest.mark.perf deselected)
 uv run pytest
+
+# Optional: build the wheel first so all 613 default tests execute
+uv build --wheel && uv run pytest
 ```
 
 ### 12.3 1-Click Launch Options
@@ -441,7 +451,6 @@ uv run python main.py --test-launch
    * `nasa_cmapss_propulsion_turbomachinery.csv` — NASA C-MAPSS (**simulated aircraft-engine degradation**, 25 sensor/setting channels across 100 units), used only to test large-file import and multi-channel layout
    * `synthetic_hotfire_example.csv` — **Synthetic** 4-channel hot-fire example generated by `scripts/prepare_external_hotfire_telemetry.py`
    * `high_frequency_acoustic_screech_teststand.csv` — 5 kHz synthetic-style high-frequency pressure/thrust/vibration fixture (unsourced; illustrative channel names)
-   * `aerospace_nu_super_guppy_flight_telemetry.csv` — AerospaceNU rocket flight telemetry (84-channel IMU, gyro, magnetometer, barometer, GPS; GPL-3.0 licensed fixture)
 3. Click **CONFIRM & ACTIVATE INGESTION**, then click **START TEST RUN**.
 4. The Operations Dashboard streams all mapped channels within the scrollable layout.
 
@@ -451,9 +460,9 @@ uv run python main.py --test-launch
 
 ```
 AstroBase/
-├── benchmarks/                  # 5-run empirical evaluation suite & JSON results
-│   ├── run_evaluation_metrics_5runs.py
-│   ├── evaluation_results_5runs.json
+├── benchmarks/                  # 10-run empirical evaluation suite & JSON results
+│   ├── run_evaluation_metrics_10runs.py
+│   ├── evaluation_results_10runs.json
 │   └── evaluation_metrics_chart.png
 ├── data/                        # Local SQLite WAL database, profiles, & audit trail
 │   ├── astro_telemetry.db
@@ -465,7 +474,7 @@ AstroBase/
 │   ├── FMEA_Software_Safety_Analysis.md
 │   ├── RELEASE_SCORECARD.md
 │   ├── RESIDUAL_LIMITATIONS.md
-│   └── RELEASE_NOTES_v2.5.0.md
+│   └── RELEASE_NOTES_v0.1.0.md
 ├── packaging/                   # PyInstaller spec & installer assets
 ├── reports/                     # Local gitignored PDF reports & certificates
 ├── sample_data/                 # Test datasets (7-phase hot-fire, external fixtures, SOURCES.md)

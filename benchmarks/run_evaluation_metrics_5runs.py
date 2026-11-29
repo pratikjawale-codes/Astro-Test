@@ -157,7 +157,7 @@ def run_metric_3_unit_conversion(trials: int = 5, n_values: int = 500_000) -> di
     for i in range(1, trials + 1):
         gc.collect()
         t0 = time.perf_counter()
-        res_psi = unit_service.convert_numpy_array(val_arr, "kPa", "psi")
+        _ = unit_service.convert_numpy_array(val_arr, "kPa", "psi")
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         rate = n_values / (elapsed_ms / 1000.0)
         runs.append({
@@ -291,7 +291,7 @@ def run_metric_5_hud_seek(trials: int = 5, points_per_channel: int = 250_000, se
         for t_s in random_seeks:
             for cid, (t_arr, y_arr, v_arr) in channels.items():
                 idx = np.searchsorted(t_arr, t_s)
-                val = y_arr[idx]
+                _ = y_arr[idx]
         elapsed_s = time.perf_counter() - t0
         us_per_seek = (elapsed_s / seeks_per_trial) * 1_000_000.0
         seeks_per_sec = seeks_per_trial / elapsed_s if elapsed_s > 0 else 0.0

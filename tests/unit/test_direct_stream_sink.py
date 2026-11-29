@@ -346,10 +346,30 @@ def test_parquet_and_raw_binary_streaming(temp_stream_dir: Path):
         storage_format=StreamStorageFormat.RAW_BINARY,
     )
     sink_bin = DirectStreamSink(config=cfg_bin)
-    sink_bin.append_channel_data("DYN_P", t_ns, np.cos(t_ns), unit="bar")
+    expected_vals = np.cos(t_ns)
+    sink_bin.append_channel_data("DYN_P", t_ns, expected_vals, unit="bar")
     sum_bin = sink_bin.close()
     assert sum_bin.file_path.suffix == ".bin"
-    assert sum_bin.file_path.with_suffix(".meta.json").exists()
+    meta_path = sum_bin.file_path.with_suffix(".meta.json")
+    assert meta_path.exists()
+
+    # Verify exact little-endian interleaved (<i8 timestamp_ns, <f8 value) byte layout
+    import json
+    import struct
+
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta["format"] == "RAW_BINARY_DOUBLES_LITTLE_ENDIAN"
+    ch_meta = meta["channels"]["DYN_P"]
+    assert ch_meta["offset_bytes"] == 0
+    assert ch_meta["sample_count"] == 1000
+    assert ch_meta["length_bytes"] == 1000 * 16
+
+    raw_bytes = sum_bin.file_path.read_bytes()
+    assert len(raw_bytes) == 1000 * 16
+    first_t, first_v = struct.unpack_from("<qd", raw_bytes, 0)
+    last_t, last_v = struct.unpack_from("<qd", raw_bytes, 999 * 16)
+    assert first_t == int(t_ns[0]) and first_v == pytest.approx(float(expected_vals[0]))
+    assert last_t == int(t_ns[-1]) and last_v == pytest.approx(float(expected_vals[-1]))
 
 
 # -----------------------------------------------------------------------------
@@ -404,7 +424,6 @@ def test_ingestion_pipeline_decoupling(temp_stream_dir: Path):
     )
 
     # Ingest 2,500 samples of HIGH_RATE_ACOUSTIC (would overflow 50-sample queue 50 times over!)
-    fs = 50000.0
     for i in range(2500):
         rec_high = make_meas("HIGH_RATE_ACOUSTIC", i, 20.0 + 5.0 * math.sin(i * 0.1), ts_ns=1_000_000_000 + i * 20000)
         pipeline._on_raw_record_received(rec_high)

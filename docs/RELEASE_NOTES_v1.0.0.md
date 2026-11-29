@@ -1,7 +1,7 @@
-# ASTRO-TEST v1.0.0 — Official Release Notes
+# ASTRO-TEST v0.1.0 (Prototype) — Release Notes
 
 **Release Date:** 22 November 2026  
-**Release Tag:** `v1.0.0-release`  
+**Release Tag:** `v0.1.0-prototype`  
 **Governing Document:** `ASTRO_TEST_Development_Ready_Master_Specification_v2.0.pdf`  
 **Target Platform:** Windows 11 x64 (Python 3.11/3.12/3.15, Qt 6.12 / PySide6 6.12)  
 **Distribution:** Standalone Wheel (`dist/astro_test-0.1.0-py3-none-any.whl`) & FOSS Source Repository  
@@ -10,7 +10,7 @@
 
 ## 1. Release Highlights
 
-ASTRO-TEST v1.0.0 is the first production-hardened engineering release of the Python-first Data Acquisition (DAQ), real-time monitoring, signal processing, and technical reporting platform. Engineered specifically for rocket engine test stands, high-pressure fluid networks, and structural test bays, ASTRO-TEST provides reliable acquisition with zero proprietary licensing costs.
+ASTRO-TEST v0.1.0 (Prototype) is an engineering prototype of the Python-first Data Acquisition (DAQ), real-time monitoring, signal processing, and technical reporting platform. Tailored for rocket engine test stands, high-pressure fluid networks, and structural test bays, ASTRO-TEST provides simulated and replay acquisition with zero proprietary licensing costs.
 
 ### Key Capabilities
 
@@ -58,12 +58,12 @@ ASTRO-TEST v1.0.0 is the first production-hardened engineering release of the Py
 10. **Release Hardening & Security:**
     - CycloneDX v1.5 JSON SBOM (`docs/sbom_cyclonedx.json`) auditing all 65 dependencies.
     - Verified offline installation reproducibility.
-    - Official signed release scorecard and explicit residual limitations register.
+    - Draft release scorecard (`docs/RELEASE_SCORECARD.md`) and explicit residual limitations register.
 
 ---
 
 ## 2. Upgrade & Migration Guide
 
-* **Database Schema:** v1.0.0 operates on SQLite schema version `1.10.0`. Previous databases (v1.0.0 through v1.9.0) automatically migrate on startup via `DatabaseManager`.
+* **Database Schema:** v0.1.0 (Prototype) operates on SQLite schema version `1.10.0`. Previous databases (v1.0.0 through v1.9.0) automatically migrate on startup via `DatabaseManager`.
 * **Python Runtime:** Python 3.12 LTS is recommended; verified compatible with Python 3.11 and 3.15.2.
 * **National Instruments Hardware:** Requires NI-DAQmx Runtime 21.0 or newer if physical cDAQ chassis are connected.

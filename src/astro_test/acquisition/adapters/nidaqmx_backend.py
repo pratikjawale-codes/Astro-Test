@@ -123,7 +123,6 @@ class PhysicalDaqmxBackend(BaseDaqmxBackend):
             system = self._nidaqmx.system.System.local()
             for dev in system.devices:
                 product_type = dev.product_type
-                is_cdaq = "cdaq" in product_type.lower() or "9177" in product_type or "9187" in product_type or "9189" in product_type
                 transport = HardwareTransport.ETHERNET if ("9187" in product_type or "9189" in product_type) else HardwareTransport.USB
                 devices.append(
                     DeviceDescriptor(

@@ -125,14 +125,14 @@ class EmergencyStopMonitor:
                     try:
                         self.on_estop_tripped(msg)
                     except Exception as exc:
-                        logger.error("Error in on_estop_tripped callback: %s", exc)
+                        logger.error("Error in on_estop_tripped callback: %s", exc, exc_info=True)
             elif prev_state == EStopState.TRIPPED_OPEN and new_state == EStopState.HEALTHY_CLOSED:
                 logger.info("EMERGENCY STOP CLEARED: Physical loop restored (voltage=%.1fV).", voltage)
                 if self.on_estop_reset:
                     try:
                         self.on_estop_reset()
                     except Exception as exc:
-                        logger.error("Error in on_estop_reset callback: %s", exc)
+                        logger.error("Error in on_estop_reset callback: %s", exc, exc_info=True)
 
         return new_state
 

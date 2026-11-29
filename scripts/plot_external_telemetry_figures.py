@@ -30,7 +30,6 @@ def generate_telemetry_figure(csv_path: Path, output_path: Path):
 
     # FFT on steady hotfire plateau (5.5s to 14.5s)
     mask_hf = (t >= 5.5) & (t <= 14.5)
-    t_hf = t[mask_hf]
     pc_hf = pc[mask_hf] - np.mean(pc[mask_hf])
     vib_hf = vib[mask_hf]
 

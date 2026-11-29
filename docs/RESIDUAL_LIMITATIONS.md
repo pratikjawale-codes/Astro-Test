@@ -11,7 +11,7 @@
 
 ## 1. Scope & Purpose
 
-In accordance with the Release Readiness Gate (*"release scorecard signed; all residual limitations explicit"*), this document formally identifies, enumerates, and defines the technical boundaries, unverified operational zones, hardware limitations, and non-negotiable safety restrictions of ASTRO-TEST v1.0.0.
+In accordance with the Release Readiness Gate (*"release scorecard signed; all residual limitations explicit"*), this document formally identifies, enumerates, and defines the technical boundaries, unverified operational zones, hardware limitations, and non-negotiable safety restrictions of ASTRO-TEST v0.1.0 (Prototype).
 
 Engineers, test conductors, and operators **must review and respect these boundaries** prior to deploying ASTRO-TEST on any rocket test stand, pressure vessel test bay, or thermal-vacuum facility.
 
@@ -28,7 +28,7 @@ Engineers, test conductors, and operators **must review and respect these bounda
 * **Implemented Target Models (Simulated Backend Only):** Hardware acquisition via NI-DAQmx is implemented and tested against a simulated NI-DAQmx backend (`MockDaqmxBackend`); not yet run on physical hardware. Target models:
   - Chassis: NI CompactDAQ Ethernet/USB (cDAQ-9177, cDAQ-9187, cDAQ-9189).
   - Modules: NI 9205 (Voltage), NI 9213 (Thermocouple), NI 9237 (Bridge/Strain), NI 9216/9217 (RTD), NI 9234 (IEPE Vibration).
-* **Unsupported Hardware:** PXI/PXIe chassis, SCXI chassis, FieldPoint, and third-party unsupported proprietary DAQ hardware are **not supported** in v1.0.0.
+* **Unsupported Hardware:** PXI/PXIe chassis, SCXI chassis, FieldPoint, and third-party unsupported proprietary DAQ hardware are **not supported** in v0.1.0 (Prototype).
 * **Driver Prerequisite:** Hardware streaming requires the National Instruments NI-DAQmx Runtime driver (v21.0 or higher) installed on the host OS. When the driver or chassis is absent, ASTRO-TEST gracefully falls back to deterministic simulation.
 
 ### 2.3 Timing & Synchronization Boundaries
@@ -40,9 +40,10 @@ Engineers, test conductors, and operators **must review and respect these bounda
 * **Advisory Decision Support Only:** Isolation Forest and Statistical Z-Score anomaly detectors are exploratory tools. Anomaly scores do not represent physical component failure probabilities or structural risk.
 * **Prognostics / RUL Blocked:** Remaining Useful Life (RUL) and component degradation forecasting are strictly **BLOCKED** (`PrognosticsBlockedError`). ASTRO-TEST prohibits unvalidated failure prediction in the absence of certified multi-run flight failure datasets.
 * **Run-Level Partitioning:** Models must be trained on distinct, clean baseline runs (`is_held_out = True`). Same-run evaluation is flagged as exploratory self-evaluation with sample leakage present.
+* **Lenient Event Metric & Single-Seed Synthetic Tests:** `ModelEvaluator.evaluate` counts an injected fault interval as "caught" if even one sample in the interval is flagged; furthermore, synthetic detector checks used a single seed (`random_state=42`) and should be treated as indicative only.
 
 ### 2.5 Storage & Ingestion Performance Boundaries
-* **Measured Stream & Persistence Throughput:** In-memory stream-sink buffer writes tested at 32 channels × 50 kS/s in a 160,000-sample burst (< 25 ms per 16,000-sample batch); SQLite persistence measured at about 27,000–32,000 records/s in local batched benchmarks. Workloads exceeding 100,000 samples/sec may encounter bounded queue drops under slow disk I/O.
+* **Measured Stream & Persistence Throughput:** In-memory stream-sink buffer writes tested at 32 channels × 50 kS/s in a 160,000-sample burst (< 25 ms per 16,000-sample batch); SQLite WAL batched persistence measured at 25,457.66 records/s mean across 10 trials (range 18,507.36–34,146.18 records/s; best 34,146.18 records/s) in `benchmarks/evaluation_results_10runs.json`. Workloads exceeding 100,000 samples/sec may encounter bounded queue drops under slow disk I/O.
 * **Queue Overflow Accounting:** When bounded ingestion queues (capacity 50,000 samples) experience backpressure, samples are counted and logged as `QUEUE_OVERFLOW` audit events. ASTRO-TEST never silently drops data.
 * **Database Concurrency:** Storage relies on SQLite WAL mode (`PRAGMA journal_mode = WAL`). Multi-threaded reads are concurrent; writes are serialized via `DatabaseManager` connection locks.
 

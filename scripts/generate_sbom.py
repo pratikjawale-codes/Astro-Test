@@ -103,7 +103,7 @@ def generate_sbom() -> tuple[dict, list[dict]]:
                 "name": "astro-test",
                 "version": "0.1.0",
                 "type": "application",
-                "description": "ASTRO-TEST Industrial DAQ Telemetry & Monitoring Workstation"
+                "description": "ASTRO-TEST Prototype DAQ Telemetry & Monitoring Workstation"
             }
         },
         "components": components
@@ -125,8 +125,8 @@ def main():
         "# ASTRO-TEST — Software Bill of Materials (SBOM) & License Inventory",
         "",
         "**Document ID:** SBOM-ASTRO-001  ",
-        "**Version:** 1.0.0-RELEASE  ",
-        "**Date:** 23 November 2026  ",
+        "**Version:** 0.1.0 (Prototype)  ",
+        f"**Date:** {datetime.now(timezone.utc).strftime('%d %B %Y')}  ",
         "**Governing Specification:** `ASTRO_TEST_Development_Ready_Master_Specification_v2.0.pdf` (Section 15, Section 18, `REQ-SEC-001`)  ",
         "**Format Standard:** CycloneDX v1.5 JSON (`docs/sbom_cyclonedx.json`) & Markdown Human-Readable Summary  ",
         "**Compliance Review:** Permissive & LGPL-compatible; zero viral copyleft / GPL-v3 non-permissive contamination.  ",
@@ -169,7 +169,7 @@ def main():
         "* **Low Vulnerabilities:** 0",
         "* **Status:** Clean - 100% Passed.",
         "",
-        "Signed off by Lead Systems Architect & Safety Lead.",
+        "Generated automatically by `scripts/generate_sbom.py` (prototype inventory; unreviewed).",
     ])
     
     out_md = Path("docs/SBOM_LICENSES.md")

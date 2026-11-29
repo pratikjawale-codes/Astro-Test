@@ -378,7 +378,6 @@ class ParquetInterchange:
             pydict = table.to_pydict()
             row_count = table.num_rows
 
-            run_ids = pydict.get("run_id", [actual_run_id] * row_count)
             chan_ids = pydict["channel_id"]
             seq_nums = pydict.get("sequence_number", list(range(row_count)))
 
@@ -394,7 +393,6 @@ class ParquetInterchange:
             raw_vals = pydict.get("raw_value", eng_vals)
             raw_units = pydict.get("raw_unit", ["V"] * row_count)
             eng_units = pydict.get("engineering_unit", ["V"] * row_count)
-            qual_flags = pydict.get("quality_status", [QualityStatus.GOOD.value] * row_count)
 
             unique_channels = sorted(list(set(chan_ids)))
             for ch_id in unique_channels:

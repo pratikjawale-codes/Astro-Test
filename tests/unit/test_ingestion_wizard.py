@@ -174,12 +174,20 @@ def test_telemetry_ingestion_wizard_dialog_ui(qapp: QApplication, tmp_path):
     dlg.close()
 
 
-def test_ingestion_wizard_with_all_3_external_datasets(qapp: QApplication):
-    """Verify TelemetryIngestionWizardDialog successfully inspects and configures all 3 external datasets."""
+def test_ingestion_wizard_with_external_datasets(qapp: QApplication, tmp_path: Path):
+    """Verify TelemetryIngestionWizardDialog inspects external datasets and an 84-column synthetic wide CSV."""
+    wide_csv = tmp_path / "synthetic_wide_84ch.csv"
+    headers = ["sample_idx", "timestamp_s"] + [f"ch_{i:02d}" for i in range(82)]
+    rows = [",".join(headers)]
+    for r in range(100):
+        vals = [str(r), f"{r * 0.01:.3f}"] + [f"{(r + i) * 0.1:.2f}" for i in range(82)]
+        rows.append(",".join(vals))
+    wide_csv.write_text("\n".join(rows), encoding="utf-8")
+
     datasets = [
         ("sample_data/external/high_frequency_acoustic_screech_teststand.csv", 6, 25000),
         ("sample_data/external/nasa_cmapss_propulsion_turbomachinery.csv", 26, 20631),
-        ("sample_data/external/aerospace_nu_super_guppy_flight_telemetry.csv", 84, 4684),
+        (str(wide_csv), 84, 100),
     ]
 
     for rel_path, expected_cols, min_rows in datasets:

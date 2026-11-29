@@ -854,7 +854,7 @@ def test_csv_bundle_unrelated_run_audit_exclusion(repo: TelemetryRepository, pop
     with zipfile.ZipFile(out_zip, "r") as zf:
         audit_csv = zf.read("audit_log.csv").decode("utf-8")
         reader = csv.reader(audit_csv.splitlines())
-        header = next(reader)
+        next(reader)
         rows = list(reader)
 
         assert len(rows) >= 1
@@ -910,7 +910,7 @@ def test_csv_bundle_no_truncation_over_5000_audit_records(repo: TelemetryReposit
     out_zip = tmp_path / "bulk_audit_bundle.zip"
     config = ReportConfig(run_id=run_id, output_path=out_zip)
     exporter = CSVBundleExporter(repo)
-    manifest = exporter.export_bundle(run_id, config)
+    exporter.export_bundle(run_id, config)
 
     with zipfile.ZipFile(out_zip, "r") as zf:
         audit_csv = zf.read("audit_log.csv").decode("utf-8")

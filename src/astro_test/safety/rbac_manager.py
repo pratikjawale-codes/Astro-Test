@@ -8,6 +8,7 @@ Governing Specifications:
 
 from datetime import datetime, timezone
 import logging
+import sqlite3
 from typing import Optional
 
 from astro_test.contracts.audit import AuditEvent
@@ -104,5 +105,5 @@ class RBACManager:
                     details=details,
                 )
             )
-        except Exception as exc:
-            logger.error("Failed to write RBAC audit event: %s", exc)
+        except (sqlite3.Error, OSError, ValueError, RuntimeError) as exc:
+            logger.error("Failed to write RBAC audit event: %s", exc, exc_info=True)

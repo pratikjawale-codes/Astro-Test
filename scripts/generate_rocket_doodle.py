@@ -12,7 +12,6 @@ def create_rocket_doodle(output_path: Path, size: int = 512) -> None:
 
     # Rocket pointing towards upper-right (45 degrees) or horizontally to the right
     # Horizontal pointing right (0 degrees) is perfect for a progress bar moving left-to-right!
-    cx = size / 2
     cy = size / 2
 
     # Horizontal rocket pointing right:

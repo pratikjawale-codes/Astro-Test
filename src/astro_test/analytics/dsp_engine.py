@@ -467,16 +467,10 @@ class DSPEngine:
         Safely evaluates an algebraic expression across channel arrays (GAP-07).
         Uses AST validation to strictly prevent code injection, eval(), or dangerous operations.
         Allowed functions: sin, cos, tan, exp, log, sqrt, abs, mean, max, min.
+
+        Note: ``mean`` reduces the input to a single scalar value (0-D array) rather than
+        returning a per-sample array of the same shape as the input channels.
         """
-        allowed_operators = (
-            ast.Add,
-            ast.Sub,
-            ast.Mult,
-            ast.Div,
-            ast.Pow,
-            ast.USub,
-            ast.UAdd,
-        )
         allowed_functions = {
             "sin": np.sin,
             "cos": np.cos,

@@ -38,7 +38,6 @@ def test_min_max_envelope_peak_preservation():
 
     # 1. Test Naive 1-in-N subsampling (downsample factor 50 -> 1,000 points)
     step = 50
-    t_naive = t[::step]
     y_naive = y[::step]
     # Naive sampling misses the spike because 23,456 is not divisible by 50!
     assert 23_456 % 50 != 0

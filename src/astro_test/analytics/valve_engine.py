@@ -163,10 +163,8 @@ class ValveDiagnosticEngine:
 
         if direction == ValveActuationDirection.OPENING:
             x_norm = (x - np.min(x)) / max(1e-4, rated_stroke_mm)
-            target_pct = 1.0
         else:
             x_norm = (np.max(x) - x) / max(1e-4, rated_stroke_mm)
-            target_pct = 1.0
 
         post_cmd = np.where(t >= t_cmd_s)[0]
         if len(post_cmd) < 3:

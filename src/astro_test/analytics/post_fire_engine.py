@@ -153,7 +153,6 @@ class PostFireDiagnosticEngine:
         fz_act = fz[act_slice]
         m_ox_act = m_ox[act_slice]
         m_fuel_act = m_fuel[act_slice]
-        m_prop_act = m_ox_act + m_fuel_act
         pc_act = pc[act_slice]
 
         # Total impulse: integral of thrust over action time
@@ -175,7 +174,6 @@ class PostFireDiagnosticEngine:
 
         # Plateau slice for steady-state chamber pressure and c*
         plateau_slice = slice(idx_90_rise, idx_90_decay + 1)
-        t_plat = t[plateau_slice]
         pc_plat = pc[plateau_slice]
         mean_pc_bar = float(np.mean(pc_plat))
         peak_pc_bar = float(np.max(pc))

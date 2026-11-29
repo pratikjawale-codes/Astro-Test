@@ -324,7 +324,6 @@ def test_channel_staleness_watchdog():
 def test_csv_replay_source_reconciliation(tmp_path: Path):
     """Verify CSV replay produces identical MeasurementRecord objects matching original recorded run."""
     csv_file = tmp_path / "replay_test.csv"
-    now = datetime(2026, 11, 20, 14, 0, 0, tzinfo=timezone.utc)
 
     # Generate synthetic sequence to record
     sim = DeterministicSimulator(seed=100)

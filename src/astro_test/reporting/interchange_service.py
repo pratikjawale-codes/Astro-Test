@@ -56,7 +56,6 @@ class FileInterchangeService:
         if not records:
             raise ValueError(f"Run '{run_id}' contains zero measurement records.")
 
-        channels = self.repository.get_channels(run_id)
         ch_ids = sorted(list({r.channel_id for r in records}))
 
         if fmt_str in ("ASAM_MDF4", "MDF4", "MF4"):

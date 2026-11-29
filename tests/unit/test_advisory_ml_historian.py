@@ -574,7 +574,6 @@ def test_telemetry_coordinator_historian_integration(repo: TelemetryRepository):
 def test_pdf_report_includes_section15_governance(sample_runs_with_measurements, tmp_path: Path):
     """Verifies generated PDF includes Master Specification Section 15 governance notice."""
     repo, run_train, run_test = sample_runs_with_measurements
-    historian = HistorianService(repository=repo)
 
     # Ingest an advisory ML evaluation record into repository for run_test
     metrics = MLEvaluationMetrics(

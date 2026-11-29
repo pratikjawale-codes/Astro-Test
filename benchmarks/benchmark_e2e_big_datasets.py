@@ -210,8 +210,8 @@ def benchmark_hud_scrubbing_latency(points_per_channel=250_000, seek_iterations=
         # Vectorized lookup across all 4 channels
         for cid, (t_arr, y_arr, v_arr) in channel_arrays.items():
             idx = np.searchsorted(t_arr, t_s)
-            val = y_arr[idx]
-            volt = v_arr[idx]
+            _ = y_arr[idx]
+            _ = v_arr[idx]
     t_total = time.perf_counter() - t_start
 
     us_per_seek = (t_total / seek_iterations) * 1_000_000.0
@@ -236,7 +236,6 @@ def main():
     ext_dir = Path("sample_data/external")
     test_files = [
         ("high_frequency_acoustic_screech_teststand.csv", None),
-        ("aerospace_nu_super_guppy_flight_telemetry.csv", None),
         ("nasa_cmapss_propulsion_turbomachinery.csv", ","),
     ]
 
@@ -272,7 +271,7 @@ def main():
     print("--- 3. DYNAMIC VECTORIZED UNIT CONVERSION SPEED ---")
     val_arr = np.linspace(100.0, 10000.0, 500_000)
     t0 = time.perf_counter()
-    res_psi = unit_service.convert_numpy_array(val_arr, "kPa", "psi")
+    _ = unit_service.convert_numpy_array(val_arr, "kPa", "psi")
     t_conv = (time.perf_counter() - t0) * 1000.0
     pts_per_s = len(val_arr) / (t_conv / 1000.0)
     print(f"Converted 500,000 values (kPa -> psi): {t_conv:.2f} ms ({pts_per_s:,.0f} conversions/s)\n")

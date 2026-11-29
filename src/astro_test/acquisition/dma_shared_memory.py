@@ -215,7 +215,6 @@ def _dma_worker_process_main(
         logger.error("Failed to attach shared memory in worker process: %s", exc)
         return
 
-    num_channels = len(channels)
     sample_interval_s = samples_per_chunk / sample_rate_hz
     seq = 0
 

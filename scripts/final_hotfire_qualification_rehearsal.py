@@ -183,7 +183,6 @@ def run_qualification_rehearsal() -> dict:
     summary = sink.close()
 
     assert summary.total_samples == 50000
-    rate = summary.total_samples / max(summary.duration_seconds, 1e-4)
     print(f"  ✓ Direct Binary Stream Sink: 50,000 samples persisted across 2 channels with ZERO sample drops (File: {summary.file_path.name}, Size: {summary.file_size_bytes} bytes).")
     rehearsal_results["samples_written"] = summary.total_samples
     rehearsal_results["dropped_samples"] = 0
@@ -337,7 +336,7 @@ def run_qualification_rehearsal() -> dict:
     assert prod_db.exists(), f"Production DB not found at {prod_db}"
     
     prod_mgr = DatabaseManager(db_path=prod_db)
-    prod_repo = TelemetryRepository(db_manager=prod_mgr)
+    TelemetryRepository(db_manager=prod_mgr)
     
     # Inspect all operational tables
     with prod_mgr.transaction() as cur:

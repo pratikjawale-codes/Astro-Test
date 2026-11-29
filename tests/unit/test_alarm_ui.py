@@ -323,7 +323,6 @@ def test_coordinator_stream_and_alarm_trigger(qapp: QApplication, tmp_path: Path
     run_id = coordinator.start_new_run("Alarm E2E Test", "Test Lead")
 
     # Feed samples exceeding CH-001 HIGH-WARN threshold (7500 kPa)
-    t_start = datetime(2026, 11, 18, 14, 0, 0, tzinfo=timezone.utc)
     s1 = _make_sample("CH-001", 7600.0, ts=datetime(2026, 11, 18, 14, 0, 0, 0, tzinfo=timezone.utc), seq=1, run_id=run_id)
     s2 = _make_sample("CH-001", 7650.0, ts=datetime(2026, 11, 18, 14, 0, 0, 150000, tzinfo=timezone.utc), seq=2, run_id=run_id)
 

@@ -109,7 +109,6 @@ def test_workspace_manager_lifecycle(tmp_path: Path):
     # 1. Initial state: seeded defaults
     workspaces = mgr.list_workspaces()
     assert len(workspaces) >= 3
-    initial_ids = {ws.workspace_id for ws in workspaces}
 
     # 2. Create and save new workspace
     new_ws = WorkspaceConfig(

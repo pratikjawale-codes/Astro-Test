@@ -1,7 +1,7 @@
 # ASTRO-TEST Software Failure Mode and Effects Analysis (FMEA)
 
 **Document ID:** `FMEA-ASTRO-001`  
-**Revision:** 1.0.0-RELEASE  
+**Revision:** 0.1.0 (Prototype)  
 **Effective Date:** 23 November 2026  
 **Governing Standard:** NASA-STD-8719.13C (Software Safety), MIL-STD-1629A, ISO 26262 / ARP4761 Guidelines  
 **System Classification:** Class B Safety-Critical Rocket Test Stand Supervisory Software  

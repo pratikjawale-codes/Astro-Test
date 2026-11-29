@@ -29,7 +29,7 @@ def get_git_commit_hash() -> str:
         )
         if res.returncode == 0:
             return res.stdout.strip()
-    except Exception as exc:
+    except (subprocess.SubprocessError, OSError) as exc:
         logger.warning("Failed to resolve git commit hash: %s", exc, exc_info=True)
     return "UNKNOWN"
 

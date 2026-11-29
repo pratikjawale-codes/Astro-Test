@@ -164,7 +164,6 @@ class TestCalibrationServiceSEN04:
         assert "MISSING" in missing_reason
 
         # 3. Calculation with expired certificate is blocked
-        now = datetime.now(timezone.utc)
         expired_cert = CalibrationRecordContract(
             calibration_id="CAL-OLD",
             sensor_id="SENSOR-OLD-PT",

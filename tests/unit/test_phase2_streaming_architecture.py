@@ -113,9 +113,7 @@ def test_p2_1_multi_megasample_throughput_benchmark():
         p95_latency = float(np.percentile(latencies_ms, 95))
 
         # Close and seal container
-        t_close_start = time.perf_counter()
         summary = sink.close()
-        t_close_duration = time.perf_counter() - t_close_start
 
         assert summary.total_samples == num_channels * chunk_size * total_batches
         assert Path(summary.file_path).exists()

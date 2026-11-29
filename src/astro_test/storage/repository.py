@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -332,7 +333,7 @@ class TelemetryRepository:
                 snap_dict["archived_source_path"] = run.archived_source_path
             if snap_dict:
                 cfg_snap_str = json.dumps(snap_dict)
-        except Exception as exc:
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
             logger.warning("Failed to serialize config_snapshot_json for run %s: %s", run.run_id, exc, exc_info=True)
 
         with self.db.transaction() as cur:
@@ -417,7 +418,7 @@ class TelemetryRepository:
                     src_hashes = snap.get("source_file_hashes", [])
                     src_path = snap.get("source_file_path")
                     archived_path = snap.get("archived_source_path")
-            except Exception as exc:
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
                 logger.warning("Failed to parse config_snapshot_json for run %s: %s", row["run_id"], exc, exc_info=True)
 
         is_degraded = bool(row["is_degraded"]) if "is_degraded" in row.keys() else False
@@ -464,8 +465,8 @@ class TelemetryRepository:
                         src_hashes = snap.get("source_file_hashes", [])
                         src_path = snap.get("source_file_path")
                         archived_path = snap.get("archived_source_path")
-                except Exception:
-                    pass
+                except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                    logger.warning("Failed to parse config_snapshot_json for run %s: %s", row["run_id"], exc, exc_info=True)
             is_degraded = bool(row["is_degraded"]) if "is_degraded" in row.keys() else False
             queue_drops = int(row["queue_drops"]) if "queue_drops" in row.keys() else 0
             results.append(
@@ -931,13 +932,15 @@ class TelemetryRepository:
             qflags_raw = row["quality_flags"] if "quality_flags" in row_keys else "[]"
             try:
                 qflags_list = [QualityFlag(q) for q in json.loads(qflags_raw)] if qflags_raw else []
-            except Exception:
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                logger.warning("Failed to parse quality_flags for run %s: %s", row["run_id"], exc, exc_info=True)
                 qflags_list = []
 
             seq_orig_raw = row["sequence_origin"] if "sequence_origin" in row_keys else "ADAPTER"
             try:
                 seq_origin = SequenceOrigin(seq_orig_raw)
-            except Exception:
+            except (TypeError, ValueError) as exc:
+                logger.warning("Invalid sequence_origin %r for run %s: %s", seq_orig_raw, row["run_id"], exc, exc_info=True)
                 seq_origin = SequenceOrigin.ADAPTER
 
             rec = MeasurementRecord(
@@ -1600,8 +1603,8 @@ class TelemetryRepository:
                     reason=f"Created verified online database backup at {p.name}",
                 )
             )
-        except Exception as exc:
-            logger.warning("Could not log audit event for database backup: %s", exc)
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            logger.warning("Could not log audit event for database backup: %s", exc, exc_info=True)
         return p
 
     def restore_database(self, src_path: Path | str, actor: str = "SYSTEM_ADMIN") -> bool:
@@ -1618,8 +1621,8 @@ class TelemetryRepository:
                     reason=f"Restored database from verified backup {Path(src_path).name}",
                 )
             )
-        except Exception as exc:
-            logger.warning("Could not log audit event for database restore: %s", exc)
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            logger.warning("Could not log audit event for database restore: %s", exc, exc_info=True)
         return res
 
     # -------------------------------------------------------------------------

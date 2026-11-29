@@ -686,7 +686,6 @@ class SensorRecalibrationDialog(QDialog):
 
     def _load_5pt_preset(self) -> None:
         """Loads a realistic 5-point pressure calibration bench dataset."""
-        unit = self._active_sensor_data.get("unit", "kPa")
         fs = self._active_sensor_data.get("full_scale", 1000.0)
         pts = [
             (0.000, 0.0),

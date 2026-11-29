@@ -68,7 +68,7 @@ def check_physical_driver_presence() -> tuple[bool, str]:
     dll_candidates = ["nicaiu.dll", "nicai_utf8.dll"]
     for dll_name in dll_candidates:
         try:
-            handle = ctypes.windll.LoadLibrary(dll_name)
+            ctypes.windll.LoadLibrary(dll_name)
             return True, f"Found {dll_name} in Windows library search path"
         except (FileNotFoundError, OSError):
             continue

@@ -1297,14 +1297,11 @@ class PDFReportGenerator:
         )
         reviewer_name = "________________________________"
         signoff_status = "PENDING PEER REVIEW"
-        review_date_val = gen_timestamp.strftime("%Y-%m-%d")
 
         if run_review:
             reviewer_name = f"{run_review.reviewer} [SIGN-OFF CONFIRMED]"
             status_val = run_review.review_status.value if hasattr(run_review.review_status, "value") else str(run_review.review_status)
             signoff_status = f"{status_val} ({run_review.quality_rating})"
-            if getattr(run_review, "reviewed_at_utc", None):
-                review_date_val = str(run_review.reviewed_at_utc)[:10]
 
         signoff_rows = [
             [

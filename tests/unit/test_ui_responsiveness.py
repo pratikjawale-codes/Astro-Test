@@ -336,7 +336,7 @@ def test_shutdown_persistence_failure_reporting(qapp: QApplication, tmp_path: Pa
     reported_errors: list[str] = []
     coordinator.persistence_error_occurred.connect(lambda err: reported_errors.append(err))
 
-    run_id = coordinator.start_new_run(run_name="Shutdown Failure Test", operator="Lead Engineer")
+    coordinator.start_new_run(run_name="Shutdown Failure Test", operator="Lead Engineer")
 
     # Artificially simulate pending unwritten batches in StorageWorker
     with coordinator.storage_worker._flush_condition:
@@ -750,7 +750,7 @@ def test_report_generation_ui_thread_isolation(qapp: QApplication, tmp_path: Pat
     QCoreApplication.processEvents()
 
     assert len(worker_thread_ids) == 1
-    assert worker_thread_ids[0] != main_thread_thread_id if False else worker_thread_ids[0] != main_thread_id, (
+    assert worker_thread_ids[0] != main_thread_id, (
         "ReportWorker must execute on a dedicated background thread"
     )
     assert out_pdf.exists()

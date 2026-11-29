@@ -58,14 +58,14 @@ class NIDaqmxSource(BaseAcquisitionSource):
         """Connects adapter to target chassis and configures channels."""
         try:
             self._status = SourceStatus.CONNECTING
-            conn_info = self.adapter.connect(self.device_id)
+            self.adapter.connect(self.device_id)
 
             # Apply default 5-module channel configuration
             input_cfg = InputConfiguration(
                 sample_rate_hz=self.sample_rate_hz,
                 samples_per_channel=self.samples_per_chunk,
             )
-            applied = self.adapter.configure_input_channels(input_cfg)
+            self.adapter.configure_input_channels(input_cfg)
 
             # Build channel_configs dictionary for IngestionPipeline & TelemetryCoordinator
             self.channel_configs.clear()

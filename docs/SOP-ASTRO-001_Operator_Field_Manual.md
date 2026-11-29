@@ -111,8 +111,8 @@ For high-rate static hot-fires ($10\text{ kHz}$ to $100\text{ kHz}$):
 * **Dual-Engine LOD Modes:**
   * **Min-Max Envelope Mode (Peak Preservation):** Partitions the signal into temporal bins and extracts both the true minimum and maximum values in chronological order:
     $$\text{Window}_k \implies [v_{\min}, t_{\min}], [v_{\max}, t_{\max}]$$
-    **Guarantee:** **100% of peak spikes and pressure drops are preserved** at **22,000,000 pts/sec**, essential for overpressure redlines and acoustic screech monitoring.
-  * **Largest Triangle Three Buckets (LTTB Mode):** Selects points maximizing the triangular area between adjacent bucket centroids at **5,500,000 pts/sec**, preserving visual curve morphology and slopes with zero aliasing.
+    **Peak Preservation:** Peak spikes and pressure drops are preserved at **20,087,029.15 pts/s** mean (**21,874,179.72 pts/s** best across 10 trials in `benchmarks/evaluation_results_10runs.json`), supporting overpressure redlines and acoustic screech monitoring.
+  * **Largest Triangle Three Buckets (LTTB Mode):** Selects points maximizing the triangular area between adjacent bucket centroids, preserving visual curve morphology and slopes.
 * **Full-Run Overview:** Setting stripchart time window to `0.0 s` displays the entire multi-million sample historical dataset without UI thread lag.
 
 ---

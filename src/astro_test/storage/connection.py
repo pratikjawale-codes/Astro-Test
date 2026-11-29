@@ -240,5 +240,5 @@ class DatabaseManager:
             try:
                 self._conn.close()
                 logger.info("Database connection closed: %s", self.db_path)
-            except Exception as exc:
-                logger.warning("Error closing database: %s", exc)
+            except sqlite3.Error as exc:
+                logger.warning("Error closing database: %s", exc, exc_info=True)

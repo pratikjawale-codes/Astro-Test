@@ -482,7 +482,7 @@ def test_concurrent_multi_reader_writer_resilience(tmp_path: Path):
     def reader_loop(reader_idx: int):
         while not stop_reading.is_set():
             try:
-                cnt = repo.get_sample_count(run_id)
+                _ = repo.get_sample_count(run_id)
                 _ = repo.get_channels(run_id)
                 read_counts[reader_idx] += 1
                 time.sleep(0.005)

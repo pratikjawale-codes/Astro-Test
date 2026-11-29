@@ -144,8 +144,8 @@ class PlcHeartbeatEmitter:
         if self._socket:
             try:
                 self._socket.close()
-            except Exception:
-                pass
+            except OSError as exc:
+                logger.warning("Error closing PLC heartbeat emitter socket: %s", exc, exc_info=True)
             self._socket = None
         logger.info("PlcHeartbeatEmitter stopped. Total packets emitted: %d", self._total_emitted)
 
@@ -168,8 +168,8 @@ class PlcHeartbeatEmitter:
                 try:
                     self._socket.sendto(data, (self.target_host, self.target_port))
                     self._total_emitted += 1
-                except Exception as exc:
-                    logger.debug("Heartbeat UDP send error: %s", exc)
+                except OSError as exc:
+                    logger.warning("Heartbeat UDP send error: %s", exc)
 
             spent = time.perf_counter() - t0
             sleep_time = self.interval_s - spent
@@ -240,8 +240,8 @@ class SafetyPlcWatchdog:
         if self._socket:
             try:
                 self._socket.close()
-            except Exception:
-                pass
+            except OSError as exc:
+                logger.warning("Error closing PLC heartbeat emitter socket: %s", exc, exc_info=True)
             self._socket = None
 
     def _monitor_loop(self) -> None:
@@ -257,7 +257,7 @@ class SafetyPlcWatchdog:
                     self._packets_received += 1
             except socket.timeout:
                 pass
-            except Exception as exc:
+            except (OSError, ValueError, struct.error) as exc:
                 with self._lock:
                     self._crc_errors += 1
                 logger.warning("PLC watchdog packet parse error: %s", exc)
@@ -278,4 +278,4 @@ class SafetyPlcWatchdog:
                             try:
                                 self.on_abort_callback(self._abort_reason)
                             except Exception as exc:
-                                logger.error("Error in PLC abort callback: %s", exc)
+                                logger.error("Error in PLC abort callback: %s", exc, exc_info=True)

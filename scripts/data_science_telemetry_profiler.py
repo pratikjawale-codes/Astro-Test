@@ -100,7 +100,6 @@ def run_deep_profiling(csv_path: Path) -> dict:
 
     # Hotfire steady-state mask (5.5s to 14.5s)
     hotfire_mask = (time_s >= 5.5) & (time_s <= 14.5)
-    t_hf = time_s[hotfire_mask]
     pc_hf = pc_kpa[hotfire_mask]
     thrust_hf = thrust_kn[hotfire_mask]
     vib_hf = vib_g[hotfire_mask]
@@ -123,7 +122,6 @@ def run_deep_profiling(csv_path: Path) -> dict:
 
     # Water-hammer cutoff pulse (15.0s to 15.3s)
     cutoff_mask = (time_s >= 15.0) & (time_s <= 15.3)
-    t_cut = time_s[cutoff_mask]
     pc_cut = pc_kpa[cutoff_mask]
     peak_hammer_kpa = np.max(pc_cut) - 101.325
 

@@ -31,7 +31,6 @@ def test_4channel_high_throughput_plotting(qapp: QApplication):
     assert len(view.plot_widgets) == 4
 
     channels = ["CH-001", "CH-002", "CH-003", "CH-004"]
-    t_start = time.perf_counter()
 
     # Stream 100 samples per channel (400 samples total)
     for i in range(100):

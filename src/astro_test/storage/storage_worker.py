@@ -4,6 +4,7 @@ import collections
 import logging
 import math
 import queue
+import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -268,15 +269,15 @@ class StorageWorker:
         if hasattr(self.repository, "db_manager"):
             try:
                 self.repository.db_manager.checkpoint_wal("TRUNCATE")
-            except Exception as exc:
-                logger.debug("Error during stop WAL checkpoint: %s", exc)
+            except (sqlite3.Error, OSError) as exc:
+                logger.warning("Error during stop WAL checkpoint: %s", exc, exc_info=True)
 
         self._stop_event.set()
         # Wake worker loop if idle
         try:
             self._queue.put(None, timeout=0.1)
-        except (queue.Full, Exception):
-            pass
+        except queue.Full as exc:
+            logger.debug("Wake-up sentinel skipped; storage queue full: %s", exc)
 
         remaining = timeout - (time.monotonic() - start_time) if timeout else None
         if self._thread and remaining and remaining > 0:
@@ -382,8 +383,8 @@ class StorageWorker:
                     if self._batch_checkpoint_counter % 25 == 0 and hasattr(self.repository, "db_manager"):
                         try:
                             self.repository.db_manager.check_and_checkpoint_wal()
-                        except Exception as exc:
-                            logger.debug("Error during periodic WAL checkpoint check: %s", exc)
+                        except (sqlite3.Error, OSError) as exc:
+                            logger.warning("Error during periodic WAL checkpoint check: %s", exc, exc_info=True)
                 elif isinstance(batch, tuple) and batch[0] == "EVENT_INSERT":
                     _, event_rec, cb = batch
                     try:
@@ -392,7 +393,7 @@ class StorageWorker:
                             cb(True, None)
                     except Exception as exc:
                         self._write_errors += 1
-                        logger.error("Error inserting event %s in StorageWorker: %s", event_rec.event_id, exc)
+                        logger.error("Error inserting event %s in StorageWorker: %s", event_rec.event_id, exc, exc_info=True)
                         if cb:
                             cb(False, str(exc))
                 elif isinstance(batch, tuple) and batch[0] == "EVENT_UPDATE":
@@ -403,12 +404,12 @@ class StorageWorker:
                             cb(True, None)
                     except Exception as exc:
                         self._write_errors += 1
-                        logger.error("Error updating event %s in StorageWorker: %s", update_kwargs.get("event_id"), exc)
+                        logger.error("Error updating event %s in StorageWorker: %s", update_kwargs.get("event_id"), exc, exc_info=True)
                         if cb:
                             cb(False, str(exc))
             except Exception as exc:
                 self._write_errors += 1
-                logger.error("StorageWorker unhandled execution error: %s", exc)
+                logger.error("StorageWorker unhandled execution error: %s", exc, exc_info=True)
             finally:
                 if is_from_queue:
                     self._queue.task_done()

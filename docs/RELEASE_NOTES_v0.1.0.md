@@ -1,7 +1,7 @@
-# ASTRO-TEST Release Notes — Version 0.1.0 (Prototype; Docs Previously Labeled v2.5.0)
+# ASTRO-TEST Release Notes — Version 0.1.0 (Prototype)
 
 **Release Date:** 25 November 2026  
-**Document ID:** `REL-ASTRO-250`  
+**Document ID:** `REL-ASTRO-010`  
 **Classification:** Engineering Prototype Software (Not Certified or Accredited)  
 **Status:** Prototype; not certified or accredited (metrology workflows informed by ISO/IEC 17025 and GUM practices)
 
@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary
 
-ASTRO-TEST **v0.1.0 (prototype)** (documentation previously labeled v2.5.0) is a simulator-driven DAQ and telemetry monitoring prototype engineered to study rocket test-stand workflows. It includes universal ingestion, dual-engine level-of-detail downsampling, in-situ metrological zero-tare calibration with SHA-256 audit records, an interactive mission playback scrubber HUD, and 1-click Windows launchers.
+ASTRO-TEST **v0.1.0 (Prototype)** is a simulator-driven DAQ and telemetry monitoring prototype engineered to study rocket test-stand workflows. It includes universal ingestion, dual-engine level-of-detail downsampling, in-situ metrological zero-tare calibration with SHA-256 audit records, an interactive mission playback scrubber HUD, and 1-click Windows launchers.
 
 The prototype has been verified against its automated test suite, achieving **613 passed, 1 deselected (`@pytest.mark.perf`)** in the default `pytest` run (`614` total including the perf benchmark; `612 passed, 1 skipped, 1 deselected` on a fresh clone prior to `uv build --wheel`).
 
@@ -24,8 +24,8 @@ The prototype has been verified against its automated test suite, achieving **61
 * **Live Ingestion Matrix & Nyquist Safety Checking:** Displays a 10-row matrix preview checking for non-finite values (NaN, Inf) and monotonic time increments, issuing warnings when $f_{\text{Nyquist}} < 1000\text{ Hz}$ for high-frequency acoustic screech analysis.
 
 ### 2.2 Dual-Engine Level-of-Detail (LOD) Downsampling
-* **Min-Max Envelope Mode (Peak Preservation):** Partitions high-frequency telemetry ($10\text{ kHz} - 100\text{ kHz}$) into temporal windows and preserves true local minima and maxima chronologically. **Guarantees 100% peak and dip capture** for explosive transients and screech spikes at **22,051,106 points/second**.
-* **Largest Triangle Three Buckets (LTTB Mode):** Downsamples high-rate time series while preserving geometric waveform morphology, slopes, and curvature at **5,500,000 points/second**.
+* **Min-Max Envelope Mode (Peak Preservation):** Partitions high-frequency telemetry ($10\text{ kHz} - 100\text{ kHz}$) into temporal windows and preserves true local minima and maxima chronologically. Preserves peak maxima and minima in synthetic screech benchmarks at **20,087,029.15 pts/s** mean (**21,874,179.72 pts/s** best across 10 trials).
+* **Largest Triangle Three Buckets (LTTB Mode):** Downsamples high-rate time series while preserving visual waveform morphology, slopes, and curvature.
 * **Full-Run Overview (0.0 s Window):** Renders multi-million sample runs on live stripcharts with zero UI thread lag.
 
 ### 2.3 In-Situ Sensor Recalibration Assistant & Zero-Tare Ledger
@@ -35,7 +35,7 @@ The prototype has been verified against its automated test suite, achieving **61
 
 ### 2.4 Interactive Mission Playback Scrubber & Post-Test Event HUD
 * **10,000-Step Scrubber Slider:** Enables smooth scrubbing across test fire duration with instantaneous digital clock display ($T+ \text{MM:SS.sss}$).
-* **Sub-10 $\mu\text{s}$ Crosshair Alignment:** Vectorized binary search (`np.searchsorted`) aligns crosshairs across four stacked pyqtgraph stripcharts (Chamber Pressure, Nozzle Temperature, Turbopump Vibration, Fuel Manifold Pressure) in **8.67 microseconds**.
+* **Fast Crosshair Alignment:** Vectorized binary search (`np.searchsorted`) aligns crosshairs across four stacked pyqtgraph stripcharts (Chamber Pressure, Nozzle Temperature, Turbopump Vibration, Fuel Manifold Pressure) in **10.471 microseconds** mean (**8.632 microseconds** best).
 * **Automated Event & Anomaly Discovery:** Identifies and catalogues Ignition, Pressure Ramp, Steady Mainstage, Acoustic Screech Surges, and Engine Cutoff with 1-click timeline seeking.
 * **Live Rate-of-Change ($dP/dt$):** Displays instantaneous values and 50 ms numerical time derivatives.
 
@@ -59,19 +59,21 @@ The prototype has been verified against its automated test suite, achieving **61
 
 ---
 
-## 3. Empirical Qualification Benchmarks (5-Run Independent Trials)
+## 3. Empirical Benchmarks (10-Run Independent Trials)
 
-Tested on Windows 11 x64 across 5 independent trials with complete memory flushes between runs:
+Tested across 10 independent trials with garbage collection and memory flushes between runs:
 
-| # | Evaluation Metric | Dataset / Workload | 5-Run Mean | Best Trial Performance | Qualification Threshold | Safety Margin |
-| :-: | :--- | :--- | :-: | :-: | :-: | :-: |
-| **1** | **Ingestion Throughput** | NASA Turbomachinery (515,775 rows) | 53,103.6 rec/s | **53,353.6 rec/s** (9.67 s) | $\ge 20,000\text{ rec/s}$ | **+166.8%** |
-| **2** | **Min-Max LOD Decimation** | 500,000 raw samples $\to$ 2,000 points | 21,833,267 pts/s | **22,051,106 pts/s** (22.67 ms) | $\ge 5,000,000\text{ pts/s}$ | **+341.0%** |
-| **3** | **Vectorized Unit Conversion** | 500,000 samples affine (kPa $\to$ psi) | 205,045,463 conv/s | **211,631,253 conv/s** (2.36 ms) | $\ge 50,000,000\text{ conv/s}$ | **+323.3%** |
-| **4** | **SQLite WAL Batched Persistence**| 100,000 records committed in 5k chunks| 31,553.1 rec/s | **34,938.4 rec/s** (2.86 s) | $\ge 15,000\text{ rec/s}$ | **+132.9%** |
-| **5** | **Mission Playback Seek Latency** | 1,000,000 points loaded, 4 channels | 8.69 $\mu\text{s}$ / seek | **8.67 $\mu\text{s}$ / seek** (115,335 seeks/s) | $\le 100.0\ \mu\text{s}$ | **+1,053.4%** |
+**Benchmark Environment:** Windows 11 x64 (`10.0.26300`), AMD Ryzen 5 4600H (12 logical cores), 8 GB RAM (7.4 GB usable), Python 3.12.16.
 
-*All raw trial data recorded in `benchmarks/evaluation_results_5runs.json` (the optional presentation PDF output is local/gitignored).*
+| # | Evaluation Metric | Dataset / Workload | 10-Run Mean | Best Trial Performance |
+| :-: | :--- | :--- | :-: | :-: |
+| **1** | **Ingestion Throughput** | NASA C-MAPSS Simulated Turbofan (515,775 records, 25 ch) | 52,462.00 rec/s (std 1,753.84) | **53,932.84 rec/s** (9.56 s) |
+| **2** | **Min-Max LOD Decimation** | Acoustic Screech Array (500,000 raw samples $\to$ 2,000 pts) | 20,087,029.15 pts/s (29.47 ms) | **21,874,179.72 pts/s** (22.86 ms) |
+| **3** | **Vectorized Unit Conversion** | Pressure Array (500,000 samples, kPa $\to$ psi) | 196,415,516.12 conv/s (2.57 ms) | **212,386,373.46 conv/s** (2.35 ms) |
+| **4** | **SQLite WAL Batched Persistence** | Batched Telemetry (100,000 records in 5k chunks) | 25,457.66 rec/s (4.02 s) | **34,146.18 rec/s** (2.93 s) |
+| **5** | **Mission Playback Seek Latency** | Synchronized 4-Channel HUD (1,000,000 pts, 1,000 seeks) | 10.471 $\mu\text{s}$ / seek (107,372.51 seeks/s) | **8.632 $\mu\text{s}$ / seek** (115,845.32 seeks/s) |
+
+*All raw trial data recorded in `benchmarks/evaluation_results_10runs.json` (the optional presentation PDF output is local/gitignored).*
 
 ---
 
@@ -84,7 +86,7 @@ New test module `tests/unit/test_worst_case_scenarios.py` validates resilience u
 4. `test_worst_case_scrubber_out_of_bounds_and_empty`: Empty datasets, extreme seeks ($T-1000$s, $T+50,000$s), 500 rapid seeks -> clamped safely with zero index errors.
 5. `test_worst_case_database_persistence_resilience`: Closed/dropped SQLite database cleanly raises `sqlite3.ProgrammingError` without thread crashes.
 
-**Total Test Count:** **613 / 613 default tests PASSED (plus 1 `@pytest.mark.perf` test = 614 total)**.
+**Total Test Count:** **612 passed, 1 skipped on a fresh clone (613 passed after `uv build --wheel`), plus 1 deselected `@pytest.mark.perf` test = 614 total**.
 
 ---
 

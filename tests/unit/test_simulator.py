@@ -217,7 +217,6 @@ def test_fault_delayed_samples_holds_and_bursts():
     # Find the held sample that was delayed
     delayed_items = [r for r in ch1_burst if (r.receive_timestamp - r.source_timestamp).total_seconds() >= 0.49]
     assert len(delayed_items) >= 1
-    delayed_item = delayed_items[0]
     assert delayed_items[0].sequence_number < ch1_burst[0].sequence_number
 
 

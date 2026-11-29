@@ -376,8 +376,8 @@ def test_concurrent_writers_and_readers_wal_mode(tmp_path: Path):
             while not stop_event.is_set():
                 # Perform concurrent reads
                 cnt = repo.get_sample_count(run_id)
-                stats = repo.get_channel_summary_stats(run_id, "CH-001")
-                events = repo.get_events_for_run(run_id)
+                _ = repo.get_channel_summary_stats(run_id, "CH-001")
+                _ = repo.get_events_for_run(run_id)
                 read_counts.append(cnt)
                 time.sleep(0.008)
         except Exception as exc:

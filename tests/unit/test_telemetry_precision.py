@@ -596,7 +596,7 @@ def test_admin_restore_db_blocked_during_active_run(qtbot, tmp_path: Path) -> No
     qtbot.addWidget(admin_view)
 
     # Start a run so coordinator is active
-    run_id = coordinator.start_new_run(run_name="Guard Run", operator="Guard-Op")
+    coordinator.start_new_run(run_name="Guard Run", operator="Guard-Op")
     assert coordinator._active_run is not None
     assert coordinator._active_run.status == RunState.RUNNING
 
