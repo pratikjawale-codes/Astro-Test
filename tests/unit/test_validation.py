@@ -216,3 +216,20 @@ def test_hotfire_demo_datasets_100_percent_nominal_quality():
         assert ve.total_ingested > 0
         assert ve.total_valid == ve.total_ingested, f"Defects in {csv_rel}: {ve.channel_defect_counts}"
         src.disconnect()
+
+
+def test_validation_duplicate_timestamp_warning(base_record: MeasurementRecord, channel_config: ChannelConfig, caplog):
+    """Verify duplicate source timestamps on a channel increment duplicate_timestamp_count and log a warning."""
+    import logging
+
+    validator = ValidationEngine()
+    with caplog.at_level(logging.WARNING, logger="astro_test.validation.validation_engine"):
+        validator.validate_record(base_record, channel_config)
+        dup_rec = base_record.model_copy(update={"sequence_number": 2, "engineering_value": 51.0})
+        validator.validate_record(dup_rec, channel_config)
+
+    assert validator.duplicate_timestamp_count == 1
+    assert any("Duplicate timestamp detected" in msg for msg in caplog.messages)
+
+    validator.reset()
+    assert validator.duplicate_timestamp_count == 0

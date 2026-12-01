@@ -267,3 +267,36 @@ def test_mdf4_error_bounds(mdf_dir: Path):
         Mdf4Interchange.preview_file(corrupt_mf4)
     with pytest.raises(ValueError, match="Invalid or corrupted ASAM MDF4"):
         Mdf4Interchange.import_file(corrupt_mf4)
+
+
+def test_mdf4_import_local_timezone_ist_normalized_to_utc(mdf_dir: Path):
+    """Verify MDF4 files recorded with non-UTC local timezones (e.g. IST +05:30) import cleanly in UTC."""
+    import asammdf
+    import numpy as np
+
+    ist_tz = timezone(timedelta(hours=5, minutes=30), name="IST")
+    ist_start = datetime(2026, 12, 1, 14, 30, 0, tzinfo=ist_tz)
+    expected_utc_start = ist_start.astimezone(timezone.utc)
+
+    mdf_path = mdf_dir / "ist_local_time.mf4"
+    mdf = asammdf.MDF(version="4.10")
+    mdf.header.start_time = ist_start
+    sig = asammdf.Signal(
+        samples=np.array([101.3, 102.5, 103.8], dtype=np.float64),
+        timestamps=np.array([0.0, 0.1, 0.2], dtype=np.float64),
+        name="PT_CHAMBER",
+        unit="bar",
+    )
+    mdf.append(sig)
+    mdf.save(mdf_path, overwrite=True)
+    mdf.close()
+
+    preview = Mdf4Interchange.preview_file(mdf_path)
+    assert preview.channel_count == 1
+
+    records, channels, loss_report = Mdf4Interchange.import_file(mdf_path)
+    assert len(records) == 3
+    assert len(channels) == 1
+    assert records[0].source_timestamp == expected_utc_start
+    assert records[0].source_timestamp.utcoffset() == timedelta(0)
+    assert loss_report.metadata_snapshot.get("timezone_converted_from") is not None

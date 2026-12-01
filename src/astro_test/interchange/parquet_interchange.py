@@ -6,7 +6,7 @@ Standards: Apache Parquet columnar storage format with PyArrow backend.
 """
 
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from enum import Enum
 import hashlib
 import json
@@ -24,9 +24,25 @@ from astro_test.contracts.channel import ChannelConfig
 from astro_test.contracts.interchange import InterchangeLossReport
 from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
 from astro_test.contracts.quality_status import QualityStatus
+from astro_test.interchange.csv_importer import CsvImporter
 from astro_test.storage.repository import TelemetryRepository
 
 logger = logging.getLogger("astro_test.interchange.parquet")
+
+_PARQUET_TIME_COLUMN_NAMES = (
+    "timestamp_ns",
+    "source_timestamp_ns",
+    "source_timestamp",
+    "timestamp",
+    "time_s",
+    "time_sec",
+    "time_seconds",
+    "elapsed_s",
+    "elapsed_time",
+    "rel_time",
+    "datetime",
+    "time",
+)
 
 
 class ParquetLayout(str, Enum):
@@ -293,6 +309,25 @@ class ParquetInterchange:
 
         return result
 
+    @staticmethod
+    def _find_time_column(col_names: list[str]) -> Optional[str]:
+        """Finds the timestamp/time column in a wide Parquet table (case-insensitive)."""
+        lower_map = {c.strip().lower(): c for c in col_names}
+        for cand in _PARQUET_TIME_COLUMN_NAMES:
+            if cand in lower_map:
+                return lower_map[cand]
+        return None
+
+    @staticmethod
+    def _parse_schema_channels_metadata(metadata: dict | None) -> dict[str, dict]:
+        if not metadata or b"channels_json" not in metadata:
+            return {}
+        try:
+            parsed = json.loads(metadata[b"channels_json"].decode("utf-8"))
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
+
     @classmethod
     def preview_file(cls, file_path: Path | str) -> ParquetImportPreview:
         """Inspects an external Parquet file metadata and layout without reading full data."""
@@ -324,7 +359,8 @@ class ParquetInterchange:
                     pass
         else:
             detected_layout = ParquetLayout.WIDE
-            ch_detected = [c for c in col_names if c not in ("timestamp_ns", "Time", "timestamp", "time")]
+            ts_col = cls._find_time_column(col_names)
+            ch_detected = [c for c in col_names if c != ts_col]
 
         sw_ver = None
         created_at = None
@@ -464,28 +500,39 @@ class ParquetInterchange:
             fields_transformed.append("unpivoted_wide_parquet_columns_to_tall_records")
             pydict = table.to_pydict()
             row_count = table.num_rows
+            schema_ch_meta = cls._parse_schema_channels_metadata(table.schema.metadata)
 
-            ts_col = "timestamp_ns"
-            if ts_col not in pydict:
-                for candidate in ["Time", "timestamp", "time", "TIME"]:
-                    if candidate in pydict:
-                        ts_col = candidate
-                        break
-
-            if ts_col in pydict:
+            ts_col = cls._find_time_column(col_names)
+            anchor_utc = datetime.now(timezone.utc)
+            if ts_col and ts_col in pydict:
                 timestamps = pydict[ts_col]
             else:
-                timestamps = [int(datetime.now(timezone.utc).timestamp() * 1e9) + (i * 10_000_000) for i in range(row_count)]
+                timestamps = [int(anchor_utc.timestamp() * 1e9) + (i * 10_000_000) for i in range(row_count)]
 
             channel_cols = [c for c in col_names if c != ts_col]
             for ch_id in channel_cols:
-                if ch_id not in existing_channels:
+                meta_entry = schema_ch_meta.get(ch_id, {})
+                meta_unit = (meta_entry.get("engineering_unit") or meta_entry.get("unit")) if isinstance(meta_entry, dict) else None
+                if meta_unit:
+                    eng_unit = str(meta_unit)
+                    raw_unit = str(meta_entry.get("raw_unit") or eng_unit)
+                    qty_str = str(meta_entry.get("quantity") or CsvImporter._infer_quantity_from_unit(eng_unit))
+                    ch_label = str(meta_entry.get("label") or meta_entry.get("name") or f"Imported Parquet {ch_id}")
+                else:
+                    eng_unit = CsvImporter._extract_unit_for_channel(ch_id, ch_id)
+                    raw_unit = "unit unknown" if eng_unit == "unit unknown" else eng_unit
+                    qty_str = CsvImporter._infer_quantity_from_unit(eng_unit)
+                    ch_label = f"Imported Parquet {ch_id}"
+
+                if ch_id in existing_channels:
+                    ch_cfg = existing_channels[ch_id]
+                else:
                     ch_cfg = ChannelConfig(
                         channel_id=ch_id,
-                        label=f"Imported Parquet {ch_id}",
-                        quantity="Voltage",
-                        raw_unit="V",
-                        engineering_unit="V",
+                        label=ch_label,
+                        quantity=qty_str,
+                        raw_unit=raw_unit,
+                        engineering_unit=eng_unit,
                         expected_rate_hz=100.0,
                         min_range=-1_000_000_000.0,
                         max_range=1_000_000_000.0,
@@ -508,15 +555,32 @@ class ParquetInterchange:
                         existing_channels[ch_id] = ch_cfg
 
                 col_data = pydict[ch_id]
+                eff_eng_unit = ch_cfg.engineering_unit
+                eff_raw_unit = ch_cfg.raw_unit
                 for idx in range(row_count):
                     v = col_data[idx]
                     val = float(v) if v is not None and np.isfinite(v) else np.nan
                     ts_val = timestamps[idx]
-                    if isinstance(ts_val, float):
-                        ts_sec = ts_val
+                    if isinstance(ts_val, datetime):
+                        ts_dt = ts_val.replace(tzinfo=timezone.utc) if ts_val.tzinfo is None else ts_val.astimezone(timezone.utc)
+                    elif isinstance(ts_val, (int, np.integer)):
+                        ts_num = int(ts_val)
+                        if abs(ts_num) >= 1_000_000_000_000_000:
+                            ts_dt = datetime.fromtimestamp(ts_num / 1_000_000_000.0, tz=timezone.utc)
+                        elif abs(ts_num) >= 1_000_000_000_000:
+                            ts_dt = datetime.fromtimestamp(ts_num / 1_000.0, tz=timezone.utc)
+                        elif abs(ts_num) >= 900_000_000:
+                            ts_dt = datetime.fromtimestamp(float(ts_num), tz=timezone.utc)
+                        else:
+                            ts_dt = anchor_utc + timedelta(seconds=float(ts_num))
+                    elif isinstance(ts_val, (float, np.floating)):
+                        ts_f = float(ts_val)
+                        if abs(ts_f) >= 900_000_000.0:
+                            ts_dt = datetime.fromtimestamp(ts_f, tz=timezone.utc)
+                        else:
+                            ts_dt = anchor_utc + timedelta(seconds=ts_f)
                     else:
-                        ts_sec = ts_val / 1_000_000_000.0
-                    ts_dt = datetime.fromtimestamp(ts_sec, tz=timezone.utc)
+                        ts_dt = anchor_utc + timedelta(milliseconds=idx * 10)
 
                     rec = MeasurementRecord(
                         run_id=actual_run_id,
@@ -525,9 +589,9 @@ class ParquetInterchange:
                         source_timestamp=ts_dt,
                         receive_timestamp=ts_dt,
                         raw_value=val if np.isfinite(val) else 0.0,
-                        raw_unit="V",
+                        raw_unit=eff_raw_unit,
                         engineering_value=val,
-                        engineering_unit="V",
+                        engineering_unit=eff_eng_unit,
                         quality_status=QualityStatus.GOOD if np.isfinite(val) else QualityStatus.NON_FINITE,
                         sequence_origin=SequenceOrigin.IMPORT,
                         acquisition_source="APACHE_PARQUET_IMPORT",

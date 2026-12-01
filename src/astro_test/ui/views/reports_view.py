@@ -587,7 +587,20 @@ class ReportsView(QWidget):
             QMessageBox.warning(self, "No Run Selected", "Please select a test run to generate reports or export data.")
             return
 
-        operator = self.txt_operator.text().strip() or "Test Operator"
+        raw_operator = self.txt_operator.text().strip()
+        generic_names = {"", "test operator", "operator", "lead test director", "unknown", "unspecified operator"}
+        is_signed_pdf = task_type.upper() == "PDF" and self.chk_sign_pdf.isChecked()
+        if is_signed_pdf and raw_operator.lower() in generic_names:
+            msg = "Enter your real full name in Operator / Author before generating a signed PDF report."
+            self.lbl_status.setText(f"✕ {msg}")
+            self.lbl_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+            self.txt_operator.setFocus()
+            if not getattr(self, "_suppress_dialogs_for_test", False):
+                QMessageBox.warning(self, "Signer Identity Required", msg)
+            return
+
+        import getpass
+        operator = raw_operator or getpass.getuser() or "Unspecified Operator"
         title = self.txt_title.text().strip() or "ASTRO-TEST Telemetry Report"
         custom_path_str = self.txt_custom_path.text().strip()
         custom_path = Path(custom_path_str) if custom_path_str else None

@@ -1,5 +1,6 @@
 """Telemetry Ingestion Validation Engine."""
 
+import logging
 import math
 import time
 from collections import deque
@@ -10,6 +11,8 @@ from astro_test.contracts.channel import ChannelConfig
 from astro_test.contracts.measurement import MeasurementRecord
 from astro_test.contracts.quality_status import QualityStatus
 from astro_test.validation.validation_policy import ValidationPolicy
+
+logger = logging.getLogger(__name__)
 
 
 class ValidationEngine:
@@ -31,6 +34,7 @@ class ValidationEngine:
         self.total_defective = 0
         self.total_missing_sequences = 0
         self.total_duplicate_sequences = 0
+        self.duplicate_timestamp_count = 0
         self.channel_sample_counts: dict[str, int] = {}
         self.channel_defect_counts: dict[str, int] = {}
 
@@ -45,6 +49,7 @@ class ValidationEngine:
         self.total_defective = 0
         self.total_missing_sequences = 0
         self.total_duplicate_sequences = 0
+        self.duplicate_timestamp_count = 0
         self.channel_sample_counts.clear()
         self.channel_defect_counts.clear()
 
@@ -128,11 +133,19 @@ class ValidationEngine:
         if latency > self.policy.max_latency_seconds:
             flags |= QualityStatus.STALE_DROPOUT
 
-        # Out-of-order timestamp arrival
+        # Out-of-order / duplicate timestamp arrival
         if cid in self._last_source_ts:
             last_ts = self._last_source_ts[cid]
             if current_ts < last_ts:
                 flags |= QualityStatus.OUT_OF_ORDER
+            elif current_ts == last_ts:
+                self.duplicate_timestamp_count += 1
+                logger.warning(
+                    "Duplicate timestamp detected on channel '%s' at %s (count=%d).",
+                    cid,
+                    current_ts.isoformat(),
+                    self.duplicate_timestamp_count,
+                )
         self._last_source_ts[cid] = current_ts
         self._last_receive_time[cid] = time.time()
 

@@ -325,11 +325,16 @@ class Mdf4Interchange:
             existing_channels = {c.channel_id: c for c in repo.get_channels(actual_run_id)}
 
         try:
+            tz_converted_from: Optional[str] = None
             if hasattr(mdf.header, "start_time") and mdf.header.start_time:
                 st = mdf.header.start_time
                 if st.tzinfo is None:
-                    st = st.replace(tzinfo=timezone.utc)
-                start_dt = st
+                    start_dt = st.replace(tzinfo=timezone.utc)
+                else:
+                    offset = st.utcoffset()
+                    if offset is not None and offset.total_seconds() != 0:
+                        tz_converted_from = st.tzname() or str(offset)
+                    start_dt = st.astimezone(timezone.utc)
             else:
                 start_dt = datetime.now(timezone.utc)
 
@@ -421,6 +426,7 @@ class Mdf4Interchange:
             metadata_snapshot={
                 "mdf_version": mdf.version,
                 "auto_registered_channels": len(channels_detected),
+                "timezone_converted_from": tz_converted_from,
             },
         )
 

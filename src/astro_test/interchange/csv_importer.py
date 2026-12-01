@@ -6,6 +6,7 @@ Solves:
 - GAP-02: SQLite foreign key failures on external unregistered channel names.
 """
 
+from collections.abc import Iterator, Sequence
 import csv
 from datetime import datetime, timezone, timedelta, tzinfo
 import hashlib
@@ -15,18 +16,130 @@ from pathlib import Path
 import re
 from typing import Any
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from astro_test.contracts.channel import ChannelConfig
 from astro_test.contracts.interchange import InterchangeLossReport
 from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
 from astro_test.contracts.quality_status import QualityFlag, QualityStatus
-from astro_test.analytics.channel_router import ChannelRole, ChannelRouter
 
 logger = logging.getLogger("astro_test.interchange.csv_importer")
 
 MAX_CSV_FILE_SIZE_BYTES: int = 500 * 1024 * 1024  # 500 MB safety limit
 MAX_CSV_ROW_COUNT: int = 1_000_000                # 1,000,000 rows (10 lakh rows)
+
+_ROW_FLAG_SYNTHETIC = 1
+_ROW_FLAG_OUT_OF_ORDER = 2
+_CELL_FLAG_MISSING = 1
+_CELL_FLAG_NON_FINITE = 2
+
+
+class WideCsvLazyDataset(Sequence[MeasurementRecord]):
+    """
+    Memory-compact columnar sequence of wide-CSV MeasurementRecords.
+    Stores numeric values and quality bitmasks in contiguous NumPy arrays (~100x smaller
+    than 1.77M Pydantic objects) and materializes MeasurementRecord instances on demand.
+    """
+
+    def __init__(
+        self,
+        run_id: str,
+        channel_ids: list[str],
+        sensor_ids: list[str],
+        channel_units: list[str],
+        row_timestamps: list[datetime],
+        row_receive_timestamps: list[datetime],
+        row_flags_mask: np.ndarray,
+        values_matrix: np.ndarray,
+        status_matrix: np.ndarray,
+        cell_flag_matrix: np.ndarray,
+    ) -> None:
+        self.run_id = run_id
+        self.channel_ids = channel_ids
+        self.sensor_ids = sensor_ids
+        self.channel_units = channel_units
+        self.row_timestamps = row_timestamps
+        self.row_receive_timestamps = row_receive_timestamps
+        self.row_flags_mask = row_flags_mask
+        self.values_matrix = values_matrix
+        self.status_matrix = status_matrix
+        self.cell_flag_matrix = cell_flag_matrix
+        self._n_rows = len(row_timestamps)
+        self._n_cols = len(channel_ids)
+
+    def __len__(self) -> int:
+        return self._n_rows * self._n_cols
+
+    def _build_record(self, row_idx: int, col_idx: int) -> MeasurementRecord:
+        ch_flags: list[QualityFlag] = []
+        r_mask = int(self.row_flags_mask[row_idx])
+        if r_mask & _ROW_FLAG_SYNTHETIC:
+            ch_flags.append(QualityFlag.SYNTHETIC_ORIGIN)
+        if r_mask & _ROW_FLAG_OUT_OF_ORDER:
+            ch_flags.append(QualityFlag.OUT_OF_ORDER)
+        c_flag = int(self.cell_flag_matrix[row_idx, col_idx])
+        if c_flag == _CELL_FLAG_MISSING:
+            ch_flags.append(QualityFlag.MISSING_SAMPLE)
+        elif c_flag == _CELL_FLAG_NON_FINITE:
+            ch_flags.append(QualityFlag.NON_FINITE)
+
+        val = float(self.values_matrix[row_idx, col_idx])
+        ts_utc = self.row_timestamps[row_idx]
+        rx_utc = self.row_receive_timestamps[row_idx]
+        return MeasurementRecord.model_construct(
+            run_id=self.run_id,
+            channel_id=self.channel_ids[col_idx],
+            sensor_id=self.sensor_ids[col_idx],
+            sequence_number=row_idx,
+            source_timestamp=ts_utc,
+            receive_timestamp=rx_utc,
+            raw_value=val,
+            raw_unit="unit unknown" if self.channel_units[col_idx] == "unit unknown" else "V",
+            engineering_value=val,
+            engineering_unit=self.channel_units[col_idx],
+            quality_status=int(self.status_matrix[row_idx, col_idx]),
+            quality_flags=ch_flags,
+            calibration_version="1.0.0",
+            acquisition_source="CSV_WIDE_IMPORT",
+            sequence_origin=SequenceOrigin.IMPORT,
+            schema_version="2.0.0",
+        )
+
+    def __getitem__(self, index: int | slice) -> Any:
+        total = len(self)
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(total))]
+        if index < 0:
+            index += total
+        if index < 0 or index >= total:
+            raise IndexError("WideCsvLazyDataset index out of range")
+        row_idx, col_idx = divmod(index, self._n_cols)
+        return self._build_record(row_idx, col_idx)
+
+    def __iter__(self) -> Iterator[MeasurementRecord]:
+        for r in range(self._n_rows):
+            for c in range(self._n_cols):
+                yield self._build_record(r, c)
+
+    @property
+    def all_cells_non_finite_or_missing(self) -> bool:
+        if self._n_rows == 0 or self._n_cols == 0:
+            return True
+        return bool((self.cell_flag_matrix != 0).all())
+
+    @property
+    def unique_timestamp_count(self) -> int:
+        return len(set(self.row_timestamps))
+
+    def clear(self) -> None:
+        self.row_timestamps = []
+        self.row_receive_timestamps = []
+        self.row_flags_mask = np.empty(0, dtype=np.uint8)
+        self.values_matrix = np.empty((0, 0), dtype=np.float64)
+        self.status_matrix = np.empty((0, 0), dtype=np.uint32)
+        self.cell_flag_matrix = np.empty((0, 0), dtype=np.uint8)
+        self._n_rows = 0
 
 
 class CsvFormatProfile(BaseModel):
@@ -270,17 +383,7 @@ class CsvImporter:
             if candidate in cls.KNOWN_ENGINEERING_UNITS:
                 return candidate.replace("degc", "°C")
 
-        role = ChannelRouter.classify_channel(clean_h)
-        if role == ChannelRole.PRESSURE:
-            return "bar"
-        if role == ChannelRole.TEMPERATURE:
-            return "°C"
-        if role == ChannelRole.VIBRATION:
-            return "g"
-        if role == ChannelRole.THRUST_FLOW:
-            lower_h = clean_h.lower()
-            return "kN" if ("thrust" in lower_h or "force" in lower_h or "fz" in lower_h) else "kg/s"
-        return "V"
+        return "unit unknown"
 
     @classmethod
     def _resolve_tall_columns(
@@ -869,6 +972,10 @@ class CsvImporter:
             ch_idx = cleaned_fieldnames.index(profile.tall_channel_column) if profile.tall_channel_column in cleaned_fieldnames else -1
             val_idx = cleaned_fieldnames.index(profile.tall_value_column) if profile.tall_value_column in cleaned_fieldnames else -1
             unit_idx = cleaned_fieldnames.index(profile.tall_unit_column) if profile.tall_unit_column in cleaned_fieldnames else -1
+            seen_ts_by_channel: dict[str, set[float]] = {}
+            dup_ts_count = 0
+            first_dup_row: int | None = None
+            saw_relative_numeric_ts = False
 
             for row in row_iterator:
                 if not row or all(c.strip() == "" for c in row):
@@ -895,19 +1002,37 @@ class CsvImporter:
                 if 0 <= ts_idx < len(padded_row):
                     raw_ts = padded_row[ts_idx].strip()
                     if raw_ts:
+                        ts_key: float | None = None
                         try:
                             num_t = cls._parse_float(raw_ts, profile.decimal_separator)
                             cls._numeric_time_to_utc(
                                 num_t, profile.time_scale_to_seconds, profile.time_is_epoch, preview_anchor
                             )
+                            ts_key = num_t
+                            if not profile.time_is_epoch and abs(num_t) < 9e8:
+                                saw_relative_numeric_ts = True
                         except ValueError:
                             try:
-                                cls._parse_iso_datetime(raw_ts)
+                                dt_t = cls._parse_iso_datetime(raw_ts)
+                                ts_key = dt_t.timestamp()
                             except Exception:
                                 if len(unparseable_errors) < 10:
                                     unparseable_errors.append(
                                         f"Row {total_rows}: invalid timestamp '{raw_ts}'."
                                     )
+                        if ts_key is not None:
+                            ts_scope = (
+                                padded_row[ch_idx].strip()
+                                if (not profile.is_wide and 0 <= ch_idx < len(padded_row) and padded_row[ch_idx].strip())
+                                else "__wide__"
+                            )
+                            scope_seen = seen_ts_by_channel.setdefault(ts_scope, set())
+                            if ts_key in scope_seen:
+                                dup_ts_count += 1
+                                if first_dup_row is None:
+                                    first_dup_row = total_rows
+                            else:
+                                scope_seen.add(ts_key)
 
                 if profile.is_wide:
                     for c_idx, ch_key in zip(profile.channel_column_indices, profile.channel_columns):
@@ -962,7 +1087,7 @@ class CsvImporter:
                             cid_val = ChannelAliasManager.resolve_channel(cid_val, alias_map)
                         eng_val = padded_row[val_idx].strip() if 0 <= val_idx < len(padded_row) else ""
                         ts_val = padded_row[ts_idx].strip() if 0 <= ts_idx < len(padded_row) else ""
-                        u_val = padded_row[unit_idx].strip() if 0 <= unit_idx < len(padded_row) else tall_channel_units.get(cid_val, "V")
+                        u_val = padded_row[unit_idx].strip() if 0 <= unit_idx < len(padded_row) else tall_channel_units.get(cid_val, "unit unknown")
                         row_dict.setdefault("channel_id", cid_val)
                         row_dict.setdefault("sequence_number", total_rows - 1)
                         row_dict.setdefault("source_timestamp", ts_val)
@@ -984,11 +1109,20 @@ class CsvImporter:
 
         if unparseable_errors:
             warnings.extend(unparseable_errors)
+        if dup_ts_count > 0:
+            warnings.append(
+                f"Duplicate timestamp warning: {dup_ts_count} duplicate timestamp(s) detected (first at row {first_dup_row})."
+            )
+        if saw_relative_numeric_ts and not profile.is_synthetic_timestamp:
+            warnings.append(
+                f"Relative timestamps detected (column '{profile.timestamp_column}'); "
+                f"start time is anchored to today's current UTC clock ({preview_anchor.strftime('%Y-%m-%d %H:%M:%S UTC')})."
+            )
 
         # Build detected channel descriptors
         detected_channels = []
         for ch in effective_channels:
-            unit_val = profile.channel_units.get(ch, tall_channel_units.get(ch, "V"))
+            unit_val = profile.channel_units.get(ch, tall_channel_units.get(ch, "unit unknown"))
             detected_channels.append({
                 "channel_id": ch,
                 "label": ch.replace("_", " ").title(),
@@ -1025,6 +1159,30 @@ class CsvImporter:
         Unpivots a wide-format CSV into normalized MeasurementRecord instances
         and generates associated ChannelConfig objects and an InterchangeLossReport.
         """
+        lazy_ds, channel_configs, loss_report = cls.unpivot_wide_csv_lazy(
+            file_path=file_path,
+            profile=profile,
+            run_id=run_id,
+            start_time=start_time,
+            fill_strategy=fill_strategy,
+            alias_map=alias_map,
+        )
+        return list(lazy_ds), channel_configs, loss_report
+
+    @classmethod
+    def unpivot_wide_csv_lazy(
+        cls,
+        file_path: Path | str,
+        profile: CsvFormatProfile | None = None,
+        run_id: str | None = None,
+        start_time: datetime | None = None,
+        fill_strategy: str = "sample_and_hold",
+        alias_map: dict[str, str] | None = None,
+    ) -> tuple[WideCsvLazyDataset, list[ChannelConfig], InterchangeLossReport]:
+        """
+        Memory-compact wide CSV unpivoting returning a lazy NumPy-backed sequence
+        (avoids multi-gigabyte Pydantic object allocation on large multi-channel files).
+        """
         path = Path(file_path)
         if profile is None:
             profile = cls.detect_format(path, alias_map=alias_map)
@@ -1036,45 +1194,56 @@ class CsvImporter:
         effective_run_id = run_id or f"RUN-{path.stem.upper()}"
         anchor_utc = start_time or datetime.now(timezone.utc)
 
-        records: list[MeasurementRecord] = []
         warnings: list[str] = []
-
         if profile.nyquist_warning:
             warnings.append(profile.nyquist_warning)
         if profile.preamble_lines:
             warnings.append(f"Ignored {len(profile.preamble_lines)} metadata/preamble line(s).")
 
-        # Create ChannelConfig for each wide column
         channel_configs: list[ChannelConfig] = []
-        for ch_key in profile.channel_columns:
-            eng_unit = profile.channel_units.get(ch_key, "V")
+        channel_ids = list(profile.channel_columns)
+        sensor_ids = [f"SENSOR_{ch}" for ch in channel_ids]
+        channel_units = [profile.channel_units.get(ch, "unit unknown") for ch in channel_ids]
+        for ch_key, s_id, eng_unit in zip(channel_ids, sensor_ids, channel_units):
             qty = cls._infer_quantity_from_unit(eng_unit)
-            cfg = ChannelConfig(
-                channel_id=ch_key,
-                label=ch_key.replace("_", " ").title(),
-                quantity=qty,
-                raw_unit="V",
-                engineering_unit=eng_unit,
-                expected_rate_hz=profile.estimated_sample_rate_hz or 100.0,
-                min_range=-1_000_000_000.0,
-                max_range=1_000_000_000.0,
-                sensor_id=f"SENSOR_{ch_key}",
-                source_adapter="CSV_WIDE_IMPORT",
-                calibration_version="1.0.0",
-                is_synthetic=False,
+            channel_configs.append(
+                ChannelConfig(
+                    channel_id=ch_key,
+                    label=ch_key.replace("_", " ").title(),
+                    quantity=qty,
+                    raw_unit="unit unknown" if eng_unit == "unit unknown" else "V",
+                    engineering_unit=eng_unit,
+                    expected_rate_hz=profile.estimated_sample_rate_hz or 100.0,
+                    min_range=-1_000_000_000.0,
+                    max_range=1_000_000_000.0,
+                    sensor_id=s_id,
+                    source_adapter="CSV_WIDE_IMPORT",
+                    calibration_version="1.0.0",
+                    is_synthetic=False,
+                )
             )
-            channel_configs.append(cfg)
 
-        channel_seq_counters: dict[str, int] = {ch: 0 for ch in profile.channel_columns}
-        sensor_ids: dict[str, str] = {ch: f"SENSOR_{ch}" for ch in profile.channel_columns}
-        channel_units: dict[str, str] = {ch: profile.channel_units.get(ch, "V") for ch in profile.channel_columns}
-        col_ch_pairs = list(zip(profile.channel_column_indices, profile.channel_columns))
-        last_valid_values: dict[str, float] = {}
+        n_cols = len(channel_ids)
+        col_indices = list(profile.channel_column_indices)
+        last_valid_values = [0.0] * n_cols
+        has_last_valid = [False] * n_cols
         missing_count = 0
         non_finite_count = 0
         previous_time_val: float | None = None
+        seen_times: set[float] = set()
+        dup_ts_count = 0
+        first_dup_row: int | None = None
         time_idx = profile.timestamp_column_index
         expected_len = len(profile.cleaned_headers)
+
+        row_timestamps: list[datetime] = []
+        row_receive_timestamps: list[datetime] = []
+        row_flags_list: list[int] = []
+
+        cap = 4096
+        values_mat = np.empty((cap, n_cols), dtype=np.float64)
+        status_mat = np.zeros((cap, n_cols), dtype=np.uint32)
+        cell_flag_mat = np.zeros((cap, n_cols), dtype=np.uint8)
 
         with open(path, "r", encoding=profile.encoding, newline="") as f:
             for _ in range(profile.header_row_index):
@@ -1099,31 +1268,43 @@ class CsvImporter:
                 if row[0].strip().startswith(("#", "//", "--", "/*")):
                     continue
 
-                row_counter += 1
-                if row_counter > MAX_CSV_ROW_COUNT:
+                if row_counter >= MAX_CSV_ROW_COUNT:
                     warnings.append(f"Reached row limit of {MAX_CSV_ROW_COUNT}; remainder skipped.")
                     break
 
-                # Pad ragged row to match profile cleaned headers count if needed
-                if len(row) < expected_len:
-                    padded_row = list(row)
-                    padded_row.extend([""] * (expected_len - len(padded_row)))
-                else:
-                    padded_row = row
+                if row_counter >= cap:
+                    new_cap = min(MAX_CSV_ROW_COUNT, cap * 2)
+                    if new_cap <= cap:
+                        new_cap = cap + 4096
+                    new_vals = np.empty((new_cap, n_cols), dtype=np.float64)
+                    new_vals[:cap] = values_mat
+                    values_mat = new_vals
 
-                # 1. Parse timestamp value (relative seconds/ms, Unix epoch ms/s/us/ns, or ISO) or generate synthetic clock
+                    new_stat = np.zeros((new_cap, n_cols), dtype=np.uint32)
+                    new_stat[:cap] = status_mat
+                    status_mat = new_stat
+
+                    new_cflg = np.zeros((new_cap, n_cols), dtype=np.uint8)
+                    new_cflg[:cap] = cell_flag_mat
+                    cell_flag_mat = new_cflg
+                    cap = new_cap
+
+                r_idx = row_counter
+                row_counter += 1
+                row_len = len(row)
+
                 sample_time_utc = anchor_utc
                 time_float: float | None = None
-                quality_flags = []
+                row_flag_mask = 0
 
                 if profile.is_synthetic_timestamp or time_idx < 0:
                     rate = profile.estimated_sample_rate_hz or 100.0
-                    elapsed_sec = (row_counter - 1) / rate
+                    elapsed_sec = r_idx / rate
                     sample_time_utc = anchor_utc + timedelta(seconds=elapsed_sec)
                     time_float = elapsed_sec
-                    quality_flags.append(QualityFlag.SYNTHETIC_ORIGIN)
+                    row_flag_mask |= _ROW_FLAG_SYNTHETIC
                 else:
-                    raw_time_str = padded_row[time_idx].strip() if time_idx < len(padded_row) else ""
+                    raw_time_str = row[time_idx].strip() if time_idx < row_len else ""
                     if raw_time_str:
                         try:
                             raw_num_t = cls._parse_float(raw_time_str, profile.decimal_separator)
@@ -1142,88 +1323,84 @@ class CsvImporter:
                                 warnings.append(f"Row {row_counter}: unparseable timestamp '{raw_time_str}', using elapsed step.")
                                 sample_time_utc = anchor_utc + timedelta(milliseconds=row_counter * 10)
 
-                # Check monotonicity of time
+                base_status = 0
                 if time_float is not None and not profile.is_synthetic_timestamp:
+                    if time_float in seen_times:
+                        dup_ts_count += 1
+                        if first_dup_row is None:
+                            first_dup_row = row_counter
+                    else:
+                        seen_times.add(time_float)
                     if previous_time_val is not None and time_float < previous_time_val:
-                        quality_flags.append(QualityFlag.OUT_OF_ORDER)
+                        row_flag_mask |= _ROW_FLAG_OUT_OF_ORDER
+                        base_status |= QualityStatus.OUT_OF_ORDER.value
                         warnings.append(f"Row {row_counter}: non-monotonic timestamp ({time_float} < {previous_time_val}).")
                     previous_time_val = time_float
 
-                # 2. Unpivot each channel in the row
-                now_receive = sample_time_utc + timedelta(milliseconds=1)
-                for col_idx, ch_key in col_ch_pairs:
-                    raw_val_str = padded_row[col_idx].strip() if col_idx < len(padded_row) else ""
+                row_timestamps.append(sample_time_utc)
+                row_receive_timestamps.append(sample_time_utc + timedelta(milliseconds=1))
+                row_flags_list.append(row_flag_mask)
 
-                    ch_flags = list(quality_flags) if quality_flags else []
+                dec_sep = profile.decimal_separator
+                for c_pos, col_idx in enumerate(col_indices):
+                    raw_val_str = row[col_idx].strip() if (col_idx < row_len and col_idx < expected_len) else ""
+                    if col_idx >= row_len:
+                        raw_val_str = ""
+
                     val = 0.0
-                    status_mask = 0
-                    if QualityFlag.OUT_OF_ORDER in ch_flags:
-                        status_mask |= QualityStatus.OUT_OF_ORDER.value
-
+                    status_mask = base_status
+                    c_flag = 0
                     is_missing = False
                     is_non_finite = False
 
-                    if raw_val_str == "" or raw_val_str.lower() in ("null", "none", "nil"):
+                    low_val = raw_val_str.lower()
+                    if raw_val_str == "" or low_val in ("null", "none", "nil"):
                         is_missing = True
                         missing_count += 1
-                        ch_flags.append(QualityFlag.MISSING_SAMPLE)
+                        c_flag = _CELL_FLAG_MISSING
                         status_mask |= QualityStatus.MISSING_SEQ.value
-                    elif raw_val_str.lower() in ("nan", "na", "n/a", "err", "error"):
+                    elif low_val in ("nan", "na", "n/a", "err", "error"):
                         is_non_finite = True
                         non_finite_count += 1
-                        ch_flags.append(QualityFlag.NON_FINITE)
+                        c_flag = _CELL_FLAG_NON_FINITE
                         status_mask |= QualityStatus.NON_FINITE.value
                     else:
                         try:
-                            parsed_val = cls._parse_float(raw_val_str, profile.decimal_separator)
+                            parsed_val = cls._parse_float(raw_val_str, dec_sep)
                             if math.isnan(parsed_val) or math.isinf(parsed_val):
                                 is_non_finite = True
                                 non_finite_count += 1
-                                ch_flags.append(QualityFlag.NON_FINITE)
+                                c_flag = _CELL_FLAG_NON_FINITE
                                 status_mask |= QualityStatus.NON_FINITE.value
                             else:
                                 val = parsed_val
-                                last_valid_values[ch_key] = val
+                                last_valid_values[c_pos] = val
+                                has_last_valid[c_pos] = True
                         except ValueError:
                             is_non_finite = True
                             non_finite_count += 1
-                            ch_flags.append(QualityFlag.NON_FINITE)
+                            c_flag = _CELL_FLAG_NON_FINITE
                             status_mask |= QualityStatus.NON_FINITE.value
-                            warnings.append(f"Row {row_counter}, {ch_key}: invalid numeric '{raw_val_str}'.")
+                            warnings.append(f"Row {row_counter}, {channel_ids[c_pos]}: invalid numeric '{raw_val_str}'.")
 
                     if is_missing or is_non_finite:
-                        if fill_strategy == "sample_and_hold" and ch_key in last_valid_values:
-                            val = last_valid_values[ch_key]
+                        if fill_strategy == "sample_and_hold" and has_last_valid[c_pos]:
+                            val = last_valid_values[c_pos]
                         else:
                             val = 0.0
 
-                    seq = channel_seq_counters[ch_key]
-                    channel_seq_counters[ch_key] = seq + 1
-
-                    rec = MeasurementRecord.model_construct(
-                        run_id=effective_run_id,
-                        channel_id=ch_key,
-                        sensor_id=sensor_ids[ch_key],
-                        sequence_number=seq,
-                        source_timestamp=sample_time_utc,
-                        receive_timestamp=now_receive,
-                        raw_value=val,
-                        raw_unit="V",
-                        engineering_value=val,
-                        engineering_unit=channel_units[ch_key],
-                        quality_status=status_mask,
-                        quality_flags=ch_flags,
-                        calibration_version="1.0.0",
-                        acquisition_source="CSV_WIDE_IMPORT",
-                        sequence_origin=SequenceOrigin.IMPORT,
-                        schema_version="2.0.0",
-                    )
-                    records.append(rec)
+                    values_mat[r_idx, c_pos] = val
+                    status_mat[r_idx, c_pos] = status_mask
+                    cell_flag_mat[r_idx, c_pos] = c_flag
 
         if missing_count > 0 or non_finite_count > 0:
             warnings.append(
                 f"Data quality mitigation applied ({fill_strategy}): "
                 f"{missing_count} missing cell(s), {non_finite_count} non-finite cell(s)."
+            )
+        if dup_ts_count > 0:
+            warnings.append(
+                f"Duplicate timestamp warning: {dup_ts_count} duplicate timestamp(s) detected (first at row {first_dup_row})."
             )
 
         has_data_loss = (
@@ -1232,12 +1409,26 @@ class CsvImporter:
             or any("non-monotonic" in w or "unparseable" in w or "truncated" in w for w in warnings)
         )
 
+        n_actual = len(row_timestamps)
+        lazy_ds = WideCsvLazyDataset(
+            run_id=effective_run_id,
+            channel_ids=channel_ids,
+            sensor_ids=sensor_ids,
+            channel_units=channel_units,
+            row_timestamps=row_timestamps,
+            row_receive_timestamps=row_receive_timestamps,
+            row_flags_mask=np.asarray(row_flags_list, dtype=np.uint8),
+            values_matrix=values_mat[:n_actual].copy() if n_actual < cap else values_mat,
+            status_matrix=status_mat[:n_actual].copy() if n_actual < cap else status_mat,
+            cell_flag_matrix=cell_flag_mat[:n_actual].copy() if n_actual < cap else cell_flag_mat,
+        )
+
         loss_report = InterchangeLossReport(
             operation="IMPORT",
             file_format="CSV_WIDE",
             source_file=path.name,
             source_file_sha256=file_sha256,
-            total_records_processed=len(records),
+            total_records_processed=len(lazy_ds),
             channels_detected=profile.channel_columns,
             fields_preserved=["timestamp", "channel_values", "units", "channel_names"],
             fields_transformed=[
@@ -1251,7 +1442,7 @@ class CsvImporter:
             is_lossless=not has_data_loss,
         )
 
-        return records, channel_configs, loss_report
+        return lazy_ds, channel_configs, loss_report
 
     @classmethod
     def load_tall_csv(
@@ -1491,7 +1682,7 @@ class CsvImporter:
 
         channel_configs: list[ChannelConfig] = []
         for ch_key in channel_seq_counters.keys():
-            eng_unit = channel_units.get(ch_key, "V")
+            eng_unit = channel_units.get(ch_key, "unit unknown")
             channel_configs.append(
                 ChannelConfig(
                     channel_id=ch_key,
@@ -1530,6 +1721,8 @@ class CsvImporter:
     def _infer_quantity_from_unit(unit_str: str) -> str:
         """Infers physical engineering quantity from standard unit strings."""
         u = unit_str.strip().lower()
+        if u in ("unit unknown", "unknown", ""):
+            return "Unknown"
         if u in ("bar", "kpa", "mpa", "pa", "psi", "atm", "torr"):
             return "Pressure"
         if u in ("°c", "c", "k", "degc", "f", "degf"):

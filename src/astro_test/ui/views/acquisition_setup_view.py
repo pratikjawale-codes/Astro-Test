@@ -974,7 +974,10 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         tot = info["total_rows"]
         self.lbl_rows.setText(f"Rows: {tot:,} (Pass - All Rows Validated)")
-        self.lbl_tz.setText(f"Timezone: Confirmed {tz_choice}")
+        if info.get("is_relative_time"):
+            self.lbl_tz.setText(f"Timezone: Relative Time → Anchored to Today's UTC Clock ({tz_choice})")
+        else:
+            self.lbl_tz.setText(f"Timezone: Confirmed {tz_choice}")
 
         # Render warnings (synthetic clock, Nyquist acoustic limits, preamble lines)
         warnings = info.get("validation_warnings", [])
@@ -1048,6 +1051,12 @@ class AcquisitionSetupView(BasePlaceholderView):
             return
 
         try:
+            if self._active_csv_source is not None:
+                try:
+                    self._active_csv_source.disconnect()
+                except Exception:
+                    pass
+                self._active_csv_source = None
             spd = float(self.combo_speed.currentData() or 1.0)
             csv_source = CsvReplaySource(
                 path_str,

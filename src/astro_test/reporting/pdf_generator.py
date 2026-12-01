@@ -249,10 +249,22 @@ class PDFReportGenerator:
         signer_desc = None
         if signing_private_key_hex:
             from astro_test.reporting.digital_signature import DigitalSignatureService
+            resolved_signer = (signer_name or config.operator or "").strip()
+            if not resolved_signer or resolved_signer.lower() in {
+                "test operator",
+                "operator",
+                "lead test director",
+                "unknown",
+                "unspecified operator",
+            }:
+                raise ValueError(
+                    "Cannot digitally sign report with a blank or generic signer identity "
+                    f"({resolved_signer!r}). Provide the signing engineer's full name."
+                )
             sig_rec = DigitalSignatureService.sign_pdf_bytes(
                 pdf_bytes=file_bytes,
                 private_key_hex=signing_private_key_hex,
-                signer_name=signer_name or config.operator or "Lead Test Director",
+                signer_name=resolved_signer,
                 signer_role=signer_role or "TEST_DIRECTOR",
             )
             sig_hex = sig_rec.signature_hex

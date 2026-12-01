@@ -140,12 +140,12 @@ def test_nyquist_acoustic_advisories(tmp_path: Path):
 
 
 def test_daq_timestamp_variations_and_smart_units(tmp_path):
-    """Verify detection of various DAQ time column names (ElapsedTime, RelTime, Scan_Index)
-    and smart inference of physical engineering units when unlabelled."""
+    """Verify detection of various DAQ time column names (ElapsedTime, RelTime, Scan_Index),
+    extraction of explicit header units, and 'unit unknown' when headers omit units."""
     csv_content = (
-        "ElapsedTime,PT_CHAMBER_101,TC_LOX_FEEDLINE,THRUST_AXIAL,VIB_PUMP_X,AUX_CHANNEL\n"
-        "0.0,75.4,-165.0,5200.0,12.5,28.0\n"
-        "0.01,75.5,-164.8,5210.0,12.6,28.1\n"
+        "ElapsedTime,PT_CHAMBER_101 [bar],TC_LOX_FEEDLINE (degC),THRUST_AXIAL,VIB_PUMP_X [g],AUX_CHANNEL\n"
+        "0.0,75.4,-165.0,2730.0,12.5,28.0\n"
+        "0.01,75.5,-164.8,2740.0,12.6,28.1\n"
     )
     file_path = tmp_path / "generic_daq_export.csv"
     file_path.write_text(csv_content)
@@ -154,9 +154,9 @@ def test_daq_timestamp_variations_and_smart_units(tmp_path):
     assert profile.timestamp_column == "ElapsedTime"
     assert profile.channel_units["PT_CHAMBER_101"] == "bar"
     assert profile.channel_units["TC_LOX_FEEDLINE"] == "°C"
-    assert profile.channel_units["THRUST_AXIAL"] == "kN"
+    assert profile.channel_units["THRUST_AXIAL"] == "unit unknown"
     assert profile.channel_units["VIB_PUMP_X"] == "g"
-    assert profile.channel_units["AUX_CHANNEL"] == "V"
+    assert profile.channel_units["AUX_CHANNEL"] == "unit unknown"
 
 
 def test_synthetic_clock_reconstruction_when_timeless(tmp_path):

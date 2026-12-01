@@ -1180,7 +1180,8 @@ def test_reports_view_ui_export_flow(qapp: QApplication, repo: TelemetryReposito
     view._suppress_dialogs_for_test = True
     view.set_coordinator(coord)
 
-    # Set custom destination so we write to tmp_path
+    # Set operator identity and custom destination so we write to tmp_path
+    view.txt_operator.setText("Elena Vance")
     target_pdf = tmp_path / "ui_flow_report.pdf"
     view.txt_custom_path.setText(str(target_pdf))
 
@@ -1295,5 +1296,56 @@ def test_reports_view_ed25519_signing_persistence_and_verification(
     target_pdf.write_bytes(bytes(tampered))
     assert view.verify_report_signature(m) is False
     assert "INVALID" in view.lbl_status.text() or "TAMPER" in view.lbl_status.text()
+
+    view.close()
+
+
+def test_signed_report_rejects_blank_or_generic_test_operator(
+    qapp,
+    tmp_path: Path,
+    populated_run: str,
+    repo: TelemetryRepository,
+):
+    """Verify signed PDF generation blocks blank or generic 'Test Operator' identities in UI and PDF generator."""
+    from astro_test.reporting.digital_signature import DigitalSignatureService
+    from astro_test.ui.views.reports_view import ReportsView
+
+    class _DummyCoord:
+        def __init__(self, r):
+            self.repository = r
+
+    view = ReportsView()
+    view._suppress_dialogs_for_test = True
+    view.set_coordinator(_DummyCoord(repo))
+    idx = view.cb_run.findData(populated_run)
+    assert idx >= 0
+    view.cb_run.setCurrentIndex(idx)
+    view.chk_sign_pdf.setChecked(True)
+
+    # 1. Blank operator name blocked
+    view.txt_operator.setText("")
+    view._start_export_task("PDF")
+    assert "full name" in view.lbl_status.text().lower()
+    assert getattr(view, "_worker", None) is None
+
+    # 2. Explicit generic 'Test Operator' blocked
+    view.txt_operator.setText("Test Operator")
+    view._start_export_task("PDF")
+    assert "full name" in view.lbl_status.text().lower()
+    assert getattr(view, "_worker", None) is None
+
+    # 3. Backend PDFReportGenerator guard also rejects generic signer
+    priv_hex, _ = DigitalSignatureService.generate_keypair()
+    gen = PDFReportGenerator(repo)
+    with pytest.raises(ValueError, match="generic signer identity"):
+        gen.generate_report(
+            run_id=populated_run,
+            config=ReportConfig(
+                run_id=populated_run,
+                operator="Test Operator",
+                output_path=tmp_path / "blocked_generic.pdf",
+            ),
+            signing_private_key_hex=priv_hex,
+        )
 
     view.close()

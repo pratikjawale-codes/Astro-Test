@@ -375,3 +375,41 @@ def test_coordinator_operations_and_acq_setup_reflect_real_clock_sync(tmp_path):
         assert "HOST LOCAL" in ops.lbl_tsn_health.text()
     finally:
         coord.close()
+
+
+def test_pps_terminal_without_measured_residual_does_not_claim_locked_or_40ns_jitter():
+    """Verify setting a PPS terminal name alone never fabricates LOCKED, hardware-sync, or 40 ns jitter."""
+    now_utc = datetime.now(timezone.utc)
+    hhmmss = now_utc.strftime("%H%M%S.00")
+    ddmmyy = now_utc.strftime("%d%m%y")
+    zda = format_nmea_sentence(f"GPZDA,{hhmmss},{now_utc.day:02d},{now_utc.month:02d},{now_utc.year},00,00")
+    rmc = format_nmea_sentence(f"GPRMC,{hhmmss},A,2836.0000,N,07712.0000,E,0.0,0.0,{ddmmyy},,,A")
+    gga = format_nmea_sentence(f"GPGGA,{hhmmss},2836.0000,N,07712.0000,E,2,11,0.8,215.0,M,0.0,M,,")
+
+    # 1. PPS terminal configured, but NO measured 1PPS edge residual provided
+    dec = GpsNmeaPpsDecoder(endpoint="COM4", pps_terminal="PFI0")
+    unmeasured = dec.evaluate_sentences([zda, rmc, gga], host_capture_utc=now_utc)
+    assert unmeasured.status == ClockSyncStatus.SYNCHRONIZED
+    assert unmeasured.is_hardware_synced is False
+    assert unmeasured.jitter_ns == 0.0
+    assert "1PPS unmeasured" in unmeasured.stratum_or_quality
+    assert "no 1PPS residual measured" in unmeasured.detail
+
+    # 2. Measured 1PPS residual + measured jitter -> LOCKED + hardware-synced with real jitter
+    measured = dec.evaluate_sentences(
+        [zda, rmc, gga],
+        host_capture_utc=now_utc,
+        pps_residual_ns=125.0,
+        pps_jitter_ns=18.5,
+    )
+    assert measured.status == ClockSyncStatus.LOCKED
+    assert measured.is_hardware_synced is True
+    assert measured.jitter_ns == pytest.approx(18.5)
+    assert "aligned to measured 1PPS on PFI0" in measured.detail
+
+    # 3. Unattached IRIG-B with NI reference clock configured must not claim hardware sync while UNAVAILABLE
+    svc = ClockSyncService()
+    svc.ni_reference_clock_source = "PXI_Clk10"
+    irig_wait = svc.probe_active_sync(ClockSyncProtocol.IRIG_B)
+    assert irig_wait.status == ClockSyncStatus.UNAVAILABLE
+    assert irig_wait.is_hardware_synced is False

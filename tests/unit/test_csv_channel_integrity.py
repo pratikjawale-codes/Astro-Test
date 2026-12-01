@@ -494,3 +494,144 @@ def test_bad_binary_html_all_nan_and_late_corrupt_files_rejected(temp_csv_dir: P
     prev_late = CsvImporter.preview(late_bad)
     assert prev_late.is_valid is False
     assert any("Row 121" in w and "invalid number" in w for w in prev_late.validation_warnings)
+
+
+def test_wide_csv_lazy_dataset_parity_and_low_memory(temp_csv_dir: Path):
+    """Verify WideCsvLazyDataset matches unpivot_wide_csv() output while freeing memory cleanly."""
+    from astro_test.interchange.csv_importer import WideCsvLazyDataset
+
+    wide_csv = temp_csv_dir / "wide_lazy.csv"
+    wide_csv.write_text(
+        "time_s,PT_101,TC_101\n"
+        "0.0,10.5,300.0\n"
+        "0.1,,NaN\n"
+        "0.2,12.0,305.5\n",
+        encoding="utf-8",
+    )
+    anchor = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
+    eager_recs, eager_cfgs, eager_rep = CsvImporter.unpivot_wide_csv(wide_csv, start_time=anchor)
+    lazy_ds, lazy_cfgs, lazy_rep = CsvImporter.unpivot_wide_csv_lazy(wide_csv, start_time=anchor)
+
+    assert isinstance(lazy_ds, WideCsvLazyDataset)
+    assert len(lazy_ds) == len(eager_recs) == 6
+    assert lazy_cfgs == eager_cfgs
+    assert lazy_rep.total_records_processed == eager_rep.total_records_processed == 6
+    assert lazy_ds.all_cells_non_finite_or_missing is False
+    assert lazy_ds.unique_timestamp_count == 3
+
+    for idx in range(len(eager_recs)):
+        assert lazy_ds[idx].channel_id == eager_recs[idx].channel_id
+        assert lazy_ds[idx].engineering_value == eager_recs[idx].engineering_value
+        assert lazy_ds[idx].quality_status == eager_recs[idx].quality_status
+        assert lazy_ds[idx].quality_flags == eager_recs[idx].quality_flags
+        assert lazy_ds[idx].source_timestamp == eager_recs[idx].source_timestamp
+
+    assert lazy_ds[-1].channel_id == eager_recs[-1].channel_id
+    assert len(lazy_ds[1:4]) == 3
+
+    src = CsvReplaySource(wide_csv, is_synthetic=False)
+    assert src.connect() is True
+    assert isinstance(src._rows, WideCsvLazyDataset)
+    assert len(src._rows) == 6
+    src.disconnect()
+    assert len(src._rows) == 0
+
+
+def test_duplicate_timestamps_emit_warnings_across_preview_import_and_replay(temp_csv_dir: Path):
+    """Verify duplicate timestamps are warned (never silently accepted) in wide and tall CSVs."""
+    # 1. Wide CSV with duplicate timestamp (0.1 vs 0.10)
+    wide_dup = temp_csv_dir / "wide_dup_ts.csv"
+    wide_dup.write_text(
+        "time_s,PT_101,TC_101\n"
+        "0.0,10.0,300.0\n"
+        "0.1,11.0,301.0\n"
+        "0.10,12.0,302.0\n"
+        "0.2,13.0,303.0\n",
+        encoding="utf-8",
+    )
+    prev_wide = CsvImporter.preview(wide_dup)
+    assert prev_wide.is_valid is True
+    assert any(
+        "Duplicate timestamp warning: 1 duplicate timestamp(s) detected (first at row 3)." in w
+        for w in prev_wide.validation_warnings
+    )
+
+    _, _, loss_wide = CsvImporter.unpivot_wide_csv_lazy(wide_dup)
+    assert any(
+        "Duplicate timestamp warning: 1 duplicate timestamp(s) detected (first at row 3)." in w
+        for w in loss_wide.validation_warnings
+    )
+
+    inspect_wide = CsvReplaySource.inspect_csv(wide_dup)
+    assert inspect_wide["valid"] is True
+    assert any(
+        "Duplicate timestamp warning: 1 duplicate timestamp(s) detected (first at row 3)." in w
+        for w in inspect_wide["validation_warnings"]
+    )
+
+    # 2. Strict-tall CSV: different channels sharing a timestamp should NOT warn; same channel SHOULD warn
+    tall_ok = temp_csv_dir / "tall_shared_ts_ok.csv"
+    tall_ok.write_text(
+        "run_id,channel_id,sensor_id,source_timestamp,receive_timestamp,sequence_number,raw_value,raw_unit,engineering_value,engineering_unit,quality_status\n"
+        "RUN1,PT_101,S1,2026-12-01T00:00:00Z,2026-12-01T00:00:00.001Z,1,10.0,bar,10.0,bar,0\n"
+        "RUN1,TC_101,S2,2026-12-01T00:00:00Z,2026-12-01T00:00:00.001Z,2,300.0,K,300.0,K,0\n",
+        encoding="utf-8",
+    )
+    inspect_tall_ok = CsvReplaySource.inspect_csv(tall_ok)
+    assert inspect_tall_ok["valid"] is True
+    assert inspect_tall_ok["validation_warnings"] == []
+
+    tall_dup = temp_csv_dir / "tall_dup_ts.csv"
+    tall_dup.write_text(
+        "run_id,channel_id,sensor_id,source_timestamp,receive_timestamp,sequence_number,raw_value,raw_unit,engineering_value,engineering_unit,quality_status\n"
+        "RUN1,PT_101,S1,2026-12-01T00:00:00Z,2026-12-01T00:00:00.001Z,1,10.0,bar,10.0,bar,0\n"
+        "RUN1,PT_101,S1,2026-12-01T00:00:00Z,2026-12-01T00:00:00.001Z,2,10.5,bar,10.5,bar,0\n",
+        encoding="utf-8",
+    )
+    inspect_tall_dup = CsvReplaySource.inspect_csv(tall_dup)
+    assert inspect_tall_dup["valid"] is True
+    assert any(
+        "Duplicate timestamp warning: 1 duplicate timestamp(s) detected (first at row 2)." in w
+        for w in inspect_tall_dup["validation_warnings"]
+    )
+
+
+def test_relative_time_csv_surfaces_today_clock_anchor_notice_on_screen(temp_csv_dir: Path):
+    """Verify relative-time CSVs explicitly inform the user that start time is anchored to today's UTC clock."""
+    import os
+    from PySide6.QtWidgets import QApplication
+    from astro_test.ui.views.acquisition_setup_view import AcquisitionSetupView
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    rel_csv = temp_csv_dir / "waterloo_relative.csv"
+    rel_csv.write_text(
+        "time,P_CC,Thrust\n"
+        "0,101.3,0.0\n"
+        "0.05,150.2,1200.5\n"
+        "0.1,210.4,2730.0\n",
+        encoding="utf-8",
+    )
+
+    prev = CsvImporter.preview(rel_csv)
+    assert prev.is_valid is True
+    assert any(
+        "Relative timestamps detected" in w and "anchored to today's current UTC clock" in w
+        for w in prev.validation_warnings
+    )
+
+    info = CsvReplaySource.inspect_csv(rel_csv)
+    assert info["valid"] is True
+    assert info["is_relative_time"] is True
+    assert any(
+        "Relative timestamps detected" in w and "anchored to today's current UTC clock" in w
+        for w in info["validation_warnings"]
+    )
+
+    view = AcquisitionSetupView()
+    view.csv_path_input.setText(str(rel_csv))
+    view._on_inspect_csv()
+    assert "Anchored to Today's UTC Clock" in view.lbl_tz.text()
+    assert "anchored to today's current UTC clock" in view.lbl_csv_warnings.text()

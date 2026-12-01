@@ -328,3 +328,49 @@ def test_parquet_error_bounds(parquet_dir: Path):
         ParquetInterchange.preview_file(corrupt_pq)
     with pytest.raises(ValueError, match="Invalid or corrupted Apache Parquet"):
         ParquetInterchange.import_file(corrupt_pq)
+
+
+def test_parquet_wide_time_s_excluded_and_units_applied(
+    parquet_dir: Path,
+    sample_records: list[MeasurementRecord],
+    sample_channels: list[ChannelConfig],
+):
+    """Verify wide Parquet excludes time_s from channels and preserves metadata / header units."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    ext_pq = parquet_dir / "external_time_s.parquet"
+    tbl = pa.table({
+        "time_s": pa.array([0.0, 0.05, 0.10], type=pa.float64()),
+        "PT_CHAMBER [bar]": pa.array([15.2, 22.4, 28.1], type=pa.float64()),
+        "Thrust_Raw": pa.array([100.0, 1500.0, 2730.0], type=pa.float64()),
+    })
+    pq.write_table(tbl, ext_pq)
+
+    prev = ParquetInterchange.preview_file(ext_pq)
+    assert "time_s" not in prev.channels_detected
+    assert prev.channels_detected == ["PT_CHAMBER [bar]", "Thrust_Raw"]
+
+    recs, cfgs, _ = ParquetInterchange.import_file(ext_pq)
+    cfg_by_id = {c.channel_id: c for c in cfgs}
+    assert "time_s" not in cfg_by_id
+    assert cfg_by_id["PT_CHAMBER [bar]"].engineering_unit == "bar"
+    assert cfg_by_id["Thrust_Raw"].engineering_unit == "unit unknown"
+    pt_recs = [r for r in recs if r.channel_id == "PT_CHAMBER [bar]"]
+    assert len(pt_recs) == 3
+    assert pt_recs[0].engineering_unit == "bar"
+    assert (pt_recs[2].source_timestamp - pt_recs[0].source_timestamp).total_seconds() == pytest.approx(0.10, abs=1e-6)
+
+    # Round-trip ASTRO-TEST wide export preserves schema metadata units
+    wide_export = parquet_dir / "astro_wide_units.parquet"
+    ParquetInterchange.export_records(
+        sample_records,
+        sample_channels,
+        wide_export,
+        config=ParquetExportConfig(layout=ParquetLayout.WIDE),
+    )
+    rt_recs, rt_cfgs, _ = ParquetInterchange.import_file(wide_export)
+    rt_cfg_map = {c.channel_id: c for c in rt_cfgs}
+    assert rt_cfg_map["CH_PRES_01"].engineering_unit == "bar"
+    assert rt_cfg_map["CH_TEMP_01"].engineering_unit == "degC"
+    assert any(r.channel_id == "CH_PRES_01" and r.engineering_unit == "bar" for r in rt_recs)

@@ -383,8 +383,9 @@ class GpsNmeaPpsDecoder:
         sentences: Sequence[str],
         host_capture_utc: datetime | None = None,
         pps_residual_ns: float | None = None,
+        pps_jitter_ns: float | None = None,
     ) -> ClockSyncSnapshot:
-        """Evaluates parsed NMEA timing against host clock (+ 1PPS hardware residual if attached)."""
+        """Evaluates parsed NMEA timing against host clock (+ measured 1PPS edge residual if available)."""
         parsed = self.parse_sentences(sentences)
         if parsed["valid_frames"] == 0:
             return ClockSyncSnapshot(
@@ -413,26 +414,38 @@ class GpsNmeaPpsDecoder:
         host_dt = (host_capture_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
         gps_dt: datetime = parsed["utc_dt"]
         coarse_offset_ns = (gps_dt - host_dt).total_seconds() * _NS_PER_SEC
-        eff_offset_ns = float(pps_residual_ns) if pps_residual_ns is not None else coarse_offset_ns
-        has_pps = bool(self.pps_terminal or pps_residual_ns is not None)
+        has_measured_pps = pps_residual_ns is not None
+        eff_offset_ns = float(pps_residual_ns) if has_measured_pps else coarse_offset_ns
+        is_pps_locked = has_measured_pps and abs(eff_offset_ns) < 50_000_000.0
+        measured_jitter_ns = float(pps_jitter_ns) if pps_jitter_ns is not None else 0.0
         clk_id = f"GPS:{self.endpoint}+{self.pps_terminal}" if self.pps_terminal else f"GPS:{self.endpoint}"
+
+        if is_pps_locked:
+            pps_desc = f" aligned to measured 1PPS on {self.pps_terminal}" if self.pps_terminal else " aligned to measured 1PPS"
+            stratum_suffix = " + 1PPS"
+        elif self.pps_terminal and not has_measured_pps:
+            pps_desc = f" (1PPS terminal '{self.pps_terminal}' configured; no 1PPS residual measured — NMEA coarse sync only)"
+            stratum_suffix = ", NMEA-only; 1PPS unmeasured"
+        elif has_measured_pps:
+            pps_desc = f" (1PPS residual {eff_offset_ns:+.1f} ns exceeds lock tolerance)"
+            stratum_suffix = ", 1PPS out-of-lock"
+        else:
+            pps_desc = ""
+            stratum_suffix = ""
 
         return ClockSyncSnapshot(
             protocol=ClockSyncProtocol.GPS_NMEA_PPS,
             clock_id=clk_id,
-            status=ClockSyncStatus.LOCKED if has_pps or abs(eff_offset_ns) < 50_000_000.0 else ClockSyncStatus.SYNCHRONIZED,
+            status=ClockSyncStatus.LOCKED if is_pps_locked else ClockSyncStatus.SYNCHRONIZED,
             is_synchronized=True,
-            is_hardware_synced=has_pps,
+            is_hardware_synced=is_pps_locked,
             offset_ns=eff_offset_ns,
             mean_delay_ns=0.0,
-            jitter_ns=40.0 if has_pps else 500_000.0,
+            jitter_ns=measured_jitter_ns,
             drift_ppm=0.0,
-            stratum_or_quality=f"Fix={parsed['fix_quality'] or 1} ({parsed['satellites']} sats{' + 1PPS' if has_pps else ''})",
+            stratum_or_quality=f"Fix={parsed['fix_quality'] or 1} ({parsed['satellites']} sats{stratum_suffix})",
             reference_source=self.pps_terminal or self.endpoint,
-            detail=(
-                f"GNSS NMEA UTC {gps_dt.isoformat()} verified ({parsed['satellites']} sats)"
-                f"{' aligned to 1PPS on ' + self.pps_terminal if self.pps_terminal else ''}."
-            ),
+            detail=f"GNSS NMEA UTC {gps_dt.isoformat()} verified ({parsed['satellites']} sats){pps_desc}.",
         )
 
     def probe_tcp_endpoint(self, host: str, port: int, timeout_s: float = 1.5) -> ClockSyncSnapshot:
@@ -739,12 +752,15 @@ class ClockSyncService:
         endpoint: str = "NMEA-STREAM",
         pps_terminal: str | None = None,
         pps_residual_ns: float | None = None,
+        pps_jitter_ns: float | None = None,
     ) -> ClockSyncSnapshot:
         self.protocol = ClockSyncProtocol.GPS_NMEA_PPS
         self.gps_endpoint = endpoint
         self.gps_pps_terminal = pps_terminal
         decoder = GpsNmeaPpsDecoder(endpoint=endpoint, pps_terminal=pps_terminal)
-        return self._publish(decoder.evaluate_sentences(sentences, pps_residual_ns=pps_residual_ns))
+        return self._publish(
+            decoder.evaluate_sentences(sentences, pps_residual_ns=pps_residual_ns, pps_jitter_ns=pps_jitter_ns)
+        )
 
     def apply_irig_b_frame(self, bits: Sequence[int], terminal: str = "PFI0") -> ClockSyncSnapshot:
         self.protocol = ClockSyncProtocol.IRIG_B
@@ -890,7 +906,7 @@ class ClockSyncService:
                     clock_id=f"IRIG-B:{self.irig_terminal}",
                     status=ClockSyncStatus.UNAVAILABLE,
                     is_synchronized=False,
-                    is_hardware_synced=bool(self.ni_reference_clock_source),
+                    is_hardware_synced=False,
                     stratum_or_quality="AWAITING_FRAME",
                     reference_source=self.irig_terminal,
                     detail=(

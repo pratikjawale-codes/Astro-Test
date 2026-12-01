@@ -163,6 +163,8 @@ class CsvReplaySource(BaseAcquisitionSource):
             logger.info("Computed SHA-256 for replay file %s: %s", self.csv_path.name, self.file_hash)
 
             try:
+                if hasattr(self._rows, "clear"):
+                    self._rows.clear()
                 self._rows = self._load_and_validate_csv()
                 self.row_count = len(self._rows)
                 self._samples_emitted = 0
@@ -249,10 +251,10 @@ class CsvReplaySource(BaseAcquisitionSource):
             )
         self.format_profile = profile
 
-        # 2. If wide format, execute wide unpivoting (GAP-01)
+        # 2. If wide format, execute memory-compact wide unpivoting (GAP-01)
         if profile.is_wide:
             effective_run_id = self.override_run_id or f"RUN-{self.csv_path.stem.upper()}"
-            records, channel_configs, loss_report = CsvImporter.unpivot_wide_csv(
+            records, channel_configs, loss_report = CsvImporter.unpivot_wide_csv_lazy(
                 self.csv_path,
                 profile=profile,
                 run_id=effective_run_id,
@@ -263,16 +265,13 @@ class CsvReplaySource(BaseAcquisitionSource):
             invalid_warnings = [w for w in loss_report.validation_warnings if "invalid numeric" in w]
             if invalid_warnings and (
                 len(invalid_warnings) / len(records) > 0.5
-                or all(
-                    (QualityFlag.NON_FINITE in r.quality_flags or QualityFlag.MISSING_SAMPLE in r.quality_flags)
-                    for r in records
-                )
+                or records.all_cells_non_finite_or_missing
             ):
                 raise ValueError(
                     f"Rejected '{self.csv_path.name}': {invalid_warnings[0]} (check delimiter or decimal separator)."
                 )
             unparseable_ts_warnings = [w for w in loss_report.validation_warnings if "unparseable timestamp" in w]
-            if unparseable_ts_warnings and len(unparseable_ts_warnings) >= len({r.source_timestamp for r in records}):
+            if unparseable_ts_warnings and len(unparseable_ts_warnings) >= records.unique_timestamp_count:
                 raise ValueError(
                     f"Rejected '{self.csv_path.name}': {unparseable_ts_warnings[0]}."
                 )
@@ -363,6 +362,7 @@ class CsvReplaySource(BaseAcquisitionSource):
                     "decimal_separator": profile.decimal_separator,
                     "delimiter": profile.delimiter,
                     "estimated_sample_rate_hz": profile.estimated_sample_rate_hz,
+                    "is_relative_time": any("Relative timestamps detected" in w for w in preview_obj.validation_warnings),
                     "validation_warnings": preview_obj.validation_warnings,
                 }
 
@@ -400,6 +400,10 @@ class CsvReplaySource(BaseAcquisitionSource):
                         "validation_warnings": preview_obj.validation_warnings,
                     }
 
+                seen_ts_by_channel: dict[str, set[float]] = {}
+                dup_ts_count = 0
+                first_dup_row: int | None = None
+
                 for row_idx, raw_row in enumerate(reader, start=1):
                     if not raw_row:
                         continue
@@ -424,11 +428,22 @@ class CsvReplaySource(BaseAcquisitionSource):
                             raise ValueError("Missing source_timestamp")
                         try:
                             num_src = CsvImporter._parse_float(src_str, profile.decimal_separator)
-                            CsvImporter._numeric_time_to_utc(
+                            src_dt, _ = CsvImporter._numeric_time_to_utc(
                                 num_src, profile.time_scale_to_seconds, profile.time_is_epoch, datetime.now(timezone.utc)
                             )
+                            src_ts_key = num_src
                         except ValueError:
-                            CsvImporter._parse_iso_datetime(src_str, default_timezone)
+                            src_dt = CsvImporter._parse_iso_datetime(src_str, default_timezone)
+                            src_ts_key = src_dt.timestamp()
+
+                        ch_key = str(row.get("channel_id") or "__default__").strip()
+                        ch_seen = seen_ts_by_channel.setdefault(ch_key, set())
+                        if src_ts_key in ch_seen:
+                            dup_ts_count += 1
+                            if first_dup_row is None:
+                                first_dup_row = total_rows
+                        else:
+                            ch_seen.add(src_ts_key)
 
                         rx_str = row.get("receive_timestamp")
                         if not rx_str:
@@ -476,6 +491,12 @@ class CsvReplaySource(BaseAcquisitionSource):
                 "preview_rows": preview_rows,
             }
 
+        validation_warnings: list[str] = []
+        if dup_ts_count > 0:
+            validation_warnings.append(
+                f"Duplicate timestamp warning: {dup_ts_count} duplicate timestamp(s) detected (first at row {first_dup_row})."
+            )
+
         return {
             "valid": True,
             "file_hash": file_hash,
@@ -484,6 +505,7 @@ class CsvReplaySource(BaseAcquisitionSource):
             "total_rows": total_rows,
             "preview_rows": preview_rows,
             "malformed_rows": [],
+            "validation_warnings": validation_warnings,
         }
 
     def _replay_worker(self) -> None:
