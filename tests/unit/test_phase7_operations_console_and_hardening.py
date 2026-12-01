@@ -356,20 +356,23 @@ def test_pki_ed25519_digital_signatures_and_tamper_detection(repo: TelemetryRepo
 def test_one_click_customer_hotfire_demo_mode(qapp: QApplication, tmp_path: Path):
     """Verify Item 7: 1-Click Customer Demonstration Mode in LiveMonitoringView."""
     coord = TelemetryCoordinator(db_path=tmp_path / "test_demo.db")
-    window = MainWindow(coordinator=coord)
-    live_view = window.view_live_monitoring
+    try:
+        window = MainWindow(coordinator=coord)
+        live_view = window.view_live_monitoring
 
-    assert hasattr(live_view, "btn_demo")
-    assert "LAUNCH HOT-FIRE DEMO" in live_view.btn_demo.text()
-    assert live_view.coordinator is not None
+        assert hasattr(live_view, "btn_demo")
+        assert "LAUNCH HOT-FIRE DEMO" in live_view.btn_demo.text()
+        assert live_view.coordinator is not None
 
-    # Trigger demo launch
-    live_view.btn_demo.click()
+        # Trigger demo launch
+        live_view.btn_demo.click()
 
-    assert coord._active_run is not None
-    assert coord._active_run.name == "7-Phase Hot-Fire Customer Demonstration"
-    assert coord._active_run.status == RunState.RUNNING
+        assert coord._active_run is not None
+        assert coord._active_run.name == "7-Phase Hot-Fire Customer Demonstration"
+        assert coord._active_run.status == RunState.RUNNING
 
-    # Stop run and close window cleanly
-    coord.stop_run()
-    window.close()
+        # Stop run and close window cleanly
+        coord.stop_run()
+        window.close()
+    finally:
+        coord.close()

@@ -372,59 +372,68 @@ class TestUIWorkflowsReportsIntegration:
     def test_workflows_view_ui(self, qtbot, repo_with_test_run):
         repo, run_id = repo_with_test_run
         coord = TelemetryCoordinator(db_path=":memory:")
-        coord.repository = repo
+        try:
+            coord.repository = repo
 
-        view = WorkflowsView(coordinator=coord)
-        qtbot.addWidget(view)
+            view = WorkflowsView(coordinator=coord)
+            qtbot.addWidget(view)
 
-        # Verify step table rendered with 8 rocket checklist steps
-        assert view.tbl_steps.rowCount() == 8
-        assert "STEP-01" in view.tbl_steps.item(0, 0).text() or "STEP-01" in view.lbl_active_step_title.text()
-        assert view.progress_bar.value() == 0
+            # Verify step table rendered with 8 rocket checklist steps
+            assert view.tbl_steps.rowCount() == 8
+            assert "STEP-01" in view.tbl_steps.item(0, 0).text() or "STEP-01" in view.lbl_active_step_title.text()
+            assert view.progress_bar.value() == 0
 
-        # Confirm step
-        view.txt_step_notes.setText("Pre-test inspection complete.")
-        view.btn_confirm_step.click()
+            # Confirm step
+            view.txt_step_notes.setText("Pre-test inspection complete.")
+            view.btn_confirm_step.click()
 
-        # Step 1 should now be COMPLETED
-        assert view.tbl_steps.item(0, 3).text() == "COMPLETED"
-        assert view.progress_bar.value() > 0
+            # Step 1 should now be COMPLETED
+            assert view.tbl_steps.item(0, 3).text() == "COMPLETED"
+            assert view.progress_bar.value() > 0
+        finally:
+            coord.close()
 
     def test_test_runs_view_tabs_and_coordinator(self, qtbot, repo_with_test_run):
         repo, run_id = repo_with_test_run
         coord = TelemetryCoordinator(db_path=":memory:")
-        coord.repository = repo
+        try:
+            coord.repository = repo
 
-        view = TestRunsView(repository=repo, coordinator=coord)
-        qtbot.addWidget(view)
+            view = TestRunsView(repository=repo, coordinator=coord)
+            qtbot.addWidget(view)
 
-        # Verify workflows_view is instantiated as child
-        assert hasattr(view, "workflows_view")
-        assert view.workflows_view is not None
-        assert view.tbl_annotations is not None
+            # Verify workflows_view is instantiated as child
+            assert hasattr(view, "workflows_view")
+            assert view.workflows_view is not None
+            assert view.tbl_annotations is not None
+        finally:
+            coord.close()
 
     def test_reports_view_rebuild_button(self, qtbot, repo_with_test_run, tmp_path: Path):
         repo, run_id = repo_with_test_run
         coord = TelemetryCoordinator(db_path=":memory:")
-        coord.repository = repo
+        try:
+            coord.repository = repo
 
-        # Generate a sample report in repo
-        gen = PDFReportGenerator(repository=repo)
-        manifest = gen.generate_report(
-            run_id,
-            ReportConfig(run_id=run_id, output_path=tmp_path / "test_rep.pdf"),
-        )
+            # Generate a sample report in repo
+            gen = PDFReportGenerator(repository=repo)
+            manifest = gen.generate_report(
+                run_id,
+                ReportConfig(run_id=run_id, output_path=tmp_path / "test_rep.pdf"),
+            )
 
-        r_view = ReportsView()
-        r_view._suppress_dialogs_for_test = True
-        r_view.set_coordinator(coord)
-        qtbot.addWidget(r_view)
+            r_view = ReportsView()
+            r_view._suppress_dialogs_for_test = True
+            r_view.set_coordinator(coord)
+            qtbot.addWidget(r_view)
 
-        # Verify history table contains the report and actions cell
-        assert r_view.tbl_history.rowCount() >= 1
-        actions_widget = r_view.tbl_history.cellWidget(0, 5)
-        assert actions_widget is not None
+            # Verify history table contains the report and actions cell
+            assert r_view.tbl_history.rowCount() >= 1
+            actions_widget = r_view.tbl_history.cellWidget(0, 5)
+            assert actions_widget is not None
 
-        # Rebuild report via view
-        r_view._rebuild_report(manifest)
-        assert "Rebuild completed" in r_view.lbl_status.text()
+            # Rebuild report via view
+            r_view._rebuild_report(manifest)
+            assert "Rebuild completed" in r_view.lbl_status.text()
+        finally:
+            coord.close()

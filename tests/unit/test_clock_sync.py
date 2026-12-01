@@ -144,6 +144,10 @@ def test_gps_nmea_pps_parsing_tcp_stream_and_void_fix():
         conn, _ = srv.accept()
         with conn:
             conn.sendall(f"{zda}\r\n{rmc}\r\n{gga}\r\n".encode("ascii"))
+            try:
+                conn.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
 
     th = threading.Thread(target=_tcp_gps, daemon=True)
     th.start()

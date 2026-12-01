@@ -621,6 +621,7 @@ def test_analysis_worker_thread_isolation_and_ui_responsiveness(qtbot, tmp_path:
     with qtbot.waitSignal(worker.finished_analysis, timeout=5000) as blocker:
         worker.start()
 
+    assert worker.wait(5000) is True
     summary, records_by_channel, is_truncated = blocker.args
     assert summary is not None
     assert summary.run_id == run_id
@@ -644,6 +645,7 @@ def test_analysis_worker_thread_isolation_and_ui_responsiveness(qtbot, tmp_path:
     with qtbot.waitSignal(view._worker.finished_analysis, timeout=5000) as async_blocker:
         pass
 
+    assert view._worker.wait(5000) is True
     async_summary, async_records, _ = async_blocker.args
     assert "CH-001" in async_records
     assert view.btn_analyze.isEnabled() is True

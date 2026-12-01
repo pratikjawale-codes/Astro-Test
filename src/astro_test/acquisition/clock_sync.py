@@ -441,15 +441,39 @@ class GpsNmeaPpsDecoder:
         capture_utc = datetime.now(timezone.utc)
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            sock.settimeout(timeout_s)
+            sock.settimeout(min(0.25, max(0.05, float(timeout_s))))
             sock.connect((host, int(port)))
-            try:
-                sock.sendall(b'?WATCH={"enable":true,"nmea":true}\n')
-            except Exception:
-                pass
-            raw = sock.recv(4096).decode("ascii", errors="ignore")
-            capture_utc = datetime.now(timezone.utc)
-            lines = [ln for ln in raw.splitlines() if ln.strip().startswith("$")]
+            chunks: list[bytes] = []
+            watch_sent = False
+            deadline = time.monotonic() + float(timeout_s)
+            while time.monotonic() < deadline:
+                try:
+                    data = sock.recv(4096)
+                    if not data:
+                        break
+                    chunks.append(data)
+                    capture_utc = datetime.now(timezone.utc)
+                    joined = b"".join(chunks).decode("ascii", errors="ignore")
+                    lines = [ln for ln in joined.splitlines() if ln.strip().startswith("$") and "*" in ln]
+                    if len(lines) >= 2 and joined.endswith(("\n", "\r")):
+                        break
+                except TimeoutError:
+                    if not watch_sent and not chunks:
+                        watch_sent = True
+                        try:
+                            sock.sendall(b'?WATCH={"enable":true,"nmea":true}\n')
+                        except OSError:
+                            break
+                        sock.settimeout(max(0.1, deadline - time.monotonic()))
+                        continue
+                    break
+                except ConnectionResetError:
+                    # Remote may close immediately after flushing NMEA burst (Windows WSAECONNRESET)
+                    break
+
+            if not lines and chunks:
+                joined = b"".join(chunks).decode("ascii", errors="ignore")
+                lines = [ln for ln in joined.splitlines() if ln.strip().startswith("$")]
         except Exception as exc:
             return ClockSyncSnapshot(
                 protocol=ClockSyncProtocol.GPS_NMEA_PPS,
