@@ -173,7 +173,6 @@ a = Analysis(
     runtime_hooks=[],
     excludes=[
         "tkinter",
-        "unittest",
         "IPython",
         "jupyter",
         "notebook",
