@@ -13,7 +13,8 @@ from typing import Any, Callable
 from astro_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
 from astro_test.contracts.channel import ChannelConfig
 from astro_test.contracts.hardware import AcquisitionState, AdapterDiagnostics
-from astro_test.contracts.measurement import MeasurementRecord, SequenceOrigin
+from astro_test.contracts.measurement import MeasurementRecord
+from astro_test.contracts.quality_status import QualityFlag
 from astro_test.interchange.csv_importer import CsvFormatProfile, CsvImporter, InterchangeLossReport
 
 logger = logging.getLogger("astro_test.acquisition.csv_replay")
@@ -104,6 +105,9 @@ class CsvReplaySource(BaseAcquisitionSource):
         column_mapping: dict[str, str] | None = None,
         is_synthetic: bool = False,
         archived_copy_path: Path | None = None,
+        format_profile: CsvFormatProfile | None = None,
+        units_override: dict[str, str] | None = None,
+        ignored_columns: list[str] | None = None,
     ) -> None:
         super().__init__(source_id=source_id, source_name="CSV Telemetry Replay")
         self.csv_path = Path(csv_path)
@@ -117,10 +121,14 @@ class CsvReplaySource(BaseAcquisitionSource):
         self.archived_copy_path = archived_copy_path
         self.channel_configs: list[ChannelConfig] = []
         self.loss_report: InterchangeLossReport | None = None
-        self.format_profile: CsvFormatProfile | None = None
+        self.format_profile: CsvFormatProfile | None = format_profile
+        self._preset_format_profile: CsvFormatProfile | None = format_profile
+        self.units_override = units_override or {}
+        self.ignored_columns = ignored_columns or []
         self.file_hash: str | None = None
         self.file_size_bytes: int = 0
         self.row_count: int = 0
+        self.last_error: str | None = None
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._callback: Callable[[MeasurementRecord], None] | None = None
@@ -129,23 +137,27 @@ class CsvReplaySource(BaseAcquisitionSource):
 
     def connect(self) -> bool:
         with self._lock:
+            self.last_error = None
             if not self.csv_path.exists():
-                logger.error("CSV file not found: %s", self.csv_path)
+                self.last_error = f"CSV file not found: {self.csv_path}"
+                logger.error(self.last_error)
+                self._status = SourceStatus.ERROR
+                return False
+            if not self.csv_path.is_file():
+                self.last_error = f"Path is not a file: {self.csv_path}"
+                logger.error(self.last_error)
                 self._status = SourceStatus.ERROR
                 return False
 
             self.file_size_bytes = self.csv_path.stat().st_size
             if self.file_size_bytes > MAX_CSV_FILE_SIZE_BYTES:
-                logger.error(
-                    "CSV file size (%d bytes) exceeds maximum limit (%d bytes)",
-                    self.file_size_bytes,
-                    MAX_CSV_FILE_SIZE_BYTES,
-                )
-                self._status = SourceStatus.ERROR
-                raise ValueError(
+                self.last_error = (
                     f"CSV file exceeds maximum allowed size of {MAX_CSV_FILE_SIZE_BYTES // (1024 * 1024)} MB "
                     f"({self.file_size_bytes / (1024 * 1024):.2f} MB)"
                 )
+                logger.error(self.last_error)
+                self._status = SourceStatus.ERROR
+                raise ValueError(self.last_error)
 
             self.file_hash = compute_file_sha256(self.csv_path)
             logger.info("Computed SHA-256 for replay file %s: %s", self.csv_path.name, self.file_hash)
@@ -158,6 +170,7 @@ class CsvReplaySource(BaseAcquisitionSource):
                 logger.info("CSV replay loaded %d records successfully (SHA-256: %s).", self.row_count, self.file_hash[:16])
                 return True
             except Exception as exc:
+                self.last_error = str(exc)
                 logger.exception("Failed to parse CSV replay file: %s", exc)
                 self._status = SourceStatus.ERROR
                 return False
@@ -222,8 +235,18 @@ class CsvReplaySource(BaseAcquisitionSource):
         )
 
     def _load_and_validate_csv(self) -> list[MeasurementRecord]:
-        # 1. Detect format profile (wide matrix vs tall normalized) with alias map support
-        profile = CsvImporter.detect_format(self.csv_path, alias_map=self.column_mapping)
+        # 1. Use pre-configured format profile (e.g. from Ingestion Wizard) or detect automatically
+        if self._preset_format_profile is not None:
+            profile = self._preset_format_profile
+        else:
+            profile = CsvImporter.detect_format(
+                self.csv_path,
+                alias_map=self.column_mapping,
+                override_delimiter=self.delimiter if self.delimiter != "," else None,
+                override_encoding=self.encoding if self.encoding.lower() != "utf-8" else None,
+                units_override=self.units_override or None,
+                ignored_columns=self.ignored_columns or None,
+            )
         self.format_profile = profile
 
         # 2. If wide format, execute wide unpivoting (GAP-01)
@@ -235,70 +258,40 @@ class CsvReplaySource(BaseAcquisitionSource):
                 run_id=effective_run_id,
                 alias_map=self.column_mapping,
             )
+            if not records:
+                raise ValueError(f"CSV file '{self.csv_path.name}' contains zero telemetry records.")
+            invalid_warnings = [w for w in loss_report.validation_warnings if "invalid numeric" in w]
+            if invalid_warnings and (
+                len(invalid_warnings) / len(records) > 0.5
+                or all(
+                    (QualityFlag.NON_FINITE in r.quality_flags or QualityFlag.MISSING_SAMPLE in r.quality_flags)
+                    for r in records
+                )
+            ):
+                raise ValueError(
+                    f"Rejected '{self.csv_path.name}': {invalid_warnings[0]} (check delimiter or decimal separator)."
+                )
+            unparseable_ts_warnings = [w for w in loss_report.validation_warnings if "unparseable timestamp" in w]
+            if unparseable_ts_warnings and len(unparseable_ts_warnings) >= len({r.source_timestamp for r in records}):
+                raise ValueError(
+                    f"Rejected '{self.csv_path.name}': {unparseable_ts_warnings[0]}."
+                )
             self.channel_configs = channel_configs
             self.loss_report = loss_report
             return records
 
-        # 3. Tall normalized format ingestion
-        records: list[MeasurementRecord] = []
-        with open(self.csv_path, mode="r", encoding=self.encoding, newline="") as f:
-            reader = csv.DictReader(f, delimiter=self.delimiter)
-            raw_headers = set(reader.fieldnames or [])
-            mapped_headers = set(self.column_mapping.get(h, h) for h in raw_headers)
-            missing = self.MANDATORY_CSV_COLUMNS - mapped_headers
-            if missing:
-                raise ValueError(f"CSV missing mandatory columns: {missing}")
-
-            for row_idx, raw_row in enumerate(reader, start=1):
-                if row_idx > MAX_CSV_ROW_COUNT:
-                    raise ValueError(f"CSV row count exceeds maximum allowed limit of {MAX_CSV_ROW_COUNT}")
-
-                row = {self.column_mapping.get(k, k): v for k, v in raw_row.items()}
-
-                src_ts = datetime.fromisoformat(row["source_timestamp"])
-                if src_ts.tzinfo is None:
-                    src_ts = src_ts.replace(tzinfo=self.default_timezone).astimezone(timezone.utc)
-                else:
-                    src_ts = src_ts.astimezone(timezone.utc)
-
-                rx_ts = datetime.fromisoformat(row["receive_timestamp"])
-                if rx_ts.tzinfo is None:
-                    rx_ts = rx_ts.replace(tzinfo=self.default_timezone).astimezone(timezone.utc)
-                else:
-                    rx_ts = rx_ts.astimezone(timezone.utc)
-
-                can_val = float(row["canonical_value"]) if row.get("canonical_value") is not None and row.get("canonical_value") != "" else None
-                can_unit = row.get("canonical_unit") or None
-
-                seq_orig = SequenceOrigin.IMPORT
-                if "sequence_origin" in row and row["sequence_origin"]:
-                    try:
-                        seq_orig = SequenceOrigin(row["sequence_origin"])
-                    except Exception:
-                        seq_orig = SequenceOrigin.IMPORT
-
-                rec = MeasurementRecord(
-                    run_id=row["run_id"],
-                    channel_id=row["channel_id"],
-                    sensor_id=row["sensor_id"],
-                    source_id=row.get("source_id") or self.source_id,
-                    sequence_number=int(row["sequence_number"]),
-                    sequence_origin=seq_orig,
-                    source_timestamp=src_ts,
-                    receive_timestamp=rx_ts,
-                    raw_value=float(row["raw_value"]),
-                    raw_unit=row["raw_unit"],
-                    engineering_value=float(row["engineering_value"]),
-                    engineering_unit=row["engineering_unit"],
-                    canonical_value=can_val,
-                    canonical_unit=can_unit,
-                    raw_payload_hash=self.file_hash,
-                    quality_status=int(row["quality_status"]),
-                    calibration_version=row.get("calibration_version", "CAL-V1"),
-                    acquisition_source=row.get("acquisition_source", "CSV_REPLAY"),
-                    schema_version=row.get("schema_version", "2.0.0"),
-                )
-                records.append(rec)
+        # 3. Tall / long-format ingestion (supports both strict 11-col ASTRO-TEST tall and flexible time,channel,value CSVs)
+        effective_run_id = self.override_run_id
+        records, channel_configs, loss_report = CsvImporter.load_tall_csv(
+            self.csv_path,
+            profile=profile,
+            run_id=effective_run_id,
+            default_timezone=self.default_timezone,
+            alias_map=self.column_mapping,
+            source_id=self.source_id,
+        )
+        self.channel_configs = channel_configs
+        self.loss_report = loss_report
         return records
 
     @classmethod
@@ -310,6 +303,7 @@ class CsvReplaySource(BaseAcquisitionSource):
         encoding: str = "utf-8",
         default_timezone: tzinfo = timezone.utc,
         column_mapping: dict[str, str] | None = None,
+        format_profile: CsvFormatProfile | None = None,
     ) -> dict[str, Any]:
         """
         Inspects and validates a CSV file without full streaming load:
@@ -322,6 +316,8 @@ class CsvReplaySource(BaseAcquisitionSource):
         path = Path(csv_path)
         if not path.exists():
             return {"valid": False, "error": f"File does not exist: {path}"}
+        if not path.is_file():
+            return {"valid": False, "error": f"Selected path is a directory, not a file: {path}"}
 
         size = path.stat().st_size
         if size > MAX_CSV_FILE_SIZE_BYTES:
@@ -339,12 +335,22 @@ class CsvReplaySource(BaseAcquisitionSource):
         col_map = column_mapping or {}
 
         try:
-            # Check for wide-format CSV matrix first (GAP-01) with alias mapping
-            profile = CsvImporter.detect_format(path, alias_map=col_map)
+            # Use supplied format profile or auto-detect format, delimiter, encoding, and decimal separator
+            profile = format_profile or CsvImporter.detect_format(
+                path,
+                alias_map=col_map,
+                override_delimiter=delimiter if delimiter != "," else None,
+                override_encoding=encoding if encoding.lower() != "utf-8" else None,
+            )
+            preview_obj = CsvImporter.preview(path, profile=profile, max_rows=max_preview, alias_map=col_map)
+
             if profile.is_wide:
-                preview_obj = CsvImporter.preview(path, profile=profile, max_rows=max_preview, alias_map=col_map)
+                err_msg = None
+                if not preview_obj.is_valid:
+                    err_msg = "; ".join(preview_obj.validation_warnings) or "Wide CSV failed validation."
                 return {
                     "valid": preview_obj.is_valid,
+                    "error": err_msg,
                     "file_hash": file_hash,
                     "file_size_bytes": size,
                     "headers": profile.cleaned_headers,
@@ -354,26 +360,49 @@ class CsvReplaySource(BaseAcquisitionSource):
                     "is_wide": True,
                     "channels": profile.channel_columns,
                     "channel_units": profile.channel_units,
+                    "decimal_separator": profile.decimal_separator,
+                    "delimiter": profile.delimiter,
                     "estimated_sample_rate_hz": profile.estimated_sample_rate_hz,
                     "validation_warnings": preview_obj.validation_warnings,
                 }
 
-            with open(path, mode="r", encoding=encoding, newline="") as f:
-                reader = csv.DictReader(f, delimiter=delimiter)
+            eff_delim = profile.delimiter or delimiter
+            eff_enc = profile.encoding or encoding
+
+            with open(path, mode="r", encoding=eff_enc, newline="") as f:
+                for _ in range(profile.header_row_index):
+                    f.readline()
+
+                reader = csv.DictReader(f, delimiter=eff_delim)
                 headers = reader.fieldnames or []
                 effective_headers = set(col_map.get(h, h) for h in headers)
-                missing = cls.MANDATORY_CSV_COLUMNS - effective_headers
-                if missing:
+                is_strict_tall = cls.MANDATORY_CSV_COLUMNS.issubset(effective_headers)
+
+                if not is_strict_tall:
+                    err_msg = None
+                    if not preview_obj.is_valid:
+                        err_msg = "; ".join(preview_obj.validation_warnings) or "Long-format CSV failed validation."
                     return {
-                        "valid": False,
-                        "error": f"CSV missing mandatory columns: {missing}",
+                        "valid": preview_obj.is_valid,
+                        "error": err_msg,
                         "file_hash": file_hash,
                         "file_size_bytes": size,
                         "headers": headers,
-                        "missing_columns": list(missing),
+                        "preview_rows": preview_obj.preview_rows,
+                        "total_rows": preview_obj.total_rows_estimated,
+                        "malformed_rows": [],
+                        "is_wide": False,
+                        "channels": [ch["channel_id"] for ch in preview_obj.detected_channels],
+                        "channel_units": profile.channel_units,
+                        "decimal_separator": profile.decimal_separator,
+                        "delimiter": eff_delim,
+                        "estimated_sample_rate_hz": profile.estimated_sample_rate_hz,
+                        "validation_warnings": preview_obj.validation_warnings,
                     }
 
                 for row_idx, raw_row in enumerate(reader, start=1):
+                    if not raw_row:
+                        continue
                     total_rows += 1
                     if total_rows > MAX_CSV_ROW_COUNT:
                         return {
@@ -388,32 +417,36 @@ class CsvReplaySource(BaseAcquisitionSource):
                     if len(preview_rows) < max_preview:
                         preview_rows.append(row)
 
-                    # Validate row fields
+                    # Validate row fields (supporting ISO timestamps, epoch-ms, and locale decimals)
                     try:
                         src_str = row.get("source_timestamp")
                         if not src_str:
                             raise ValueError("Missing source_timestamp")
-                        src_ts = datetime.fromisoformat(src_str)
-                        if src_ts.tzinfo is None:
-                            src_ts = src_ts.replace(tzinfo=default_timezone).astimezone(timezone.utc)
-                        else:
-                            src_ts = src_ts.astimezone(timezone.utc)
+                        try:
+                            num_src = CsvImporter._parse_float(src_str, profile.decimal_separator)
+                            CsvImporter._numeric_time_to_utc(
+                                num_src, profile.time_scale_to_seconds, profile.time_is_epoch, datetime.now(timezone.utc)
+                            )
+                        except ValueError:
+                            CsvImporter._parse_iso_datetime(src_str, default_timezone)
 
                         rx_str = row.get("receive_timestamp")
                         if not rx_str:
                             raise ValueError("Missing receive_timestamp")
-                        rx_ts = datetime.fromisoformat(rx_str)
-                        if rx_ts.tzinfo is None:
-                            rx_ts = rx_ts.replace(tzinfo=default_timezone).astimezone(timezone.utc)
-                        else:
-                            rx_ts = rx_ts.astimezone(timezone.utc)
+                        try:
+                            num_rx = CsvImporter._parse_float(rx_str, profile.decimal_separator)
+                            CsvImporter._numeric_time_to_utc(
+                                num_rx, profile.time_scale_to_seconds, profile.time_is_epoch, datetime.now(timezone.utc)
+                            )
+                        except ValueError:
+                            CsvImporter._parse_iso_datetime(rx_str, default_timezone)
 
                         int(row["sequence_number"])
-                        float(row["raw_value"])
-                        float(row["engineering_value"])
+                        CsvImporter._parse_float(row["raw_value"], profile.decimal_separator)
+                        CsvImporter._parse_float(row["engineering_value"], profile.decimal_separator)
                         int(row["quality_status"])
                         if row.get("canonical_value") is not None and row.get("canonical_value") != "":
-                            float(row["canonical_value"])
+                            CsvImporter._parse_float(row["canonical_value"], profile.decimal_separator)
                     except Exception as row_exc:
                         if len(malformed_rows) < 50:
                             malformed_rows.append({

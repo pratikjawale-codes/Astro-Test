@@ -25,9 +25,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from astro_test.acquisition.clock_sync import ClockSyncProtocol
 from astro_test.acquisition.csv_replay_source import CsvReplaySource
 from astro_test.acquisition.simulator_source import SimulatorSource
 from astro_test.analytics.channel_alias_manager import ChannelAliasManager
+from astro_test.config.paths import resolve_resource_path
 from astro_test.contracts.annotation import RunAnnotation
 from astro_test.contracts.channel import get_default_synthetic_channels
 from astro_test.ui.dialogs.telemetry_ingestion_wizard_dialog import TelemetryIngestionWizardDialog
@@ -62,6 +64,11 @@ class AcquisitionSetupView(BasePlaceholderView):
         """Binds the central telemetry coordinator to enable live acquisition source swapping."""
         self.coordinator = coordinator
         self.refresh_runs_list()
+        if coordinator is not None:
+            if hasattr(coordinator, "clock_sync_updated"):
+                coordinator.clock_sync_updated.connect(self.update_clock_sync_display)
+            if hasattr(coordinator, "get_clock_sync_snapshot"):
+                self.update_clock_sync_display(coordinator.get_clock_sync_snapshot())
 
     def refresh_runs_list(self) -> None:
         """Refreshes the run selector for manual ground-truth annotations."""
@@ -162,6 +169,72 @@ class AcquisitionSetupView(BasePlaceholderView):
         hc_layout.addLayout(src_row)
 
         c_layout.addWidget(header_card)
+
+        # 1b. Clock Synchronisation & Hardware Timebase Card
+        self.clock_sync_card = QFrame()
+        self.clock_sync_card.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px;")
+        cs_layout = QVBoxLayout(self.clock_sync_card)
+        cs_layout.setContentsMargins(12, 8, 12, 8)
+        cs_layout.setSpacing(6)
+
+        cs_title = QLabel("CLOCK SYNCHRONISATION & HARDWARE TIMEBASE (IRIG-B / GPS / NTP / PTPv2)")
+        cs_title.setStyleSheet("color: #ffffff; font-size: 11.5px; font-weight: 700; letter-spacing: 0.5px;")
+        cs_layout.addWidget(cs_title)
+
+        cs_row = QHBoxLayout()
+        cs_row.setSpacing(8)
+        lbl_proto = QLabel("Protocol:")
+        lbl_proto.setStyleSheet("color: #ededed; font-size: 11px;")
+        cs_row.addWidget(lbl_proto)
+
+        self.combo_clock_protocol = QComboBox()
+        self.combo_clock_protocol.addItem("Host Local Clock (Free-Running)", ClockSyncProtocol.HOST_LOCAL.value)
+        self.combo_clock_protocol.addItem("NTP (RFC 5905 Network Time)", ClockSyncProtocol.NTP.value)
+        self.combo_clock_protocol.addItem("PTPv2 / IEEE 802.1AS (TSN)", ClockSyncProtocol.PTP_V2.value)
+        self.combo_clock_protocol.addItem("GPS (NMEA-0183 + 1PPS)", ClockSyncProtocol.GPS_NMEA_PPS.value)
+        self.combo_clock_protocol.addItem("IRIG-B (IEEE 1344 / PFI)", ClockSyncProtocol.IRIG_B.value)
+        self.combo_clock_protocol.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.25); color: #ededed; padding: 4px 8px; font-size: 11px;")
+        self.combo_clock_protocol.currentIndexChanged.connect(self._on_clock_protocol_changed)
+        cs_row.addWidget(self.combo_clock_protocol)
+
+        lbl_target = QLabel("Endpoint / Domain:")
+        lbl_target.setStyleSheet("color: #898989; font-size: 11px;")
+        cs_row.addWidget(lbl_target)
+        self.input_clock_target = QLineEdit()
+        self.input_clock_target.setPlaceholderText("e.g. pool.ntp.org, 127.0.0.1:2947, domain 0, or PFI0")
+        self.input_clock_target.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.25); color: #ededed; padding: 4px 8px; font-size: 11px;")
+        cs_row.addWidget(self.input_clock_target, 1)
+
+        lbl_refclk = QLabel("NI RefClk:")
+        lbl_refclk.setStyleSheet("color: #898989; font-size: 11px;")
+        cs_row.addWidget(lbl_refclk)
+        self.input_ref_clk_src = QLineEdit("OnboardClock")
+        self.input_ref_clk_src.setToolTip("Optional NI hardware Reference / Sample Clock terminal (e.g. OnboardClock, /cDAQ1/PFI0, PXI_Clk10)")
+        self.input_ref_clk_src.setStyleSheet("background-color: #0d0d0d; border: 1px solid rgba(242, 242, 242, 0.25); color: #ededed; padding: 4px 8px; font-size: 11px; max-width: 150px;")
+        cs_row.addWidget(self.input_ref_clk_src)
+
+        self.btn_sync_clock = QPushButton("SYNC & MEASURE CLOCK +")
+        self.btn_sync_clock.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(16, 185, 129, 0.12);
+                color: #10b981;
+                border: 1px solid #10b981;
+                border-radius: 1px;
+                padding: 5px 12px;
+                font-weight: 700;
+                font-size: 11px;
+            }
+            QPushButton:hover { background-color: #10b981; color: #000000; }
+        """)
+        self.btn_sync_clock.clicked.connect(self._on_sync_clock_clicked)
+        cs_row.addWidget(self.btn_sync_clock)
+        cs_layout.addLayout(cs_row)
+
+        self.lbl_clock_sync_status = QLabel("● Clock: HOST:LOCAL_SYSTEM — FREE_RUNNING (Host OS Wall Clock)")
+        self.lbl_clock_sync_status.setWordWrap(True)
+        self.lbl_clock_sync_status.setStyleSheet("color: #f59e0b; font-family: 'Geist Mono', monospace; font-size: 11px;")
+        cs_layout.addWidget(self.lbl_clock_sync_status)
+        c_layout.addWidget(self.clock_sync_card)
 
         # 2. CSV Import, Replay & Quick Presets Card (Promoted to Top for Operator Efficiency)
         self.csv_card = QFrame()
@@ -374,6 +447,8 @@ class AcquisitionSetupView(BasePlaceholderView):
         self.combo_delimiter.addItem("Comma (,)", ",")
         self.combo_delimiter.addItem("Semicolon (;)", ";")
         self.combo_delimiter.addItem("Tab (\\t)", "\t")
+        self.combo_delimiter.addItem("Pipe (|)", "|")
+        self.combo_delimiter.addItem("Whitespace ( )", " ")
         self.combo_delimiter.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px; font-size: 11px;")
         opts_row.addWidget(self.combo_delimiter)
 
@@ -381,7 +456,7 @@ class AcquisitionSetupView(BasePlaceholderView):
         lbl_enc.setStyleSheet("color: #898989; font-size: 11px;")
         opts_row.addWidget(lbl_enc)
         self.combo_encoding = QComboBox()
-        self.combo_encoding.addItems(["utf-8", "utf-8-sig", "iso-8859-1", "ascii"])
+        self.combo_encoding.addItems(["utf-8", "utf-8-sig", "latin-1", "iso-8859-1", "ascii"])
         self.combo_encoding.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 2px 6px; font-size: 11px;")
         opts_row.addWidget(self.combo_encoding)
 
@@ -673,21 +748,122 @@ class AcquisitionSetupView(BasePlaceholderView):
 
         elif index == 3:  # National Instruments cDAQ DAQmx
             try:
-                from astro_test.acquisition.adapters import NIDaqmxSource
-                daqmx_source = NIDaqmxSource()
-                if self.coordinator:
-                    self.coordinator.set_acquisition_source(daqmx_source)
+                from astro_test.acquisition.adapters import (
+                    MockDaqmxBackend,
+                    NIDaqmxAdapter,
+                    NIDaqmxSource,
+                    PhysicalDaqmxBackend,
+                )
+                ref_clk_text = self.input_ref_clk_src.text().strip() if hasattr(self, "input_ref_clk_src") else ""
+                ref_clk = ref_clk_text if (ref_clk_text and ref_clk_text.lower() != "onboardclock") else None
+                daqmx_source = NIDaqmxSource(
+                    reference_clock_source=ref_clk,
+                    clock_sync_service=getattr(self.coordinator, "clock_sync_service", None) if self.coordinator else None,
+                )
+                devs = daqmx_source.adapter.enumerate_devices()
                 diag = daqmx_source.adapter.diagnostics()
-                if diag.eligible_for_physical_acquisition:
-                    self.lbl_active_source_status.setText("● Active: NI cDAQ Physical Hardware (Online)")
-                    self.lbl_active_source_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 700; padding-left: 8px;")
+
+                if isinstance(daqmx_source.adapter.backend, PhysicalDaqmxBackend):
+                    if devs:
+                        daqmx_source.device_id = devs[0].device_id
+                        if self.coordinator:
+                            self.coordinator.set_acquisition_source(daqmx_source)
+                        if diag.eligible_for_physical_acquisition:
+                            self.lbl_active_source_status.setText(
+                                f"● Active: NI cDAQ Physical Hardware ({devs[0].device_id})"
+                            )
+                            self.lbl_active_source_status.setStyleSheet("color: #10b981; font-size: 11px; font-weight: 700; padding-left: 8px;")
+                        else:
+                            self.lbl_active_source_status.setText(
+                                f"● Active: NI-DAQmx Simulated NI MAX Device ({devs[0].device_id})"
+                            )
+                            self.lbl_active_source_status.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 700; padding-left: 8px;")
+                    else:
+                        # Driver installed, no chassis attached yet -> switch cleanly to HIL Mock backend
+                        daqmx_source = NIDaqmxSource(
+                            adapter=NIDaqmxAdapter(backend=MockDaqmxBackend()),
+                            reference_clock_source=ref_clk,
+                            clock_sync_service=getattr(self.coordinator, "clock_sync_service", None) if self.coordinator else None,
+                        )
+                        if self.coordinator:
+                            self.coordinator.set_acquisition_source(daqmx_source)
+                        self.lbl_active_source_status.setText(
+                            "● Active: NI cDAQ HIL Emulation (NI-DAQmx installed, 0 hardware devices)"
+                        )
+                        self.lbl_active_source_status.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 700; padding-left: 8px;")
                 else:
-                    self.lbl_active_source_status.setText("● Active: NI cDAQ HIL Emulation (No Physical Chassis Connected)")
+                    if self.coordinator:
+                        self.coordinator.set_acquisition_source(daqmx_source)
+                    self.lbl_active_source_status.setText(
+                        "● Active: NI cDAQ HIL Emulation (No Physical Driver Installed)"
+                    )
                     self.lbl_active_source_status.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 700; padding-left: 8px;")
             except Exception as exc:
                 logger.error("Failed to switch to NIDaqmxSource: %s", exc)
                 self.lbl_active_source_status.setText(f"○ NI-DAQmx Error: {exc}")
                 self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700; padding-left: 8px;")
+
+    def _on_clock_protocol_changed(self, _index: int = 0) -> None:
+        if not hasattr(self, "combo_clock_protocol") or not hasattr(self, "input_clock_target"):
+            return
+        proto = self.combo_clock_protocol.currentData()
+        defaults = {
+            ClockSyncProtocol.HOST_LOCAL.value: "",
+            ClockSyncProtocol.NTP.value: "pool.ntp.org",
+            ClockSyncProtocol.PTP_V2.value: "0",
+            ClockSyncProtocol.GPS_NMEA_PPS.value: "127.0.0.1:2947",
+            ClockSyncProtocol.IRIG_B.value: "PFI0",
+        }
+        if not self.input_clock_target.text().strip() or self.input_clock_target.text().strip() in defaults.values():
+            self.input_clock_target.setText(defaults.get(proto, ""))
+
+    def _on_sync_clock_clicked(self) -> None:
+        if not self.coordinator or not hasattr(self.coordinator, "configure_clock_sync"):
+            return
+        proto = self.combo_clock_protocol.currentData() or ClockSyncProtocol.HOST_LOCAL.value
+        target = self.input_clock_target.text().strip()
+        ref_clk = self.input_ref_clk_src.text().strip()
+        snap = self.coordinator.configure_clock_sync(
+            protocol=proto,
+            target=target or None,
+            reference_clock_source=ref_clk or None,
+        )
+        self.update_clock_sync_display(snap)
+
+    def update_clock_sync_display(self, snapshot: Any) -> None:
+        """Refreshes Clock Synchronisation badge from live ClockSyncSnapshot."""
+        if not hasattr(self, "lbl_clock_sync_status"):
+            return
+        data = snapshot.model_dump(mode="json") if hasattr(snapshot, "model_dump") else dict(snapshot or {})
+        clk_id = str(data.get("clock_id", "HOST:LOCAL_SYSTEM"))
+        raw_status = data.get("status", "FREE_RUNNING")
+        status = str(getattr(raw_status, "value", raw_status))
+        is_synced = bool(data.get("is_synchronized", False))
+        is_hw = bool(data.get("is_hardware_synced", False))
+        offset_ns = float(data.get("offset_ns", 0.0) or 0.0)
+        delay_ns = float(data.get("mean_delay_ns", 0.0) or 0.0)
+        detail = str(data.get("detail", ""))
+        hw_tag = " [HW-SYNC]" if is_hw else ""
+
+        if is_synced:
+            color = "#10b981"
+            bullet = "●"
+            metric = (
+                f" | offset={offset_ns:+.1f} ns, delay={delay_ns:.1f} ns"
+                if abs(offset_ns) < 1_000_000.0
+                else f" | offset={offset_ns / 1e6:+.3f} ms, RTT={delay_ns / 1e6:.3f} ms"
+            )
+        elif status in ("FAULT", "UNAVAILABLE"):
+            color = "#ef4444"
+            bullet = "○"
+            metric = ""
+        else:
+            color = "#f59e0b"
+            bullet = "●"
+            metric = ""
+
+        self.lbl_clock_sync_status.setText(f"{bullet} Clock: {clk_id} — {status}{hw_tag}{metric} | {detail}")
+        self.lbl_clock_sync_status.setStyleSheet(f"color: {color}; font-family: 'Geist Mono', monospace; font-size: 11px;")
 
     def _populate_alias_profiles(self) -> None:
         if not hasattr(self, "combo_alias_profile"):
@@ -702,19 +878,38 @@ class AcquisitionSetupView(BasePlaceholderView):
         except Exception as exc:
             logger.warning("Failed to populate channel alias profiles: %s", exc)
 
+    def _get_wizard_overrides_for_path(self, path_str: str) -> dict[str, Any]:
+        wiz = getattr(self, "_wizard_result", None)
+        if wiz and wiz.get("file_path") == path_str:
+            return wiz
+        return {}
+
     def _open_ingestion_wizard(self, initial_path: str | None = None) -> None:
         """Opens the Universal Telemetry Data Ingestion Wizard dialog and configures replay."""
         path = initial_path or self.csv_path_input.text().strip() or None
         dlg = TelemetryIngestionWizardDialog(self, initial_file_path=path, alias_manager=self.alias_manager)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             res = dlg.get_ingestion_result()
-            self.csv_path_input.setText(res["file_path"])
+            self._wizard_result = res
+            chosen_path = res["file_path"]
+            self.csv_path_input.setText(chosen_path)
             delim = res["delimiter"]
             for i in range(self.combo_delimiter.count()):
                 if self.combo_delimiter.itemData(i) == delim:
                     self.combo_delimiter.setCurrentIndex(i)
                     break
-            self.combo_encoding.setCurrentText(res["encoding"])
+            enc_target = str(res["encoding"]).lower()
+            for i in range(self.combo_encoding.count()):
+                if self.combo_encoding.itemText(i).lower() == enc_target:
+                    self.combo_encoding.setCurrentIndex(i)
+                    break
+            if res.get("default_timezone") == timezone.utc:
+                self.combo_tz.setCurrentIndex(0)
+            else:
+                self.combo_tz.setCurrentIndex(1)
+            # Default external files outside sample_data/ as real/non-synthetic data unless explicitly toggled
+            if "sample_data" not in str(chosen_path).replace("\\", "/"):
+                self.chk_is_synthetic.setChecked(False)
             self._on_inspect_csv()
             self._on_activate_csv_source()
 
@@ -723,10 +918,13 @@ class AcquisitionSetupView(BasePlaceholderView):
             self,
             "Select Telemetry Replay CSV File",
             "",
-            "CSV Files (*.csv);;All Files (*.*)",
+            "Telemetry Files (*.csv *.tsv *.txt *.dat);;All Files (*.*)",
         )
         if file_path:
+            self._wizard_result = None
             self.csv_path_input.setText(file_path)
+            if "sample_data" not in str(file_path).replace("\\", "/"):
+                self.chk_is_synthetic.setChecked(False)
             self._on_inspect_csv()
 
     def _on_inspect_csv(self) -> None:
@@ -734,11 +932,12 @@ class AcquisitionSetupView(BasePlaceholderView):
         if not path_str:
             return
 
+        wiz = self._get_wizard_overrides_for_path(path_str)
         delim = self.combo_delimiter.currentData() or ","
         enc = self.combo_encoding.currentText()
         tz_choice = self.combo_tz.currentText()
         tz_sel = datetime.now().astimezone().tzinfo if tz_choice == "Local" else timezone.utc
-        alias_map = self.combo_alias_profile.currentData() if hasattr(self, "combo_alias_profile") else None
+        alias_map = wiz.get("alias_map") or (self.combo_alias_profile.currentData() if hasattr(self, "combo_alias_profile") else None)
 
         info = CsvReplaySource.inspect_csv(
             path_str,
@@ -747,14 +946,23 @@ class AcquisitionSetupView(BasePlaceholderView):
             encoding=enc,
             default_timezone=tz_sel,
             column_mapping=alias_map,
+            format_profile=wiz.get("format_profile"),
         )
         if not info.get("valid"):
             err = info.get("error", "Unknown error")
             self.lbl_hash.setText(f"Validation Error: {err}")
             self.lbl_hash.setStyleSheet("background-color: #450a0a; border: 1px solid #ef4444; border-radius: 4px; color: #fca5a5; padding: 4px 8px; font-size: 11px;")
+            self.lbl_size.setText("File Size: — (Rejected)")
+            self.lbl_rows.setText("Rows: 0 (Validation Failed)")
+            self.lbl_tz.setText("Timezone: —")
             self.csv_preview_table.setRowCount(0)
             if hasattr(self, "lbl_csv_warnings"):
-                self.lbl_csv_warnings.setVisible(False)
+                self.lbl_csv_warnings.setStyleSheet(
+                    "background-color: #450a0a; border: 1px solid #ef4444; border-radius: 2px; "
+                    "color: #fecaca; padding: 6px 10px; font-size: 11px; margin-top: 4px; margin-bottom: 4px;"
+                )
+                self.lbl_csv_warnings.setText(f"<b>✕ File Validation Rejected:</b><br>• {err}")
+                self.lbl_csv_warnings.setVisible(True)
             return
 
         h = info["file_hash"]
@@ -772,6 +980,10 @@ class AcquisitionSetupView(BasePlaceholderView):
         warnings = info.get("validation_warnings", [])
         if hasattr(self, "lbl_csv_warnings"):
             if warnings:
+                self.lbl_csv_warnings.setStyleSheet(
+                    "background-color: #272115; border: 1px solid #d97706; border-radius: 2px; "
+                    "color: #fde68a; padding: 6px 10px; font-size: 11px; margin-top: 4px; margin-bottom: 4px;"
+                )
                 warn_text = "<b>Telemetry Replay Advisory Warnings:</b><br>• " + "<br>• ".join(warnings)
                 self.lbl_csv_warnings.setText(warn_text)
                 self.lbl_csv_warnings.setVisible(True)
@@ -810,12 +1022,13 @@ class AcquisitionSetupView(BasePlaceholderView):
             self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
             return
 
+        wiz = self._get_wizard_overrides_for_path(path_str)
         delim = self.combo_delimiter.currentData() or ","
         enc = self.combo_encoding.currentText()
         tz_choice = self.combo_tz.currentText()
         tz_sel = datetime.now().astimezone().tzinfo if tz_choice == "Local" else timezone.utc
         is_syn = self.chk_is_synthetic.isChecked()
-        alias_map = self.combo_alias_profile.currentData() if hasattr(self, "combo_alias_profile") else None
+        alias_map = wiz.get("alias_map") or (self.combo_alias_profile.currentData() if hasattr(self, "combo_alias_profile") else None)
 
         info = CsvReplaySource.inspect_csv(
             path_str,
@@ -824,10 +1037,14 @@ class AcquisitionSetupView(BasePlaceholderView):
             encoding=enc,
             default_timezone=tz_sel,
             column_mapping=alias_map,
+            format_profile=wiz.get("format_profile"),
         )
         if not info.get("valid"):
-            self.lbl_active_source_status.setText(f"Error: {info.get('error', 'CSV file failed integrity check')}")
+            err = info.get("error", "CSV file failed integrity check")
+            self._active_csv_source = None
+            self.lbl_active_source_status.setText(f"✕ Rejected: {err}")
             self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
+            self._on_inspect_csv()
             return
 
         try:
@@ -840,9 +1057,14 @@ class AcquisitionSetupView(BasePlaceholderView):
                 default_timezone=tz_sel,
                 column_mapping=alias_map,
                 is_synthetic=is_syn,
+                format_profile=wiz.get("format_profile"),
+                units_override=wiz.get("units_override"),
+                ignored_columns=wiz.get("ignored_columns"),
             )
             if not csv_source.connect():
-                self.lbl_active_source_status.setText("Error: CSV file failed connection/parsing")
+                reason = csv_source.last_error or "CSV file failed connection/parsing"
+                self._active_csv_source = None
+                self.lbl_active_source_status.setText(f"✕ Rejected: {reason}")
                 self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
                 return
             if self.coordinator:
@@ -864,7 +1086,7 @@ class AcquisitionSetupView(BasePlaceholderView):
 
     def _load_hotfire_preset(self) -> None:
         """Loads verified nominal hot-fire sample dataset with one click."""
-        p = Path("sample_data/hotfire_test_sample.csv")
+        p = resolve_resource_path("sample_data/hotfire_test_sample.csv")
         if p.exists():
             self.csv_path_input.setText(str(p.resolve()))
             self._on_inspect_csv()
@@ -874,7 +1096,7 @@ class AcquisitionSetupView(BasePlaceholderView):
 
     def _load_alarm_preset(self) -> None:
         """Loads verified alarm stress test dataset with one click."""
-        p = Path("sample_data/alarm_stress_test_dataset.csv")
+        p = resolve_resource_path("sample_data/alarm_stress_test_dataset.csv")
         if p.exists():
             self.csv_path_input.setText(str(p.resolve()))
             self._on_inspect_csv()
@@ -884,7 +1106,7 @@ class AcquisitionSetupView(BasePlaceholderView):
 
     def _load_7phase_preset(self) -> None:
         """Loads verified 7-phase multi-regime hot-fire dataset (Normal->Normal->High->Risky->High->Normal->Normal)."""
-        p = Path("sample_data/seven_phase_hotfire_test.csv")
+        p = resolve_resource_path("sample_data/seven_phase_hotfire_test.csv")
         if p.exists():
             self.csv_path_input.setText(str(p.resolve()))
             self._on_inspect_csv()

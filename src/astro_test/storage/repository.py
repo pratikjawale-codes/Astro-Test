@@ -399,6 +399,25 @@ class TelemetryRepository:
                 (total_samples, total_missing, total_duplicates, total_events, run_id),
             )
 
+    def update_run_snapshot_metadata(self, run_id: str, metadata: dict[str, Any]) -> None:
+        """Merges additional run metadata (e.g. DirectStreamSink path/hash) into config_snapshot_json."""
+        with self.db.transaction() as cur:
+            cur.execute("SELECT config_snapshot_json FROM runs WHERE run_id = ?", (run_id,))
+            row = cur.fetchone()
+            snap_dict: dict[str, Any] = {}
+            if row and row["config_snapshot_json"]:
+                try:
+                    parsed = json.loads(row["config_snapshot_json"])
+                    if isinstance(parsed, dict):
+                        snap_dict = parsed
+                except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                    logger.warning("Failed to parse config_snapshot_json during metadata update for %s: %s", run_id, exc)
+            snap_dict.update(metadata)
+            cur.execute(
+                "UPDATE runs SET config_snapshot_json = ? WHERE run_id = ?",
+                (json.dumps(snap_dict), run_id),
+            )
+
     def get_run(self, run_id: str) -> TestRunRecord | None:
         """Retrieves a single test run record by ID."""
         with self.db.cursor() as cursor:
@@ -1095,18 +1114,20 @@ class TelemetryRepository:
         channel_id: str | None = None,
         persistence_seconds: float = 0.0,
         hysteresis_value: float = 0.0,
+        window_seconds: float = 1.0,
         description: str = "",
+        is_active: bool = True,
         is_synthetic: bool = True,
     ) -> None:
-        """Registers an advisory alarm rule."""
+        """Registers or updates an advisory alarm rule."""
         with self.db.transaction() as cur:
             cur.execute(
                 """
                 INSERT INTO alarm_rules (
                     rule_id, rule_version, channel_id, rule_type, severity,
-                    threshold_value, persistence_seconds, hysteresis_value,
+                    threshold_value, persistence_seconds, hysteresis_value, window_seconds,
                     description, is_active, is_synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(rule_id) DO UPDATE SET
                     rule_version=excluded.rule_version,
                     channel_id=excluded.channel_id,
@@ -1115,6 +1136,7 @@ class TelemetryRepository:
                     threshold_value=excluded.threshold_value,
                     persistence_seconds=excluded.persistence_seconds,
                     hysteresis_value=excluded.hysteresis_value,
+                    window_seconds=excluded.window_seconds,
                     description=excluded.description,
                     is_active=excluded.is_active,
                     is_synthetic=excluded.is_synthetic
@@ -1128,11 +1150,30 @@ class TelemetryRepository:
                     threshold_value,
                     persistence_seconds,
                     hysteresis_value,
+                    window_seconds,
                     description,
-                    1,
+                    1 if is_active else 0,
                     1 if is_synthetic else 0,
                 ),
             )
+
+    def delete_alarm_rule(self, rule_id: str) -> str:
+        """
+        Deletes an alarm rule if it has no historical events referencing it,
+        otherwise deactivates it (is_active = 0) to preserve foreign-key audit integrity.
+        Returns 'deleted', 'deactivated', or 'not_found'.
+        """
+        with self.db.transaction() as cur:
+            cur.execute("SELECT 1 FROM alarm_rules WHERE rule_id = ?", (rule_id,))
+            if cur.fetchone() is None:
+                return "not_found"
+            cur.execute("SELECT COUNT(1) FROM events WHERE rule_id = ?", (rule_id,))
+            ref_count = cur.fetchone()[0]
+            if ref_count > 0:
+                cur.execute("UPDATE alarm_rules SET is_active = 0 WHERE rule_id = ?", (rule_id,))
+                return "deactivated"
+            cur.execute("DELETE FROM alarm_rules WHERE rule_id = ?", (rule_id,))
+            return "deleted"
 
     def get_alarm_rules(self, active_only: bool = True) -> list[AlarmRule]:
         """Retrieves registered advisory alarm rules from the database."""
@@ -1145,22 +1186,27 @@ class TelemetryRepository:
             cur.execute(query)
             rows = cur.fetchall()
 
-        return [
-            AlarmRule(
-                rule_id=row["rule_id"],
-                rule_version=row["rule_version"],
-                channel_id=row["channel_id"],
-                rule_type=AlarmRuleType(row["rule_type"]),
-                severity=EventSeverity(row["severity"]),
-                threshold_value=row["threshold_value"],
-                persistence_seconds=row["persistence_seconds"],
-                hysteresis_value=row["hysteresis_value"],
-                description=row["description"],
-                is_active=bool(row["is_active"]),
-                is_synthetic=bool(row["is_synthetic"]),
+        rules: list[AlarmRule] = []
+        for row in rows:
+            keys = row.keys() if hasattr(row, "keys") else ()
+            win_s = float(row["window_seconds"]) if "window_seconds" in keys and row["window_seconds"] else 1.0
+            rules.append(
+                AlarmRule(
+                    rule_id=row["rule_id"],
+                    rule_version=row["rule_version"],
+                    channel_id=row["channel_id"],
+                    rule_type=AlarmRuleType(row["rule_type"]),
+                    severity=EventSeverity(row["severity"]),
+                    threshold_value=row["threshold_value"],
+                    persistence_seconds=row["persistence_seconds"],
+                    hysteresis_value=row["hysteresis_value"],
+                    window_seconds=win_s,
+                    description=row["description"],
+                    is_active=bool(row["is_active"]),
+                    is_synthetic=bool(row["is_synthetic"]),
+                )
             )
-            for row in rows
-        ]
+        return rules
 
     def insert_event(self, event: EventRecord) -> None:
         """Inserts a triggered advisory event."""
@@ -1466,8 +1512,9 @@ class TelemetryRepository:
                 """
                 INSERT INTO reports (
                     run_id, file_path, file_type, file_size_bytes, sha256_checksum,
-                    generated_timestamp, operator, software_version, total_records, is_synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    generated_timestamp, operator, software_version, total_records, is_synthetic,
+                    digital_signature_hex, digital_signature_public_key, digital_signature_signer
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     manifest.run_id,
@@ -1480,9 +1527,32 @@ class TelemetryRepository:
                     manifest.software_version,
                     manifest.total_records,
                     1 if manifest.is_synthetic else 0,
+                    manifest.digital_signature_hex,
+                    manifest.digital_signature_public_key,
+                    manifest.digital_signature_signer,
                 ),
             )
             return cur.lastrowid or 0
+
+    @staticmethod
+    def _row_to_report_manifest(row) -> ReportManifest:
+        keys = row.keys() if hasattr(row, "keys") else ()
+        return ReportManifest(
+            report_id=str(row["report_id"]),
+            run_id=row["run_id"],
+            file_path=row["file_path"],
+            file_type=row["file_type"],
+            file_size_bytes=row["file_size_bytes"],
+            sha256_checksum=row["sha256_checksum"],
+            generated_timestamp=datetime.fromisoformat(row["generated_timestamp"]),
+            operator=row["operator"],
+            software_version=row["software_version"],
+            total_records=row["total_records"],
+            is_synthetic=bool(row["is_synthetic"]),
+            digital_signature_hex=row["digital_signature_hex"] if "digital_signature_hex" in keys else None,
+            digital_signature_public_key=row["digital_signature_public_key"] if "digital_signature_public_key" in keys else None,
+            digital_signature_signer=row["digital_signature_signer"] if "digital_signature_signer" in keys else None,
+        )
 
     def get_reports_for_run(self, run_id: str) -> list[ReportManifest]:
         """Retrieves all generated reports and export manifests for a test run."""
@@ -1493,22 +1563,7 @@ class TelemetryRepository:
             )
             rows = cur.fetchall()
 
-        return [
-            ReportManifest(
-                report_id=str(row["report_id"]),
-                run_id=row["run_id"],
-                file_path=row["file_path"],
-                file_type=row["file_type"],
-                file_size_bytes=row["file_size_bytes"],
-                sha256_checksum=row["sha256_checksum"],
-                generated_timestamp=datetime.fromisoformat(row["generated_timestamp"]),
-                operator=row["operator"],
-                software_version=row["software_version"],
-                total_records=row["total_records"],
-                is_synthetic=bool(row["is_synthetic"]),
-            )
-            for row in rows
-        ]
+        return [self._row_to_report_manifest(row) for row in rows]
 
     def get_all_reports(self, limit: int = 100) -> list[ReportManifest]:
         """Retrieves all generated reports and export manifests ordered by generation timestamp descending."""
@@ -1516,22 +1571,7 @@ class TelemetryRepository:
             cur.execute("SELECT * FROM reports ORDER BY generated_timestamp DESC LIMIT ?", (limit,))
             rows = cur.fetchall()
 
-        return [
-            ReportManifest(
-                report_id=str(row["report_id"]),
-                run_id=row["run_id"],
-                file_path=row["file_path"],
-                file_type=row["file_type"],
-                file_size_bytes=row["file_size_bytes"],
-                sha256_checksum=row["sha256_checksum"],
-                generated_timestamp=datetime.fromisoformat(row["generated_timestamp"]),
-                operator=row["operator"],
-                software_version=row["software_version"],
-                total_records=row["total_records"],
-                is_synthetic=bool(row["is_synthetic"]),
-            )
-            for row in rows
-        ]
+        return [self._row_to_report_manifest(row) for row in rows]
 
     # -------------------------------------------------------------------------
     # 9. Exploratory Machine Learning Anomaly Detection (Stage 9)

@@ -129,6 +129,14 @@ class AlarmEngine:
         self._rule_states[rule.rule_id] = _RuleEvaluationState(rule=rule)
         logger.debug("Registered alarm rule: %s on channel %s", rule.rule_id, rule.channel_id)
 
+    def remove_rule(self, rule_id: str) -> bool:
+        """Removes an advisory alarm rule and its evaluation state."""
+        removed = self._rules.pop(rule_id, None) is not None
+        self._rule_states.pop(rule_id, None)
+        if removed:
+            logger.debug("Removed alarm rule: %s", rule_id)
+        return removed
+
     def evaluate_measurement(self, rec: MeasurementRecord) -> tuple[list[EventRecord], list[EventRecord]]:
         """
         Evaluates an incoming sample against all active rules for the sample's channel.

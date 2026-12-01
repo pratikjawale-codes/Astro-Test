@@ -321,3 +321,10 @@ def test_parquet_error_bounds(parquet_dir: Path):
 
     with pytest.raises(FileNotFoundError):
         ParquetInterchange.import_file(parquet_dir / "nonexistent.parquet")
+
+    corrupt_pq = parquet_dir / "corrupt.parquet"
+    corrupt_pq.write_bytes(b"NOT_PARQUET_BYTES")
+    with pytest.raises(ValueError, match="Invalid or corrupted Apache Parquet"):
+        ParquetInterchange.preview_file(corrupt_pq)
+    with pytest.raises(ValueError, match="Invalid or corrupted Apache Parquet"):
+        ParquetInterchange.import_file(corrupt_pq)

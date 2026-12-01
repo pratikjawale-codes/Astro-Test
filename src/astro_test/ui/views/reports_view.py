@@ -5,6 +5,7 @@ and REQ-REP-002 (Standardized CSV bundles with 100% schema fidelity).
 Enforces NFR-003 (UI Responsiveness) via asynchronous ReportWorker.
 """
 
+import json
 import logging
 import os
 import sys
@@ -33,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from astro_test.contracts.report import ReportConfig, ReportManifest
+from astro_test.reporting.digital_signature import DigitalSignatureRecord, DigitalSignatureService
 from astro_test.ui.views.report_worker import ReportWorker
 
 logger = logging.getLogger("astro_test.ui.reports_view")
@@ -49,6 +51,8 @@ class ReportsView(QWidget):
         super().__init__(parent)
         self.coordinator = None
         self._worker: ReportWorker | None = None
+        self._signing_private_key_hex: str | None = None
+        self._signing_public_key_hex: str | None = None
 
         self._build_ui()
 
@@ -162,14 +166,25 @@ class ReportsView(QWidget):
                 item_size.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.tbl_history.setItem(row_idx, 3, item_size)
 
-                # 5. SHA-256 Checksum (truncated preview with full tooltip)
+                # 5. SHA-256 Checksum & Ed25519 Signature Status (truncated preview with full tooltip)
                 hash_preview = f"{rpt.sha256_checksum[:12]}..." if len(rpt.sha256_checksum) > 16 else rpt.sha256_checksum
-                item_hash = QTableWidgetItem(hash_preview)
-                item_hash.setToolTip(rpt.sha256_checksum)
+                sig_file = Path(rpt.file_path).with_suffix(".pdf.sig.json") if rpt.file_type == "PDF_REPORT" else None
+                is_signed = bool(rpt.digital_signature_hex or (sig_file and sig_file.is_file()))
+                if is_signed:
+                    signer_lbl = rpt.digital_signature_signer or "Ed25519 Verified"
+                    hash_display = f"{hash_preview} • ✓ Ed25519"
+                    tip = f"SHA-256: {rpt.sha256_checksum}\nSigner: {signer_lbl}"
+                    if rpt.digital_signature_public_key:
+                        tip += f"\nPublic Key: {rpt.digital_signature_public_key}"
+                else:
+                    hash_display = hash_preview
+                    tip = f"SHA-256: {rpt.sha256_checksum}\nSignature: Unsigned"
+                item_hash = QTableWidgetItem(hash_display)
+                item_hash.setToolTip(tip)
                 item_hash.setTextAlignment(Qt.AlignCenter)
                 self.tbl_history.setItem(row_idx, 4, item_hash)
 
-                # 6. Actions: Open File & Rebuild Buttons
+                # 6. Actions: Open File, Rebuild & Verify Sig Buttons
                 btn_open = QPushButton("OPEN FILE +")
                 btn_open.setStyleSheet("""
                     QPushButton {
@@ -199,6 +214,18 @@ class ReportsView(QWidget):
                     """)
                     btn_rebuild.clicked.connect(lambda checked=False, m=rpt: self._rebuild_report(m))
                     cell_layout.addWidget(btn_rebuild)
+
+                    if is_signed:
+                        btn_verify = QPushButton("Verify Sig")
+                        btn_verify.setStyleSheet("""
+                            QPushButton {
+                                background-color: rgba(0, 192, 240, 0.15); color: #00c0f0; border: 1px solid #00c0f0;
+                                border-radius: 3px; padding: 3px 8px; font-weight: 600; font-size: 10px;
+                            }
+                            QPushButton:hover { background-color: #00c0f0; color: #020203; }
+                        """)
+                        btn_verify.clicked.connect(lambda checked=False, m=rpt: self.verify_report_signature(m))
+                        cell_layout.addWidget(btn_verify)
 
                 self.tbl_history.setCellWidget(row_idx, 5, cell_widget)
 
@@ -351,12 +378,14 @@ class ReportsView(QWidget):
 
         # Row 0: Operator & Document Title
         grid.addWidget(QLabel("Operator:"), 0, 0)
-        self.txt_operator = QLineEdit("Pratik Jawale")
+        self.txt_operator = QLineEdit()
+        self.txt_operator.setPlaceholderText("Enter operator name...")
         self.txt_operator.setStyleSheet("background-color: #0b0e14; color: #f8fafc; border: 1px solid #263246; border-radius: 4px; padding: 4px 8px;")
         grid.addWidget(self.txt_operator, 0, 1)
 
         grid.addWidget(QLabel("Report Title:"), 0, 2)
-        self.txt_title = QLineEdit("ASTRO-TEST Telemetry & Advisory Monitoring Report")
+        self.txt_title = QLineEdit()
+        self.txt_title.setPlaceholderText("ASTRO-TEST Telemetry & Advisory Monitoring Report")
         self.txt_title.setStyleSheet("background-color: #0b0e14; color: #f8fafc; border: 1px solid #263246; border-radius: 4px; padding: 4px 8px;")
         grid.addWidget(self.txt_title, 0, 3)
 
@@ -404,6 +433,36 @@ class ReportsView(QWidget):
 
         opts_layout.addStretch()
         grid.addLayout(opts_layout, 2, 0, 1, 4)
+
+        # Row 3: Cryptographic Ed25519 Signing Controls
+        sig_layout = QHBoxLayout()
+        sig_layout.setSpacing(10)
+
+        self.chk_sign_pdf = QCheckBox("Cryptographically Sign PDF (Ed25519)")
+        self.chk_sign_pdf.setChecked(True)
+        self.chk_sign_pdf.setStyleSheet("color: #10b981; font-weight: 700; font-size: 11px;")
+        sig_layout.addWidget(self.chk_sign_pdf)
+
+        sig_layout.addWidget(QLabel("Signer Role:"))
+        self.cb_signer_role = QComboBox()
+        self.cb_signer_role.addItems(["TEST_DIRECTOR", "TEST_OPERATOR", "METROLOGY_ENGINEER", "QA_REVIEWER"])
+        self.cb_signer_role.setStyleSheet("background-color: #0b0e14; color: #f8fafc; border: 1px solid #263246; border-radius: 4px; padding: 3px 8px;")
+        sig_layout.addWidget(self.cb_signer_role)
+
+        self.btn_gen_keypair = QPushButton("NEW ED25519 KEYPAIR")
+        self.btn_gen_keypair.setStyleSheet(
+            "QPushButton { background-color: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid #10b981; "
+            "border-radius: 1px; padding: 3px 10px; font-weight: 700; font-size: 10px; } "
+            "QPushButton:hover { background-color: #10b981; color: #020203; }"
+        )
+        self.btn_gen_keypair.clicked.connect(self.generate_signing_keypair)
+        sig_layout.addWidget(self.btn_gen_keypair)
+
+        self.lbl_signing_key = QLabel("Key: Auto-generate RFC 8032 Ed25519 on sign")
+        self.lbl_signing_key.setStyleSheet("color: #94a3b8; font-family: 'Geist Mono', monospace; font-size: 10px;")
+        sig_layout.addWidget(self.lbl_signing_key)
+        sig_layout.addStretch()
+        grid.addLayout(sig_layout, 3, 0, 1, 4)
 
         config_layout.addLayout(grid)
 
@@ -554,16 +613,97 @@ class ReportsView(QWidget):
         self.lbl_status.setText(f"Starting {task_type} export pipeline...")
 
         # Launch dedicated worker thread (NFR-003)
+        signing_priv_hex = None
+        signer_name = None
+        signer_role = None
+        if task_type.upper() == "PDF" and self.chk_sign_pdf.isChecked():
+            if not self._signing_private_key_hex:
+                self.generate_signing_keypair()
+            signing_priv_hex = self._signing_private_key_hex
+            signer_name = self.txt_operator.text().strip() or operator
+            signer_role = self.cb_signer_role.currentText()
+
         self._worker = ReportWorker(
             repository=self.coordinator.repository,
             config=config,
             task_type=task_type,
+            signing_private_key_hex=signing_priv_hex,
+            signer_name=signer_name,
+            signer_role=signer_role,
             parent=self,
         )
         self._worker.progress_updated.connect(self._on_worker_progress)
         self._worker.report_generated.connect(self._on_report_generated)
         self._worker.error_occurred.connect(self._on_worker_error)
         self._worker.start()
+
+    def generate_signing_keypair(self) -> tuple[str, str]:
+        """Generates a fresh Ed25519 signing keypair and updates the key status indicator."""
+        priv_hex, pub_hex = DigitalSignatureService.generate_keypair()
+        self.set_signing_keypair(priv_hex, pub_hex)
+        return priv_hex, pub_hex
+
+    def set_signing_keypair(self, private_key_hex: str, public_key_hex: str) -> None:
+        """Sets active Ed25519 keypair used when signing PDF reports from this view."""
+        self._signing_private_key_hex = private_key_hex
+        self._signing_public_key_hex = public_key_hex
+        self.lbl_signing_key.setText(f"Ed25519 Public Key: {public_key_hex[:12]}...{public_key_hex[-6:]}")
+        self.lbl_signing_key.setStyleSheet("color: #10b981; font-family: 'Geist Mono', monospace; font-size: 10px;")
+
+    def verify_report_signature(self, manifest: ReportManifest) -> bool:
+        """Verifies a signed PDF artifact on disk against its Ed25519 signature envelope or manifest metadata."""
+        pdf_path = Path(manifest.file_path)
+        if not pdf_path.is_file():
+            self.lbl_status.setText(f"Verification failed: file not found ({pdf_path.name})")
+            if not getattr(self, "_suppress_dialogs_for_test", False):
+                QMessageBox.warning(self, "File Not Found", f"Artifact does not exist on disk:\n{pdf_path}")
+            return False
+
+        sig_record: DigitalSignatureRecord | None = None
+        sig_file = pdf_path.with_suffix(".pdf.sig.json")
+        if sig_file.is_file():
+            try:
+                sig_data = json.loads(sig_file.read_text(encoding="utf-8"))
+                sig_record = DigitalSignatureRecord.model_validate(sig_data)
+            except Exception as exc:
+                logger.warning("Failed to parse signature sidecar %s: %s", sig_file, exc)
+
+        if sig_record is None and manifest.digital_signature_hex and manifest.digital_signature_public_key:
+            sig_record = DigitalSignatureRecord(
+                report_sha256=manifest.sha256_checksum,
+                signer_name=manifest.digital_signature_signer or manifest.operator,
+                signer_role="TEST_DIRECTOR",
+                public_key_hex=manifest.digital_signature_public_key,
+                signature_hex=manifest.digital_signature_hex,
+            )
+
+        if sig_record is None:
+            self.lbl_status.setText(f"Signature check: {pdf_path.name} has no Ed25519 signature.")
+            return False
+
+        is_valid = DigitalSignatureService.verify_file_signature(pdf_path, sig_record)
+        if is_valid:
+            self.lbl_status.setText(f"✓ Ed25519 Signature VERIFIED: {pdf_path.name} (Signer: {sig_record.signer_name})")
+            if not getattr(self, "_suppress_dialogs_for_test", False):
+                QMessageBox.information(
+                    self,
+                    "Ed25519 Signature Authentic",
+                    f"PDF Integrity & Non-Repudiation VERIFIED.\n\n"
+                    f"File: {pdf_path.name}\n"
+                    f"Signer: {sig_record.signer_name} ({sig_record.signer_role})\n"
+                    f"Public Key: {sig_record.public_key_hex[:24]}...\n"
+                    f"SHA-256: {sig_record.report_sha256}",
+                )
+        else:
+            self.lbl_status.setText(f"✕ SIGNATURE INVALID / TAMPER DETECTED: {pdf_path.name}")
+            if not getattr(self, "_suppress_dialogs_for_test", False):
+                QMessageBox.critical(
+                    self,
+                    "Signature Verification Failed",
+                    f"Cryptographic verification FAILED for {pdf_path.name}.\n"
+                    f"The PDF bytes do not match the signed Ed25519 digest!",
+                )
+        return is_valid
 
     def _on_worker_progress(self, percent: int, msg: str) -> None:
         self.progress_bar.setValue(percent)
@@ -575,7 +715,14 @@ class ReportsView(QWidget):
         self.btn_export_mdf4.setEnabled(True)
         self.btn_export_parquet.setEnabled(True)
         self.progress_bar.setValue(100)
-        self.lbl_status.setText(f"Artifact created: {Path(manifest.file_path).name} (SHA-256: {manifest.sha256_checksum[:8]}...)")
+        sig_note = (
+            f" • Ed25519 Signed ({manifest.digital_signature_signer})"
+            if manifest.digital_signature_hex
+            else ""
+        )
+        self.lbl_status.setText(
+            f"Artifact created: {Path(manifest.file_path).name} (SHA-256: {manifest.sha256_checksum[:8]}...){sig_note}"
+        )
         self.refresh_history_table()
 
         if not getattr(self, "_suppress_dialogs_for_test", False):
@@ -586,6 +733,7 @@ class ReportsView(QWidget):
                 f"File: {manifest.file_path}\n"
                 f"Size: {manifest.file_size_bytes / 1024.0:.1f} KB\n"
                 f"SHA-256: {manifest.sha256_checksum}\n"
+                f"Signature: {manifest.digital_signature_signer or 'Unsigned'}\n"
                 f"Run ID: {manifest.run_id}\n\n"
                 f"The artifact was recorded in the database and immutable audit log.",
             )

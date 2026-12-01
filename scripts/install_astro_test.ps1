@@ -21,33 +21,65 @@ Write-Host "  ASTRO-TEST INDUSTRIAL TELEMETRY WORKSTATION - INSTALLER" -Foregrou
 Write-Host "======================================================================" -ForegroundColor Cyan
 Write-Host "Target Directory: $WorkspaceRoot"
 
-# 1. Check Python installation
-Write-Host "`n[1/5] Detecting Python Environment..." -ForegroundColor Yellow
+function Invoke-Checked {
+    param(
+        [string]$Description,
+        [scriptblock]$Command
+    )
+    & $Command
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Description failed with exit code $LASTEXITCODE."
+    }
+}
+
+# 1. Check Python 3.11+ / uv installation
+Write-Host "`n[1/6] Detecting Python 3.11+ Environment..." -ForegroundColor Yellow
 $PythonCmd = $null
+$PyExe = $null
+$PyPrefixArgs = @()
+
 if (Get-Command uv -ErrorAction SilentlyContinue) {
     $PythonCmd = "uv"
     Write-Host " -> Found high-performance package manager: uv" -ForegroundColor Green
-} elseif (Get-Command python -ErrorAction SilentlyContinue) {
-    $pyVer = python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
-    Write-Host " -> Found system Python: $pyVer" -ForegroundColor Green
-    $PythonCmd = "python"
-} else {
-    Write-Host " [ERROR] Python 3.11+ was not found on your system PATH." -ForegroundColor Red
-    Write-Host " Please install Python from https://www.python.org/downloads/ and check 'Add Python to PATH'."
+}
+
+foreach ($cand in @(@("python", @()), @("python3", @()), @("py", @("-3")))) {
+    $cmdName = $cand[0]
+    $prefix = $cand[1]
+    if (Get-Command $cmdName -ErrorAction SilentlyContinue) {
+        $verOut = & $cmdName @prefix -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $verOut) {
+            $parts = $verOut.Trim().Split(".")
+            if ([int]$parts[0] -gt 3 -or ([int]$parts[0] -eq 3 -and [int]$parts[1] -ge 11)) {
+                $PyExe = $cmdName
+                $PyPrefixArgs = $prefix
+                Write-Host " -> Verified system Python $verOut via '$cmdName'" -ForegroundColor Green
+                if (-not $PythonCmd) { $PythonCmd = "python" }
+                break
+            } else {
+                Write-Host " -> Ignoring Python $verOut (< 3.11 required)" -ForegroundColor DarkYellow
+            }
+        }
+    }
+}
+
+if (-not $PythonCmd) {
+    Write-Host " [ERROR] Python 3.11+ or uv was not found on your system PATH." -ForegroundColor Red
+    Write-Host " Please install Python 3.11+ from https://www.python.org/downloads/ and check 'Add Python to PATH'."
     exit 1
 }
 
 # 2. Virtual Environment Setup
-Write-Host "`n[2/5] Creating / Verifying Isolated Virtual Environment (.venv)..." -ForegroundColor Yellow
+Write-Host "`n[2/6] Creating / Verifying Isolated Virtual Environment (.venv)..." -ForegroundColor Yellow
 $VenvDir = Join-Path $WorkspaceRoot ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 $VenvPythonW = Join-Path $VenvDir "Scripts\pythonw.exe"
 
 if (-not (Test-Path $VenvPython)) {
     if ($PythonCmd -eq "uv") {
-        uv venv .venv
+        Invoke-Checked "Creating .venv with uv" { uv venv .venv --python ">=3.11" }
     } else {
-        python -m venv .venv
+        Invoke-Checked "Creating .venv with Python" { & $PyExe @PyPrefixArgs -m venv .venv }
     }
     Write-Host " -> Created virtual environment in $VenvDir" -ForegroundColor Green
 } else {
@@ -55,27 +87,42 @@ if (-not (Test-Path $VenvPython)) {
 }
 
 # 3. Install Dependencies
-Write-Host "`n[3/5] Installing Application Dependencies..." -ForegroundColor Yellow
+Write-Host "`n[3/6] Installing Application Dependencies..." -ForegroundColor Yellow
 if ($PythonCmd -eq "uv") {
-    uv sync --all-extras
+    if ($DevMode) {
+        Invoke-Checked "Syncing dependencies (dev + extras) with uv" { uv sync --all-extras }
+    } else {
+        Invoke-Checked "Syncing runtime dependencies with uv" { uv sync --no-dev }
+    }
 } else {
-    & $VenvPython -m pip install --upgrade pip
-    & $VenvPython -m pip install -e ".[dev]"
+    Invoke-Checked "Upgrading pip inside .venv" { & $VenvPython -m pip install --upgrade pip }
+    if ($DevMode) {
+        Invoke-Checked "Installing editable package + dev extras" { & $VenvPython -m pip install -e ".[dev]" }
+    } else {
+        Invoke-Checked "Installing runtime package" { & $VenvPython -m pip install -e . }
+    }
 }
 Write-Host " -> Dependencies successfully installed & synced." -ForegroundColor Green
 
 # 4. Generate Application Branding Icons
-Write-Host "`n[4/5] Generating Application Branding Icons & Assets..." -ForegroundColor Yellow
+Write-Host "`n[4/6] Generating Application Branding Icons & Assets..." -ForegroundColor Yellow
 $IconGenScript = Join-Path $WorkspaceRoot "scripts\generate_app_icons.py"
 if (Test-Path $IconGenScript) {
-    & $VenvPython $IconGenScript
+    Invoke-Checked "Generating branding assets" { & $VenvPython $IconGenScript }
 }
 $IconPath = Join-Path $WorkspaceRoot "assets\astro_test_icon.ico"
 Write-Host " -> Master Windows Icon: $IconPath" -ForegroundColor Green
 
-# 5. Create Desktop & Start Menu Shortcuts
+# 5. Post-Install Runtime Verification
+Write-Host "`n[5/6] Verifying Clean Runtime Imports & Entrypoint..." -ForegroundColor Yellow
+Invoke-Checked "Verifying ASTRO-TEST runtime imports" {
+    & $VenvPython -c "import astro_test, pint, PySide6.QtWidgets, pyqtgraph, cryptography, nidaqmx; from astro_test.app import main; from astro_test.config.paths import resolve_resource_path; assert resolve_resource_path('assets/astro_test_icon.ico').exists()"
+}
+Write-Host " -> Runtime verification passed." -ForegroundColor Green
+
+# 6. Create Desktop & Start Menu Shortcuts
 if (-not $NoShortcuts) {
-    Write-Host "`n[5/5] Creating Windows Desktop and Start Menu Shortcuts..." -ForegroundColor Yellow
+    Write-Host "`n[6/6] Creating Windows Desktop and Start Menu Shortcuts..." -ForegroundColor Yellow
     $WshShell = New-Object -ComObject WScript.Shell
 
     # A. Desktop Shortcut

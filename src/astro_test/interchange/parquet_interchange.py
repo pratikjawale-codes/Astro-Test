@@ -301,9 +301,14 @@ class ParquetInterchange:
             raise FileNotFoundError(f"Parquet file '{p}' does not exist.")
 
         file_size = p.stat().st_size
+        if file_size == 0:
+            raise ValueError(f"Parquet file '{p.name}' is empty (0 bytes).")
         file_sha256 = cls.compute_sha256(p)
 
-        parquet_file = pq.ParquetFile(p)
+        try:
+            parquet_file = pq.ParquetFile(p)
+        except Exception as exc:
+            raise ValueError(f"Invalid or corrupted Apache Parquet file '{p.name}': {exc}") from exc
         schema = parquet_file.schema_arrow
         num_rows = parquet_file.metadata.num_rows
         col_names = schema.names
@@ -361,7 +366,12 @@ class ParquetInterchange:
         file_sha256 = cls.compute_sha256(p)
         actual_run_id = run_id or f"RUN-PARQ-{file_sha256[:8].upper()}"
 
-        table = pq.read_table(p)
+        try:
+            table = pq.read_table(p)
+        except Exception as exc:
+            raise ValueError(f"Invalid or corrupted Apache Parquet file '{p.name}': {exc}") from exc
+        if table.num_rows == 0 or table.num_columns == 0:
+            raise ValueError(f"Parquet file '{p.name}' contains zero telemetry rows or columns.")
         col_names = table.column_names
 
         records: list[MeasurementRecord] = []
@@ -398,19 +408,21 @@ class ParquetInterchange:
             for ch_id in unique_channels:
                 if ch_id not in existing_channels:
                     first_unit = "V"
+                    first_raw_unit = "V"
                     for idx, cid in enumerate(chan_ids):
                         if cid == ch_id:
                             first_unit = eng_units[idx] or "V"
+                            first_raw_unit = raw_units[idx] or first_unit
                             break
                     ch_cfg = ChannelConfig(
                         channel_id=ch_id,
                         label=f"Imported Parquet {ch_id}",
                         quantity="Voltage" if first_unit in ("V", "mV") else "Pressure" if first_unit in ("bar", "psi", "Pa") else "Temperature" if "deg" in first_unit or first_unit == "K" else "Raw",
-                        raw_unit="V",
+                        raw_unit=first_raw_unit,
                         engineering_unit=first_unit,
                         expected_rate_hz=100.0,
-                        min_range=-1000.0,
-                        max_range=1000.0,
+                        min_range=-1_000_000_000.0,
+                        max_range=1_000_000_000.0,
                         sensor_id=f"SENSOR_{ch_id}",
                         source_adapter="APACHE_PARQUET_IMPORT",
                         is_synthetic=False,
@@ -475,8 +487,8 @@ class ParquetInterchange:
                         raw_unit="V",
                         engineering_unit="V",
                         expected_rate_hz=100.0,
-                        min_range=-1000.0,
-                        max_range=1000.0,
+                        min_range=-1_000_000_000.0,
+                        max_range=1_000_000_000.0,
                         sensor_id=f"SENSOR_{ch_id}",
                         source_adapter="APACHE_PARQUET_IMPORT",
                         is_synthetic=False,

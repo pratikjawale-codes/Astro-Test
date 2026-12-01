@@ -30,19 +30,31 @@ hidden_imports = [
     # Core Application
     "astro_test",
     "astro_test.app",
+    "astro_test.config",
+    "astro_test.config.logging_config",
+    "astro_test.config.paths",
     "astro_test.contracts",
     "astro_test.services",
     "astro_test.acquisition",
+    "astro_test.acquisition.csv_replay_source",
+    "astro_test.acquisition.simulator_source",
     "astro_test.acquisition.adapters.nidaqmx_adapter",
     "astro_test.acquisition.adapters.nidaqmx_backend",
+    "astro_test.acquisition.adapters.nidaqmx_source",
     "astro_test.acquisition.dma_shared_memory",
     "astro_test.alarms",
     "astro_test.analytics",
     "astro_test.calibration",
+    "astro_test.interchange",
+    "astro_test.interchange.csv_importer",
+    "astro_test.interchange.mdf4_interchange",
+    "astro_test.interchange.parquet_interchange",
     "astro_test.safety",
     "astro_test.safety.rbac_manager",
     "astro_test.reporting",
     "astro_test.reporting.digital_signature",
+    "astro_test.reporting.pdf_generator",
+    "astro_test.reporting.csv_exporter",
     "astro_test.storage",
     "astro_test.ui",
     "astro_test.ui.main_window",
@@ -85,7 +97,10 @@ hidden_imports = [
     "cryptography.hazmat.primitives.serialization",
     "cffi",
     
-    # Reporting
+    # Reporting & Graphics
+    "matplotlib",
+    "matplotlib.backends.backend_agg",
+    "PIL",
     "reportlab",
     "reportlab.platypus",
     "reportlab.lib",
@@ -98,28 +113,47 @@ hidden_imports = [
     "nidaqmx.system",
 ]
 
+for _pkg in ("astro_test.ui.views", "astro_test.ui.widgets", "astro_test.ui.dialogs", "scipy.special"):
+    try:
+        hidden_imports.extend(collect_submodules(_pkg))
+    except Exception:
+        pass
+
 # ---------------------------------------------------------------------------
 # Data Files & Assets
 # ---------------------------------------------------------------------------
 datas = []
+for _data_pkg in ("pint", "matplotlib"):
+    try:
+        datas.extend(collect_data_files(_data_pkg))
+    except Exception:
+        pass
+
 if (workspace_root / "assets").exists():
     for f in (workspace_root / "assets").glob("*.*"):
         datas.append((str(f), "assets"))
 
+if (workspace_root / "sample_data").exists():
+    for f in (workspace_root / "sample_data").glob("*.csv"):
+        datas.append((str(f), "sample_data"))
+    if (workspace_root / "sample_data" / "SOURCES.md").exists():
+        datas.append((str(workspace_root / "sample_data" / "SOURCES.md"), "sample_data"))
+
 if (workspace_root / "docs").exists():
-    datas.append((str(workspace_root / "docs" / "sbom_cyclonedx.json"), "docs"))
-    datas.append((str(workspace_root / "docs" / "SBOM_LICENSES.md"), "docs"))
+    sbom_json = workspace_root / "docs" / "sbom_cyclonedx.json"
+    sbom_md = workspace_root / "docs" / "SBOM_LICENSES.md"
+    if sbom_json.exists():
+        datas.append((str(sbom_json), "docs"))
+    if sbom_md.exists():
+        datas.append((str(sbom_md), "docs"))
 
 # ---------------------------------------------------------------------------
-# Hardware Driver Check (National Instruments nicaiu.dll)
+# Hardware Driver Policy (National Instruments nicaiu.dll)
 # ---------------------------------------------------------------------------
+# Do NOT bundle an isolated C:/Windows/System32/nicaiu.dll from the build PC:
+# NI-DAQmx requires full kernel/PAL runtime services installed on the target host.
+# PhysicalDaqmxBackend probes host runtime dynamically and uses HIL fallback when absent.
 binaries = []
-sys32_nicaiu = Path("C:/Windows/System32/nicaiu.dll")
-if sys32_nicaiu.exists():
-    binaries.append((str(sys32_nicaiu), "."))
-    print(f"[ASTRO-BUILD] Found NI-DAQmx runtime: {sys32_nicaiu} -> Bundled.")
-else:
-    print("[ASTRO-BUILD] Physical nicaiu.dll not detected in C:/Windows/System32; using mock fallback.")
 
 # ---------------------------------------------------------------------------
 # Analysis Specification

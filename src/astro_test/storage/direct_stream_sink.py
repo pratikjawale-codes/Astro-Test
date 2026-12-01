@@ -7,10 +7,11 @@ Governing Specifications:
 - REQ-SAFE-001 / REQ-SAFE-002: Passive Read-Only Metrology & Telemetry
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
+from pathlib import Path
 import threading
 import time
 from typing import Any, Callable, Optional
@@ -95,6 +96,14 @@ class DirectStreamSink:
         self._decimation_remainder_v: dict[str, np.ndarray] = {}
         self._decimated_seq_counters: dict[str, int] = {}
 
+        # Per-channel rate cache, session clock mode, and scalar staging buffers
+        self._channel_sample_rates: dict[str, float] = {}
+        self._session_ts_mode: Optional[str] = None
+        self._channel_scalar_last_ts: dict[str, int] = {}
+        self._scalar_t_buf: dict[str, list[int]] = {}
+        self._scalar_v_buf: dict[str, list[float]] = {}
+        self._scalar_unit: dict[str, str] = {}
+
         # Destination file path
         ext = ".mf4" if config.storage_format == StreamStorageFormat.MDF4 else (
             ".parquet" if config.storage_format == StreamStorageFormat.PARQUET else ".bin"
@@ -122,12 +131,14 @@ class DirectStreamSink:
     def total_samples(self) -> int:
         """Total accumulated raw samples across all channels."""
         with self._lock:
+            self._flush_scalar_buffers()
             return sum(self._channel_sample_counts.values())
 
     @property
     def recorded_channels(self) -> list[str]:
         """List of channel IDs that have ingested data."""
         with self._lock:
+            self._flush_scalar_buffers()
             return sorted(list(self._channel_sample_counts.keys()))
 
     def is_high_rate(self, channel_id: str, sample_rate_hz: Optional[float] = None) -> bool:
@@ -154,6 +165,11 @@ class DirectStreamSink:
             if not self._is_active:
                 raise RuntimeError(f"DirectStreamSink [{self.session_id}] is closed; cannot append data.")
 
+            if sample_rate_hz is not None and sample_rate_hz > 0:
+                self._channel_sample_rates[channel_id] = sample_rate_hz
+
+            self._flush_channel_scalar_buffer(channel_id)
+
             ts_arr = np.asarray(timestamps_ns, dtype=np.int64)
             val_arr = np.asarray(values, dtype=np.float64)
 
@@ -169,34 +185,8 @@ class DirectStreamSink:
             if self._first_sample_epoch_utc is None:
                 self._first_sample_epoch_utc = datetime.now(timezone.utc)
 
-            # Initialize channel buffers if new
-            if channel_id not in self._channel_timestamps:
-                self._channel_timestamps[channel_id] = []
-                self._channel_values[channel_id] = []
-                self._channel_units[channel_id] = unit
-                self._channel_sample_counts[channel_id] = 0
-                self._channel_min[channel_id] = float(np.min(val_arr))
-                self._channel_max[channel_id] = float(np.max(val_arr))
-                self._channel_sum[channel_id] = float(np.sum(val_arr))
-                self._channel_first_ts[channel_id] = int(ts_arr[0])
-                self._channel_last_ts[channel_id] = int(ts_arr[-1])
-                self._decimation_remainder_t[channel_id] = np.empty(0, dtype=np.int64)
-                self._decimation_remainder_v[channel_id] = np.empty(0, dtype=np.float64)
-                self._decimated_seq_counters[channel_id] = 0
-            else:
-                self._channel_min[channel_id] = min(self._channel_min[channel_id], float(np.min(val_arr)))
-                self._channel_max[channel_id] = max(self._channel_max[channel_id], float(np.max(val_arr)))
-                self._channel_sum[channel_id] += float(np.sum(val_arr))
-                self._channel_last_ts[channel_id] = int(ts_arr[-1])
-                if unit and not self._channel_units[channel_id]:
-                    self._channel_units[channel_id] = unit
-
-            self._channel_timestamps[channel_id].append(ts_arr)
-            self._channel_values[channel_id].append(val_arr)
-            self._channel_sample_counts[channel_id] += count
-
-            # Execute real-time decimation on this incoming chunk
-            self._process_decimation(channel_id, ts_arr, val_arr, unit, sample_rate_hz)
+            eff_rate = self._channel_sample_rates.get(channel_id)
+            self._commit_channel_arrays(channel_id, ts_arr, val_arr, unit, eff_rate)
 
     def append_sample_chunk(self, chunk: SampleChunkContract) -> None:
         """Ingests a SampleChunkContract from SampleChunkAccumulator or hardware source."""
@@ -215,20 +205,136 @@ class DirectStreamSink:
             unit=unit,
         )
 
-    def append_record(self, record: MeasurementRecord) -> None:
+    def _resolve_monotonic_timestamp_ns(
+        self,
+        record: MeasurementRecord,
+        eff_rate: Optional[float],
+    ) -> int:
+        """Resolves a strictly monotonic nanosecond timestamp without mixing clock domains."""
+        cid = record.channel_id
+        src_ts = record.source_timestamp
+        rx_ts = record.receive_timestamp
+
+        if self._session_ts_mode is None:
+            if src_ts is not None and (
+                record.receive_monotonic_ns is None
+                or rx_ts is None
+                or record.sequence_origin == SequenceOrigin.IMPORT
+                or abs((src_ts - rx_ts).total_seconds()) > 1e-4
+            ):
+                self._session_ts_mode = "source"
+            else:
+                self._session_ts_mode = "mono"
+
+        if self._session_ts_mode == "source" and src_ts is not None:
+            ts_ns = int(round(src_ts.timestamp() * 1_000_000_000))
+        else:
+            ts_ns = int(record.receive_monotonic_ns if record.receive_monotonic_ns is not None else time.monotonic_ns())
+
+        prev_ts = self._channel_scalar_last_ts.get(cid)
+        if prev_ts is None:
+            prev_ts = self._channel_last_ts.get(cid)
+        if prev_ts is not None and ts_ns <= prev_ts:
+            step_ns = max(1, int(round(1_000_000_000.0 / eff_rate))) if eff_rate else 1
+            ts_ns = prev_ts + step_ns
+        self._channel_scalar_last_ts[cid] = ts_ns
+        return ts_ns
+
+    def _commit_channel_arrays(
+        self,
+        channel_id: str,
+        ts_arr: np.ndarray,
+        val_arr: np.ndarray,
+        unit: str,
+        eff_rate: Optional[float],
+    ) -> None:
+        """Appends validated contiguous numpy arrays for a channel and updates stats + decimation."""
+        if channel_id not in self._channel_timestamps:
+            self._channel_timestamps[channel_id] = []
+            self._channel_values[channel_id] = []
+            self._channel_units[channel_id] = unit
+            self._channel_sample_counts[channel_id] = 0
+            self._channel_min[channel_id] = float(np.min(val_arr))
+            self._channel_max[channel_id] = float(np.max(val_arr))
+            self._channel_sum[channel_id] = float(np.sum(val_arr))
+            self._channel_first_ts[channel_id] = int(ts_arr[0])
+            self._channel_last_ts[channel_id] = int(ts_arr[-1])
+            self._decimation_remainder_t[channel_id] = np.empty(0, dtype=np.int64)
+            self._decimation_remainder_v[channel_id] = np.empty(0, dtype=np.float64)
+            self._decimated_seq_counters[channel_id] = 0
+        else:
+            self._channel_min[channel_id] = min(self._channel_min[channel_id], float(np.min(val_arr)))
+            self._channel_max[channel_id] = max(self._channel_max[channel_id], float(np.max(val_arr)))
+            self._channel_sum[channel_id] += float(np.sum(val_arr))
+            self._channel_last_ts[channel_id] = int(ts_arr[-1])
+            if unit and not self._channel_units[channel_id]:
+                self._channel_units[channel_id] = unit
+
+        self._channel_timestamps[channel_id].append(ts_arr)
+        self._channel_values[channel_id].append(val_arr)
+        self._channel_sample_counts[channel_id] += len(val_arr)
+        self._process_decimation(channel_id, ts_arr, val_arr, unit, eff_rate)
+
+    def _flush_channel_scalar_buffer(self, channel_id: str) -> None:
+        """Commits staged scalar samples for one channel into raw buffers and decimation."""
+        t_buf = self._scalar_t_buf.get(channel_id)
+        if not t_buf:
+            return
+        v_buf = self._scalar_v_buf[channel_id]
+        unit = self._scalar_unit.get(channel_id, "")
+        eff_rate = self._channel_sample_rates.get(channel_id)
+
+        ts_arr = np.array(t_buf, dtype=np.int64)
+        val_arr = np.array(v_buf, dtype=np.float64)
+        t_buf.clear()
+        v_buf.clear()
+
+        self._commit_channel_arrays(channel_id, ts_arr, val_arr, unit, eff_rate)
+
+    def _flush_scalar_buffers(self) -> None:
+        """Flushes all pending scalar staging buffers across channels."""
+        for cid in list(self._scalar_t_buf.keys()):
+            self._flush_channel_scalar_buffer(cid)
+
+    def append_record(
+        self,
+        record: MeasurementRecord,
+        sample_rate_hz: Optional[float] = None,
+    ) -> None:
         """
-        Ingests a single MeasurementRecord. Buffers and triggers decimation when window fills.
+        Ingests a single MeasurementRecord. Stages samples and flushes in vectorized
+        batches so decimation and MDF4 timestamps remain monotonic and fast.
         """
-        ts_ns = record.receive_monotonic_ns or int(record.receive_timestamp.timestamp() * 1e9)
-        val = record.engineering_value
+        cid = record.channel_id
+        val = record.canonical_value if record.canonical_value is not None else record.engineering_value
         unit = record.canonical_unit or record.engineering_unit or ""
 
-        self.append_channel_data(
-            channel_id=record.channel_id,
-            timestamps_ns=np.array([ts_ns], dtype=np.int64),
-            values=np.array([val], dtype=np.float64),
-            unit=unit,
-        )
+        with self._lock:
+            if not self._is_active:
+                raise RuntimeError(f"DirectStreamSink [{self.session_id}] is closed; cannot append data.")
+
+            if sample_rate_hz is not None and sample_rate_hz > 0:
+                self._channel_sample_rates[cid] = sample_rate_hz
+            eff_rate = self._channel_sample_rates.get(cid)
+
+            if self._first_sample_epoch_utc is None:
+                self._first_sample_epoch_utc = record.source_timestamp or datetime.now(timezone.utc)
+
+            ts_ns = self._resolve_monotonic_timestamp_ns(record, eff_rate)
+
+            t_buf = self._scalar_t_buf.setdefault(cid, [])
+            v_buf = self._scalar_v_buf.setdefault(cid, [])
+            if unit and not self._scalar_unit.get(cid):
+                self._scalar_unit[cid] = unit
+
+            t_buf.append(ts_ns)
+            v_buf.append(float(val))
+
+            target_hz = max(1.0, self.config.decimation_target_rate_hz)
+            window_size = max(1, int(round((eff_rate or 50000.0) / target_hz)))
+            batch_limit = min(1024, max(64, window_size))
+            if len(t_buf) >= batch_limit:
+                self._flush_channel_scalar_buffer(cid)
 
     def _process_decimation(
         self,
@@ -240,7 +346,8 @@ class DirectStreamSink:
     ) -> None:
         """Vectorized decimation calculation generating downsampled supervisory records."""
         # Determine decimation window size W
-        fs = sample_rate_hz or 50000.0
+        eff_rate = sample_rate_hz or self._channel_sample_rates.get(channel_id)
+        fs = eff_rate or 50000.0
         target_hz = self.config.decimation_target_rate_hz
         window_size = max(1, int(round(fs / target_hz)))
 
@@ -278,9 +385,21 @@ class DirectStreamSink:
         maxs = np.max(w_v, axis=1)
         means = np.mean(w_v, axis=1)
         rmss = np.sqrt(np.mean(w_v**2, axis=1))
+        self._emit_decimated_windows(channel_id, center_ts, mins, maxs, means, rmss, window_size, unit)
 
-        # Emit decimated records
-        for i in range(n_windows):
+    def _emit_decimated_windows(
+        self,
+        channel_id: str,
+        center_ts: np.ndarray,
+        mins: np.ndarray,
+        maxs: np.ndarray,
+        means: np.ndarray,
+        rmss: np.ndarray,
+        window_size: int,
+        unit: str,
+    ) -> None:
+        """Emits computed decimated summary and supervisory MeasurementRecord objects."""
+        for i in range(len(center_ts)):
             seq = self._decimated_seq_counters[channel_id]
             self._decimated_seq_counters[channel_id] = seq + 1
 
@@ -309,8 +428,12 @@ class DirectStreamSink:
 
             if self.on_decimated_record:
                 now_utc = datetime.now(timezone.utc)
+                src_dt = (
+                    datetime.fromtimestamp(ts_i / 1_000_000_000.0, tz=timezone.utc)
+                    if 1_000_000_000_000_000_000 <= ts_i <= 4_000_000_000_000_000_000
+                    else now_utc
+                )
                 if self.config.emit_min_max_envelope_records and self.config.decimation_method == DecimationMethod.PEAK_PEAK:
-                    # Emit twin-point peak-hold envelope (min and max)
                     rec_min = MeasurementRecord(
                         run_id=self.config.run_id,
                         channel_id=channel_id,
@@ -318,7 +441,7 @@ class DirectStreamSink:
                         source_id="DIRECT_STREAM_SINK",
                         sequence_number=seq * 2,
                         sequence_origin=SequenceOrigin.CALCULATED,
-                        source_timestamp=now_utc,
+                        source_timestamp=src_dt,
                         receive_timestamp=now_utc,
                         receive_monotonic_ns=ts_i - 1,
                         raw_value=min_i,
@@ -337,7 +460,7 @@ class DirectStreamSink:
                         source_id="DIRECT_STREAM_SINK",
                         sequence_number=seq * 2 + 1,
                         sequence_origin=SequenceOrigin.CALCULATED,
-                        source_timestamp=now_utc,
+                        source_timestamp=src_dt,
                         receive_timestamp=now_utc,
                         receive_monotonic_ns=ts_i + 1,
                         raw_value=max_i,
@@ -355,7 +478,6 @@ class DirectStreamSink:
                     except Exception as exc:
                         logger.error("Error in on_decimated_record envelope callback: %s", exc)
                 else:
-                    # Single representative record (extremum for PEAK_PEAK, RMS, or Mean)
                     if self.config.decimation_method == DecimationMethod.PEAK_PEAK:
                         rep_val = max_i if abs(max_i) >= abs(min_i) else min_i
                     elif self.config.decimation_method == DecimationMethod.RMS:
@@ -370,7 +492,7 @@ class DirectStreamSink:
                         source_id="DIRECT_STREAM_SINK",
                         sequence_number=seq,
                         sequence_origin=SequenceOrigin.CALCULATED,
-                        source_timestamp=now_utc,
+                        source_timestamp=src_dt,
                         receive_timestamp=now_utc,
                         receive_monotonic_ns=ts_i,
                         raw_value=rep_val,
@@ -387,6 +509,27 @@ class DirectStreamSink:
                     except Exception as exc:
                         logger.error("Error in on_decimated_record callback: %s", exc)
 
+    def _flush_decimation_remainders(self) -> None:
+        """Flushes any partial trailing window per channel so short runs emit supervisory data."""
+        for channel_id, rem_v in list(self._decimation_remainder_v.items()):
+            if len(rem_v) == 0:
+                continue
+            rem_t = self._decimation_remainder_t[channel_id]
+            unit = self._channel_units.get(channel_id, "")
+            mid = len(rem_t) // 2
+            self._emit_decimated_windows(
+                channel_id=channel_id,
+                center_ts=np.array([rem_t[mid]], dtype=np.int64),
+                mins=np.array([float(np.min(rem_v))], dtype=np.float64),
+                maxs=np.array([float(np.max(rem_v))], dtype=np.float64),
+                means=np.array([float(np.mean(rem_v))], dtype=np.float64),
+                rmss=np.array([float(np.sqrt(np.mean(rem_v**2)))], dtype=np.float64),
+                window_size=len(rem_v),
+                unit=unit,
+            )
+            self._decimation_remainder_t[channel_id] = np.empty(0, dtype=np.int64)
+            self._decimation_remainder_v[channel_id] = np.empty(0, dtype=np.float64)
+
     def close(self) -> StreamingSessionSummary:
         """
         Finalizes and seals the direct binary stream container on disk.
@@ -396,6 +539,8 @@ class DirectStreamSink:
         with self._lock:
             if not self._is_active:
                 raise RuntimeError(f"DirectStreamSink [{self.session_id}] is already closed.")
+            self._flush_scalar_buffers()
+            self._flush_decimation_remainders()
             self._is_active = False
 
         duration_sec = (time.monotonic_ns() - self._start_monotonic_ns) / 1e9
@@ -495,12 +640,13 @@ class DirectStreamSink:
         return summary
 
     def _write_mdf4(self) -> None:
-        """Writes accumulated channels into ASAM MDF 4.10 container."""
+        """Writes accumulated channels into ASAM MDF 4.10 container without collapsing samples."""
         if not HAS_ASAMMDF:  # pragma: no cover
             raise RuntimeError("asammdf library is not available for MDF4 streaming.")
 
         mdf = MDF(version="4.10")
-        signals = []
+        channel_arrays: list[tuple[str, np.ndarray, np.ndarray]] = []
+        global_t0: Optional[int] = None
 
         for ch in self.recorded_channels:
             t_blocks = self._channel_timestamps.get(ch, [])
@@ -510,22 +656,31 @@ class DirectStreamSink:
 
             concat_t = np.concatenate(t_blocks)
             concat_v = np.concatenate(v_blocks)
+            if len(concat_t) == 0:
+                continue
 
-            # ASAM MDF4 time channel: seconds relative to first sample
-            t0 = concat_t[0]
-            t_seconds = (concat_t - t0) / 1e9
+            if global_t0 is None or int(concat_t[0]) < global_t0:
+                global_t0 = int(concat_t[0])
+            channel_arrays.append((ch, concat_t, concat_v))
 
-            sig = Signal(
-                samples=concat_v,
-                timestamps=t_seconds,
-                name=ch,
-                unit=self._channel_units.get(ch, ""),
-                comment=f"Rocket Telemetry Channel {ch} - Direct Streaming",
-            )
-            signals.append(sig)
+        if global_t0 is not None and 1_000_000_000_000_000_000 <= global_t0 <= 4_000_000_000_000_000_000:
+            mdf.header.start_time = datetime.fromtimestamp(global_t0 / 1_000_000_000.0, tz=timezone.utc)
+        elif self._first_sample_epoch_utc is not None:
+            mdf.header.start_time = self._first_sample_epoch_utc
 
-        if signals:
-            mdf.append(signals)
+        if channel_arrays and global_t0 is not None:
+            for ch, concat_t, concat_v in channel_arrays:
+                # Append each channel in its own MDF4 channel group so slight per-channel
+                # timestamp skews or differing sample counts never drop or resample samples.
+                t_seconds = (concat_t - global_t0) / 1e9
+                sig = Signal(
+                    samples=concat_v,
+                    timestamps=t_seconds,
+                    name=ch,
+                    unit=self._channel_units.get(ch, ""),
+                    comment=f"Rocket Telemetry Channel {ch} - Direct Streaming",
+                )
+                mdf.append([sig])
         else:
             # Write empty placeholder signal if no data ingested
             sig = Signal(samples=np.array([0.0]), timestamps=np.array([0.0]), name="NO_DATA", unit="")
@@ -620,3 +775,138 @@ class DirectStreamSink:
         meta_path = self.output_file_path.with_suffix(".meta.json")
         with open(meta_path, "w", encoding="utf-8") as f_meta:
             json.dump(meta, f_meta, indent=2)
+
+    @staticmethod
+    def load_channel_records(
+        stream_path: Path | str,
+        run_id: str,
+        channel_id: str,
+        channel_config: Any = None,
+        limit: Optional[int] = None,
+        fallback_start_time: Optional[datetime] = None,
+    ) -> list[MeasurementRecord]:
+        """
+        Loads full-resolution MeasurementRecord instances for one channel from a
+        DirectStreamSink MDF4, Parquet, or Raw Binary container.
+        """
+        path = Path(stream_path)
+        if not path.exists():
+            return []
+
+        unit = getattr(channel_config, "engineering_unit", None) or ""
+        sensor_id = getattr(channel_config, "sensor_id", None) or f"SENSOR_{channel_id}"
+        start_dt = fallback_start_time or datetime.now(timezone.utc)
+        if start_dt.tzinfo is None:
+            start_dt = start_dt.replace(tzinfo=timezone.utc)
+
+        samples: np.ndarray
+        t_seconds: np.ndarray
+        acq_source = "DIRECT_STREAM"
+
+        suffix = path.suffix.lower()
+        if suffix == ".mf4":
+            if not HAS_ASAMMDF:
+                return []
+            mdf = MDF(path)
+            try:
+                if channel_id not in mdf.channels_db:
+                    return []
+                sig = mdf.get(channel_id)
+                samples = np.asarray(sig.samples, dtype=np.float64)
+                t_seconds = np.asarray(sig.timestamps, dtype=np.float64)
+                if sig.unit:
+                    unit = str(sig.unit)
+                hdr_start = getattr(mdf.header, "start_time", None)
+                if isinstance(hdr_start, datetime):
+                    start_dt = hdr_start.replace(tzinfo=timezone.utc) if hdr_start.tzinfo is None else hdr_start.astimezone(timezone.utc)
+                acq_source = "DIRECT_STREAM_MDF4"
+            finally:
+                mdf.close()
+        elif suffix == ".parquet":
+            if not HAS_PYARROW:
+                return []
+            schema = pq.read_schema(path)
+            if channel_id not in schema.names:
+                return []
+            cols = [c for c in ("timestamp_ns", "time_seconds", channel_id) if c in schema.names]
+            table = pq.read_table(path, columns=cols)
+            samples = np.asarray(table[channel_id].to_numpy(zero_copy_only=False), dtype=np.float64)
+            valid_mask = ~np.isnan(samples)
+            samples = samples[valid_mask]
+            if "time_seconds" in cols:
+                t_seconds = np.asarray(table["time_seconds"].to_numpy(zero_copy_only=False), dtype=np.float64)[valid_mask]
+            else:
+                t_ns = np.asarray(table["timestamp_ns"].to_numpy(zero_copy_only=False), dtype=np.int64)[valid_mask]
+                t_seconds = (t_ns - t_ns[0]) / 1e9 if len(t_ns) else np.empty(0, dtype=np.float64)
+            if "timestamp_ns" in cols and len(table) > 0:
+                first_ns = int(table["timestamp_ns"][0].as_py())
+                if 1_000_000_000_000_000_000 <= first_ns <= 4_000_000_000_000_000_000:
+                    start_dt = datetime.fromtimestamp(first_ns / 1_000_000_000.0, tz=timezone.utc)
+            acq_source = "DIRECT_STREAM_PARQUET"
+        elif suffix == ".bin":
+            meta_path = path.with_suffix(".meta.json")
+            if not meta_path.exists():
+                return []
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            ch_meta = meta.get("channels", {}).get(channel_id)
+            if not ch_meta:
+                return []
+            unit = ch_meta.get("unit") or unit
+            with open(path, "rb") as f_in:
+                f_in.seek(int(ch_meta["offset_bytes"]))
+                raw_bytes = f_in.read(int(ch_meta["length_bytes"]))
+            arr = np.frombuffer(raw_bytes, dtype=[("t", "<i8"), ("v", "<f8")])
+            if len(arr) == 0:
+                return []
+            t_ns = arr["t"].astype(np.int64)
+            samples = arr["v"].astype(np.float64)
+            first_ns = int(t_ns[0])
+            if 1_000_000_000_000_000_000 <= first_ns <= 4_000_000_000_000_000_000:
+                start_dt = datetime.fromtimestamp(first_ns / 1_000_000_000.0, tz=timezone.utc)
+            t_seconds = (t_ns - first_ns) / 1e9
+            acq_source = "DIRECT_STREAM_RAW"
+        else:
+            return []
+
+        if limit is not None and limit > 0 and len(samples) > limit:
+            samples = samples[:limit]
+            t_seconds = t_seconds[:limit]
+
+        n_samples = len(samples)
+        if n_samples == 0:
+            return []
+
+        base_ns = int(round(start_dt.timestamp() * 1_000_000_000))
+        val_list = samples.tolist()
+        t_list = t_seconds.tolist()
+        records: list[MeasurementRecord] = []
+        for idx in range(n_samples):
+            val = float(val_list[idx])
+            dt_sec = float(t_list[idx])
+            ts_utc = start_dt + timedelta(seconds=dt_sec)
+            mono_ns = base_ns + int(round(dt_sec * 1_000_000_000.0))
+            records.append(
+                MeasurementRecord.model_construct(
+                    run_id=run_id,
+                    channel_id=channel_id,
+                    sensor_id=sensor_id,
+                    source_id="DIRECT_STREAM_SINK",
+                    sequence_number=idx,
+                    sequence_origin=SequenceOrigin.ADAPTER,
+                    source_timestamp=ts_utc,
+                    receive_timestamp=ts_utc,
+                    receive_monotonic_ns=mono_ns,
+                    raw_value=val,
+                    raw_unit=unit,
+                    engineering_value=val,
+                    engineering_unit=unit,
+                    canonical_value=val,
+                    canonical_unit=unit,
+                    quality_status=QualityStatus.GOOD,
+                    quality_flags=[],
+                    acquisition_source=acq_source,
+                    calibration_version="1.0.0",
+                    schema_version="2.0.0",
+                )
+            )
+        return records

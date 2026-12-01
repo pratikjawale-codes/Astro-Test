@@ -159,3 +159,60 @@ def test_raw_data_immutability(base_record: MeasurementRecord, channel_config: C
     assert validated.sequence_number == base_record.sequence_number
     # Only quality status changed
     assert validated.quality_status != base_record.quality_status
+
+
+def test_validation_unit_notation_equivalence_and_real_mismatch(base_record: MeasurementRecord):
+    """Verify equivalent ASCII/Unicode units pass while actual unit mismatches flag MALFORMED."""
+    validator = ValidationEngine()
+    ch_vib = ChannelConfig(
+        channel_id="CH-003",
+        label="Vibration",
+        quantity="Vibration",
+        raw_unit="V",
+        engineering_unit="m/s²",
+        expected_rate_hz=500.0,
+        min_range=-500.0,
+        max_range=500.0,
+        sensor_id="ACC-03",
+    )
+    ascii_rec = base_record.model_copy(
+        update={
+            "channel_id": "CH-003",
+            "engineering_value": 12.5,
+            "engineering_unit": "m/s2",
+        }
+    )
+    ok_res = validator.validate_record(ascii_rec, ch_vib)
+    assert (ok_res.quality_status & QualityStatus.MALFORMED) == 0
+
+    wrong_unit_rec = base_record.model_copy(
+        update={
+            "channel_id": "CH-003",
+            "sequence_number": 2,
+            "engineering_value": 12.5,
+            "engineering_unit": "bar",
+        }
+    )
+    bad_res = validator.validate_record(wrong_unit_rec, ch_vib)
+    assert bad_res.quality_status & QualityStatus.MALFORMED
+
+
+def test_hotfire_demo_datasets_100_percent_nominal_quality():
+    """Verify canonical demo hot-fire CSVs validate cleanly at 100% nominal quality."""
+    from pathlib import Path
+    from astro_test.acquisition.csv_replay_source import CsvReplaySource
+    from astro_test.contracts.channel import get_default_synthetic_channels
+
+    channels = get_default_synthetic_channels()
+    for csv_rel in ("sample_data/seven_phase_hotfire_test.csv", "sample_data/hotfire_test_sample.csv"):
+        csv_path = Path(csv_rel)
+        if not csv_path.exists():
+            pytest.skip(f"Demo dataset missing: {csv_rel}")
+        src = CsvReplaySource(csv_path, playback_speed=0.0)
+        assert src.connect() is True
+        ve = ValidationEngine()
+        for rec in src._rows:
+            ve.validate_record(rec, channels.get(rec.channel_id))
+        assert ve.total_ingested > 0
+        assert ve.total_valid == ve.total_ingested, f"Defects in {csv_rel}: {ve.channel_defect_counts}"
+        src.disconnect()

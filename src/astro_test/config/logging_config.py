@@ -6,12 +6,15 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 
+from astro_test.config.paths import resolve_writable_dir
+
+
 def setup_logging(log_level: str = "INFO", log_dir: Path | None = None) -> logging.Logger:
     """
     Configures application-wide logging with both console and rotating file output.
     """
     if log_dir is None:
-        log_dir = Path("logs")
+        log_dir = resolve_writable_dir("logs")
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "astro_test.log"
 
@@ -29,11 +32,12 @@ def setup_logging(log_level: str = "INFO", log_dir: Path | None = None) -> loggi
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 
-    # Console Handler
-    console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setLevel(numeric_level)
-    console_handler.setFormatter(log_format)
-    root_logger.addHandler(console_handler)
+    # Console Handler (skipped cleanly under pythonw.exe / console=False where stdout is None)
+    if sys.stdout is not None:
+        console_handler = logging.StreamHandler(sys.stdout)
+        console_handler.setLevel(numeric_level)
+        console_handler.setFormatter(log_format)
+        root_logger.addHandler(console_handler)
 
     # Rotating File Handler (5 MB per file, max 3 files)
     file_handler = RotatingFileHandler(

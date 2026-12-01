@@ -18,41 +18,7 @@ _SRC_DIR = _ROOT_DIR / "src"
 if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
-from PySide6.QtWidgets import QApplication
-
-from astro_test.config.logging_config import setup_logging
-from astro_test.ui.main_window import MainWindow
-
-
-def main() -> int:
-    """Main application bootstrap function."""
-    logger = setup_logging()
-    logger.info("=" * 70)
-    logger.info("ASTRO-TEST (AstroBase) Telemetry & Advisory Monitoring System")
-    logger.info("Initializing application from root launcher: %s", Path(__file__).resolve())
-    logger.info("=" * 70)
-
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication(sys.argv)
-
-    app.setApplicationName("ASTRO-TEST")
-    app.setApplicationVersion("0.1.0")
-    app.setOrganizationName("AstroBase Prototype")
-
-    window = MainWindow()
-
-    # If --test-launch flag is passed, close immediately after successful initialization
-    if "--test-launch" in sys.argv:
-        logger.info("Test launch flag detected (--test-launch). Displaying and closing cleanly...")
-        window.show()
-        window.close()
-        logger.info("Test launch completed successfully.")
-        return 0
-
-    window.show()
-    return app.exec()
-
+from astro_test.app import main  # noqa: E402
 
 if __name__ == "__main__":
     sys.exit(main())

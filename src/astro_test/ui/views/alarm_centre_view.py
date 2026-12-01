@@ -7,8 +7,11 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -19,11 +22,13 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
+from astro_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
 from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
 
 logger = logging.getLogger("astro_test.ui.alarm_centre")
@@ -55,10 +60,14 @@ class AlarmCentreView(QWidget):
         coordinator.alarm_summary_updated.connect(self._on_summary_updated)
         coordinator.run_state_changed.connect(self._on_run_state_changed)
         coordinator.persistence_error_occurred.connect(self._on_persistence_error)
+        if hasattr(coordinator, "alarm_rules_changed"):
+            coordinator.alarm_rules_changed.connect(self._on_rules_or_channels_changed)
 
-        # Reload persisted history and run list from SQLite
+        # Reload persisted history, channels, and alarm rules from SQLite/coordinator
         self.refresh_runs_list()
         self.load_persisted_events()
+        self.refresh_channel_selectors()
+        self.refresh_rules_table()
 
     def refresh_runs_list(self) -> None:
         """Refreshes run selector dropdown with all test runs found in SQLite repository."""
@@ -143,6 +152,16 @@ class AlarmCentreView(QWidget):
         badge_synthetic = QLabel("ADVISORY MONITORING • NO ACTUATION")
         badge_synthetic.setStyleSheet("background-color: #141414; border: 1px solid #ffb829; color: #ffb829; padding: 4px 10px; border-radius: 1px; font-family: 'Geist Mono', monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
         h_layout.addWidget(badge_synthetic)
+
+        self.btn_edit_limits = QPushButton("⚙ CONFIGURE LIMITS +")
+        self.btn_edit_limits.setToolTip("Open Alarm Rules & Custom Limit Editor")
+        self.btn_edit_limits.setStyleSheet(
+            "QPushButton { background-color: rgba(0, 192, 240, 0.12); border: 1px solid #00c0f0; color: #00c0f0; "
+            "font-weight: 700; padding: 4px 10px; border-radius: 1px; font-size: 10px; } "
+            "QPushButton:hover { background-color: #00c0f0; color: #020203; }"
+        )
+        self.btn_edit_limits.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
+        h_layout.addWidget(self.btn_edit_limits)
         layout.addWidget(header_frame)
 
         # 2. Metric Cards
@@ -162,7 +181,36 @@ class AlarmCentreView(QWidget):
         cards_layout.addWidget(self.card_cleared)
         layout.addLayout(cards_layout)
 
-        # 3. Filter & Action Toolbar
+        # 3. Tabbed Workspace: Event Log & Custom Alarm Limit Editor
+        self.tabs = QTabWidget()
+        self.tabs.setStyleSheet(
+            """
+            QTabWidget::pane {
+                border: 1px solid rgba(242, 242, 242, 0.18);
+                background-color: #0b0b0c;
+            }
+            QTabBar::tab {
+                background-color: #111111;
+                color: #898989;
+                padding: 7px 16px;
+                border: 1px solid rgba(242, 242, 242, 0.15);
+                font-weight: 700;
+                font-size: 11px;
+                letter-spacing: 0.4px;
+            }
+            QTabBar::tab:selected {
+                background-color: #191a1e;
+                color: #ffb829;
+                border-bottom: 2px solid #ffb829;
+            }
+            """
+        )
+        events_tab = QWidget()
+        events_layout = QVBoxLayout(events_tab)
+        events_layout.setContentsMargins(8, 8, 8, 8)
+        events_layout.setSpacing(10)
+
+        # Filter & Action Toolbar
         toolbar_frame = QFrame()
         toolbar_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 6px 10px;")
         tb_layout = QHBoxLayout(toolbar_frame)
@@ -250,7 +298,7 @@ class AlarmCentreView(QWidget):
         self.btn_export.clicked.connect(self._on_export_clicked)
         tb_layout.addWidget(self.btn_export)
 
-        layout.addWidget(toolbar_frame)
+        events_layout.addWidget(toolbar_frame)
 
         # 4. Interactive Events Table
         self.table = QTableWidget()
@@ -300,7 +348,7 @@ class AlarmCentreView(QWidget):
             """
         )
         self.table.itemSelectionChanged.connect(self._on_row_selected)
-        layout.addWidget(self.table, 1)
+        events_layout.addWidget(self.table, 1)
 
         # 5. Detail & Audit Trail Panel
         detail_frame = QFrame()
@@ -320,7 +368,181 @@ class AlarmCentreView(QWidget):
         self.txt_detail.setPlaceholderText("Select an event row to inspect full lifecycle history, operator acknowledgement, and analytical review remarks.")
         d_layout.addWidget(self.txt_detail)
 
-        layout.addWidget(detail_frame)
+        events_layout.addWidget(detail_frame)
+        self.tabs.addTab(events_tab, "ADVISORY EVENT LOG")
+
+        # --- Tab 2: Custom Alarm Rules & Limit Editor ---
+        rules_tab = QWidget()
+        rules_layout = QVBoxLayout(rules_tab)
+        rules_layout.setContentsMargins(8, 8, 8, 8)
+        rules_layout.setSpacing(10)
+
+        rules_bar = QFrame()
+        rules_bar.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 6px 10px;")
+        rb_layout = QHBoxLayout(rules_bar)
+        rb_layout.setContentsMargins(0, 0, 0, 0)
+        rb_layout.setSpacing(8)
+
+        lbl_rules_hdr = QLabel("CHANNEL ALARM RULES & THRESHOLD LIMITS")
+        lbl_rules_hdr.setStyleSheet("color: #ffffff; font-size: 11px; font-weight: 700; letter-spacing: 0.5px;")
+        rb_layout.addWidget(lbl_rules_hdr)
+        rb_layout.addStretch()
+
+        self.btn_new_rule = QPushButton("+ NEW RULE")
+        self.btn_new_rule.setStyleSheet(
+            "QPushButton { background-color: rgba(16, 185, 129, 0.12); border: 1px solid #10b981; color: #10b981; font-weight: 700; padding: 4px 12px; font-size: 11px; }"
+            "QPushButton:hover { background-color: #10b981; color: #020203; }"
+        )
+        self.btn_new_rule.clicked.connect(self.prepare_new_rule)
+        rb_layout.addWidget(self.btn_new_rule)
+
+        self.btn_toggle_rule = QPushButton("ENABLE / DISABLE")
+        self.btn_toggle_rule.setStyleSheet(
+            "QPushButton { background-color: rgba(0, 192, 240, 0.12); border: 1px solid #00c0f0; color: #00c0f0; font-weight: 700; padding: 4px 12px; font-size: 11px; }"
+            "QPushButton:hover { background-color: #00c0f0; color: #020203; }"
+        )
+        self.btn_toggle_rule.clicked.connect(self._on_toggle_rule_clicked)
+        rb_layout.addWidget(self.btn_toggle_rule)
+
+        self.btn_delete_rule = QPushButton("REMOVE SELECTED")
+        self.btn_delete_rule.setStyleSheet(
+            "QPushButton { background-color: rgba(239, 68, 68, 0.12); border: 1px solid #ef4444; color: #ef4444; font-weight: 700; padding: 4px 12px; font-size: 11px; }"
+            "QPushButton:hover { background-color: #ef4444; color: #ffffff; }"
+        )
+        self.btn_delete_rule.clicked.connect(self._on_delete_rule_clicked)
+        rb_layout.addWidget(self.btn_delete_rule)
+
+        self.btn_reset_defaults = QPushButton("RESTORE DEMO DEFAULTS")
+        self.btn_reset_defaults.setStyleSheet(
+            "QPushButton { background-color: rgba(227, 227, 227, 0.05); border: 1px solid rgba(242, 242, 242, 0.25); color: #cbd5e1; font-weight: 600; padding: 4px 10px; font-size: 11px; }"
+            "QPushButton:hover { border-color: #ffffff; color: #ffffff; }"
+        )
+        self.btn_reset_defaults.clicked.connect(self._on_reset_defaults_clicked)
+        rb_layout.addWidget(self.btn_reset_defaults)
+        rules_layout.addWidget(rules_bar)
+
+        self.rules_table = QTableWidget()
+        self.rules_table.setColumnCount(10)
+        self.rules_table.setHorizontalHeaderLabels([
+            "Rule ID",
+            "Channel",
+            "Type",
+            "Severity",
+            "Threshold",
+            "Hysteresis",
+            "Persistence (s)",
+            "Window (s)",
+            "Enabled",
+            "Description",
+        ])
+        self.rules_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.rules_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.rules_table.setAlternatingRowColors(True)
+        self.rules_table.verticalHeader().setVisible(False)
+        self.rules_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.rules_table.horizontalHeader().setStretchLastSection(True)
+        self.rules_table.setStyleSheet(self.table.styleSheet())
+        self.rules_table.itemSelectionChanged.connect(self._on_rule_row_selected)
+        rules_layout.addWidget(self.rules_table, 1)
+
+        editor_frame = QFrame()
+        editor_frame.setStyleSheet("background-color: #111111; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 10px 14px;")
+        ed_outer = QVBoxLayout(editor_frame)
+        ed_outer.setContentsMargins(0, 0, 0, 0)
+        ed_outer.setSpacing(8)
+
+        lbl_ed = QLabel("CUSTOM RULE & LIMIT PARAMETERS (ADVISORY ONLY)")
+        lbl_ed.setStyleSheet("color: #ffb829; font-size: 11px; font-weight: 700; letter-spacing: 0.5px;")
+        ed_outer.addWidget(lbl_ed)
+
+        form_row = QHBoxLayout()
+        form_row.setSpacing(16)
+
+        form_left = QFormLayout()
+        form_left.setSpacing(6)
+        input_style = "background-color: #060709; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.20); padding: 4px 8px; border-radius: 1px; font-size: 11px;"
+
+        self.txt_rule_id = QLineEdit()
+        self.txt_rule_id.setPlaceholderText("Auto-generated or custom Rule ID...")
+        self.txt_rule_id.setStyleSheet(input_style)
+        form_left.addRow("Rule ID:", self.txt_rule_id)
+
+        self.cb_rule_channel = QComboBox()
+        self.cb_rule_channel.setEditable(True)
+        self.cb_rule_channel.addItems(["CH-001", "CH-002", "CH-003", "CH-004", "*"])
+        self.cb_rule_channel.setStyleSheet(input_style)
+        form_left.addRow("Channel:", self.cb_rule_channel)
+
+        self.cb_rule_type = QComboBox()
+        self.cb_rule_type.addItems([rt.value for rt in AlarmRuleType])
+        self.cb_rule_type.setStyleSheet(input_style)
+        form_left.addRow("Rule Type:", self.cb_rule_type)
+
+        self.cb_rule_severity = QComboBox()
+        self.cb_rule_severity.addItems([EventSeverity.WARNING.value, EventSeverity.CRITICAL.value, EventSeverity.INFO.value])
+        self.cb_rule_severity.setStyleSheet(input_style)
+        form_left.addRow("Severity:", self.cb_rule_severity)
+
+        self.chk_rule_active = QCheckBox("Rule Enabled (Active during runs)")
+        self.chk_rule_active.setChecked(True)
+        self.chk_rule_active.setStyleSheet("color: #ededed; font-size: 11px;")
+        form_left.addRow("State:", self.chk_rule_active)
+
+        form_right = QFormLayout()
+        form_right.setSpacing(6)
+
+        self.spin_threshold = QDoubleSpinBox()
+        self.spin_threshold.setRange(-1_000_000_000.0, 1_000_000_000.0)
+        self.spin_threshold.setDecimals(4)
+        self.spin_threshold.setValue(100.0)
+        self.spin_threshold.setStyleSheet(input_style)
+        form_right.addRow("Threshold Limit:", self.spin_threshold)
+
+        self.spin_hysteresis = QDoubleSpinBox()
+        self.spin_hysteresis.setRange(0.0, 1_000_000_000.0)
+        self.spin_hysteresis.setDecimals(4)
+        self.spin_hysteresis.setValue(0.0)
+        self.spin_hysteresis.setStyleSheet(input_style)
+        form_right.addRow("Hysteresis Deadband:", self.spin_hysteresis)
+
+        self.spin_persistence = QDoubleSpinBox()
+        self.spin_persistence.setRange(0.0, 3600.0)
+        self.spin_persistence.setDecimals(3)
+        self.spin_persistence.setSingleStep(0.05)
+        self.spin_persistence.setValue(0.1)
+        self.spin_persistence.setStyleSheet(input_style)
+        form_right.addRow("Persistence (s):", self.spin_persistence)
+
+        self.spin_window = QDoubleSpinBox()
+        self.spin_window.setRange(0.01, 3600.0)
+        self.spin_window.setDecimals(2)
+        self.spin_window.setValue(1.0)
+        self.spin_window.setStyleSheet(input_style)
+        form_right.addRow("Window (s):", self.spin_window)
+
+        self.txt_rule_desc = QLineEdit()
+        self.txt_rule_desc.setPlaceholderText("Limit description or engineering note...")
+        self.txt_rule_desc.setStyleSheet(input_style)
+        form_right.addRow("Description:", self.txt_rule_desc)
+
+        form_row.addLayout(form_left, 1)
+        form_row.addLayout(form_right, 1)
+        ed_outer.addLayout(form_row)
+
+        save_row = QHBoxLayout()
+        save_row.addStretch()
+        self.btn_save_rule = QPushButton("✓ SAVE ALARM RULE +")
+        self.btn_save_rule.setStyleSheet(
+            "QPushButton { background-color: #ffb829; color: #020203; font-weight: 700; padding: 6px 18px; border: 1px solid #ffb829; border-radius: 1px; font-size: 11px; }"
+            "QPushButton:hover { background-color: #e5a420; border-color: #ffffff; }"
+        )
+        self.btn_save_rule.clicked.connect(self._on_save_rule_clicked)
+        save_row.addWidget(self.btn_save_rule)
+        ed_outer.addLayout(save_row)
+
+        rules_layout.addWidget(editor_frame)
+        self.tabs.addTab(rules_tab, "ALARM RULES & LIMIT EDITOR")
+        layout.addWidget(self.tabs, 1)
 
     def _create_metric_card(self, title: str, value: str, color: str, desc: str) -> QFrame:
         card = QFrame()
@@ -571,7 +793,7 @@ class AlarmCentreView(QWidget):
             "Acknowledge All Alarms",
             f"Acknowledge all {len(active_evts)} active alarm condition(s)?\nEnter Operator Call-Sign:",
             QLineEdit.EchoMode.Normal,
-            "Pratik Jawale",
+            "",
         )
         if not ok or not actor.strip():
             return
@@ -606,7 +828,7 @@ class AlarmCentreView(QWidget):
             "Acknowledge Advisory Event",
             f"Enter Operator ID / Call-sign for {evt.event_id}:",
             QLineEdit.EchoMode.Normal,
-            "OP-ENG-01",
+            "",
         )
         if ok and actor.strip():
             try:
@@ -716,3 +938,221 @@ class AlarmCentreView(QWidget):
                 ])
         logger.info("Exported %d event records to %s", len(events), file_path)
         return len(events)
+
+    # -------------------------------------------------------------------------
+    # Custom Alarm Rules & Limit Editor
+    # -------------------------------------------------------------------------
+
+    def _on_rules_or_channels_changed(self) -> None:
+        self.refresh_channel_selectors()
+        self.refresh_rules_table()
+
+    def refresh_channel_selectors(self) -> None:
+        """Populates channel filter and rule editor channel dropdowns from live coordinator channels, rules, and events."""
+        discovered: list[str] = []
+        seen: set[str] = set()
+
+        def _add_cid(cid: str | None) -> None:
+            if cid and cid not in seen:
+                seen.add(cid)
+                discovered.append(cid)
+
+        if self.coordinator:
+            for cid in getattr(self.coordinator, "channels", {}) or {}:
+                _add_cid(cid)
+            if hasattr(self.coordinator, "alarm_engine"):
+                for rule in self.coordinator.alarm_engine.rules.values():
+                    _add_cid(rule.channel_id)
+        for evt in self._events_by_id.values():
+            _add_cid(evt.channel_id)
+
+        cur_filter = self.cb_channel.currentText()
+        self.cb_channel.blockSignals(True)
+        self.cb_channel.clear()
+        self.cb_channel.addItem("ALL")
+        for cid in discovered:
+            self.cb_channel.addItem(cid)
+        idx = self.cb_channel.findText(cur_filter)
+        self.cb_channel.setCurrentIndex(idx if idx >= 0 else 0)
+        self.cb_channel.blockSignals(False)
+
+        cur_edit_ch = self.cb_rule_channel.currentText()
+        self.cb_rule_channel.blockSignals(True)
+        self.cb_rule_channel.clear()
+        for cid in discovered:
+            self.cb_rule_channel.addItem(cid)
+        self.cb_rule_channel.addItem("*")
+        if cur_edit_ch:
+            self.cb_rule_channel.setCurrentText(cur_edit_ch)
+        self.cb_rule_channel.blockSignals(False)
+
+    def refresh_rules_table(self) -> None:
+        """Populates the rules table from the active AlarmEngine."""
+        if not self.coordinator or not hasattr(self.coordinator, "alarm_engine"):
+            self.rules_table.setRowCount(0)
+            return
+
+        rules = sorted(
+            self.coordinator.alarm_engine.rules.values(),
+            key=lambda r: ((r.channel_id or "~"), r.rule_id),
+        )
+        self.rules_table.setRowCount(len(rules))
+        for r_idx, rule in enumerate(rules):
+            values = [
+                rule.rule_id,
+                rule.channel_id or "*",
+                rule.rule_type.value,
+                rule.severity.value,
+                f"{rule.threshold_value:.4g}",
+                f"{rule.hysteresis_value:.4g}",
+                f"{rule.persistence_seconds:.3g}",
+                f"{rule.window_seconds:.2g}",
+                "ENABLED" if rule.is_active else "DISABLED",
+                rule.description or "",
+            ]
+            for c_idx, txt in enumerate(values):
+                item = QTableWidgetItem(txt)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                if c_idx == 8:
+                    item.setForeground(Qt.GlobalColor.green if rule.is_active else Qt.GlobalColor.gray)
+                elif c_idx == 3 and rule.severity == EventSeverity.CRITICAL:
+                    item.setForeground(Qt.GlobalColor.red)
+                self.rules_table.setItem(r_idx, c_idx, item)
+
+    def _get_selected_rule_id(self) -> str | None:
+        sel = self.rules_table.selectedItems()
+        if not sel:
+            return None
+        row = sel[0].row()
+        item = self.rules_table.item(row, 0)
+        return item.text() if item else None
+
+    def _on_rule_row_selected(self) -> None:
+        rule_id = self._get_selected_rule_id()
+        if not rule_id or not self.coordinator or not hasattr(self.coordinator, "alarm_engine"):
+            return
+        rule = self.coordinator.alarm_engine.rules.get(rule_id)
+        if rule:
+            self._load_rule_into_editor(rule)
+
+    def _load_rule_into_editor(self, rule: AlarmRule) -> None:
+        self.txt_rule_id.setText(rule.rule_id)
+        self.cb_rule_channel.setCurrentText(rule.channel_id or "*")
+        self.cb_rule_type.setCurrentText(rule.rule_type.value)
+        self.cb_rule_severity.setCurrentText(rule.severity.value)
+        self.spin_threshold.setValue(float(rule.threshold_value))
+        self.spin_hysteresis.setValue(float(rule.hysteresis_value))
+        self.spin_persistence.setValue(float(rule.persistence_seconds))
+        self.spin_window.setValue(float(rule.window_seconds))
+        self.chk_rule_active.setChecked(bool(rule.is_active))
+        self.txt_rule_desc.setText(rule.description or "")
+
+    def prepare_new_rule(self) -> None:
+        """Clears the rule editor form for creating a fresh custom rule."""
+        self.rules_table.clearSelection()
+        self.txt_rule_id.clear()
+        self.spin_threshold.setValue(100.0)
+        self.spin_hysteresis.setValue(0.0)
+        self.spin_persistence.setValue(0.1)
+        self.spin_window.setValue(1.0)
+        self.chk_rule_active.setChecked(True)
+        self.txt_rule_desc.clear()
+
+    def build_rule_from_editor(self) -> AlarmRule:
+        """Constructs an AlarmRule from the current editor widget values."""
+        raw_ch = self.cb_rule_channel.currentText().strip()
+        channel_id = None if (not raw_ch or raw_ch == "*") else raw_ch
+        r_type = AlarmRuleType(self.cb_rule_type.currentText())
+        sev = EventSeverity(self.cb_rule_severity.currentText())
+
+        rule_id = self.txt_rule_id.text().strip()
+        if not rule_id:
+            ch_tok = (channel_id or "SYS").replace(" ", "_")
+            base_id = f"RULE-{ch_tok}-{r_type.value}-{sev.value}"
+            rule_id = base_id
+            if self.coordinator and hasattr(self.coordinator, "alarm_engine"):
+                suffix = 1
+                while rule_id in self.coordinator.alarm_engine.rules:
+                    suffix += 1
+                    rule_id = f"{base_id}-{suffix}"
+            self.txt_rule_id.setText(rule_id)
+
+        desc = self.txt_rule_desc.text().strip() or f"{channel_id or 'System'} {r_type.value} ({self.spin_threshold.value():.4g})"
+        return AlarmRule(
+            rule_id=rule_id,
+            rule_version="1.0.0",
+            channel_id=channel_id,
+            rule_type=r_type,
+            severity=sev,
+            threshold_value=float(self.spin_threshold.value()),
+            persistence_seconds=float(self.spin_persistence.value()),
+            hysteresis_value=float(self.spin_hysteresis.value()),
+            window_seconds=float(self.spin_window.value()),
+            description=desc,
+            is_active=bool(self.chk_rule_active.isChecked()),
+            is_synthetic=False,
+        )
+
+    def save_rule_from_editor(self, actor: str = "Operator") -> AlarmRule:
+        """Saves or updates the rule defined in the editor through TelemetryCoordinator."""
+        if not self.coordinator:
+            raise RuntimeError("No coordinator attached to AlarmCentreView.")
+        rule = self.build_rule_from_editor()
+        self.coordinator.save_alarm_rule(rule, actor=actor)
+        self.refresh_channel_selectors()
+        self.refresh_rules_table()
+        return rule
+
+    def delete_selected_rule(self, actor: str = "Operator") -> str | None:
+        """Removes or deactivates the selected rule from coordinator & repository."""
+        if not self.coordinator:
+            return None
+        rule_id = self._get_selected_rule_id() or self.txt_rule_id.text().strip()
+        if not rule_id:
+            return None
+        outcome = self.coordinator.delete_alarm_rule(rule_id, actor=actor)
+        self.refresh_rules_table()
+        return outcome
+
+    def toggle_selected_rule(self, actor: str = "Operator") -> AlarmRule | None:
+        """Toggles is_active state on the currently selected rule."""
+        if not self.coordinator:
+            return None
+        rule_id = self._get_selected_rule_id() or self.txt_rule_id.text().strip()
+        if not rule_id:
+            return None
+        existing = self.coordinator.alarm_engine.rules.get(rule_id)
+        if not existing:
+            return None
+        toggled = existing.model_copy(update={"is_active": not existing.is_active})
+        self.coordinator.save_alarm_rule(toggled, actor=actor)
+        self._load_rule_into_editor(toggled)
+        self.refresh_rules_table()
+        return toggled
+
+    def _on_save_rule_clicked(self) -> None:
+        try:
+            self.save_rule_from_editor()
+        except Exception as exc:
+            QMessageBox.warning(self, "Invalid Alarm Rule", str(exc))
+
+    def _on_toggle_rule_clicked(self) -> None:
+        if self.toggle_selected_rule() is None:
+            QMessageBox.information(self, "No Selection", "Select an alarm rule row first.")
+
+    def _on_delete_rule_clicked(self) -> None:
+        outcome = self.delete_selected_rule()
+        if outcome is None:
+            QMessageBox.information(self, "No Selection", "Select an alarm rule row to remove.")
+        elif outcome == "deactivated":
+            QMessageBox.information(
+                self,
+                "Rule Deactivated",
+                "This rule is referenced by historical alarm events, so it was disabled to preserve audit traceability.",
+            )
+
+    def _on_reset_defaults_clicked(self) -> None:
+        if self.coordinator:
+            self.coordinator.reset_default_alarm_rules()
+            self.refresh_channel_selectors()
+            self.refresh_rules_table()

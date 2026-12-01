@@ -1,10 +1,11 @@
 """Application entry point for ASTRO-TEST."""
 
 import sys
-from pathlib import Path
+import traceback
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 from astro_test.config.logging_config import setup_logging
+from astro_test.config.paths import resolve_resource_path
 from astro_test.ui.main_window import MainWindow
 
 
@@ -31,29 +32,39 @@ def main() -> int:
         app = QApplication(sys.argv)
 
     app.setApplicationName("ASTRO-TEST")
-    app.setApplicationVersion("1.0.0")
+    app.setApplicationVersion("0.1.0")
     app.setOrganizationName("ASTRO-TEST Aerospace Solutions")
 
-    # Set application-wide icon
-    icon_path = Path("assets/astro_test_icon.ico").resolve()
+    # Set application-wide icon using frozen/repo resource resolution
+    icon_path = resolve_resource_path("assets/astro_test_icon.ico")
     if not icon_path.exists():
-        icon_path = Path("assets/astro_test_icon.png").resolve()
+        icon_path = resolve_resource_path("assets/astro_test_icon.png")
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
 
-    window = MainWindow()
-    if icon_path.exists():
-        window.setWindowIcon(QIcon(str(icon_path)))
+    try:
+        window = MainWindow()
+        if icon_path.exists():
+            window.setWindowIcon(QIcon(str(icon_path)))
 
-    # If --test-launch flag is passed, close immediately after successful display
-    if "--test-launch" in sys.argv:
-        logger.info("Test launch detected. Showing and closing immediately...")
+        # If --test-launch flag is passed, close immediately after successful display
+        if "--test-launch" in sys.argv:
+            logger.info("Test launch detected. Showing and closing immediately...")
+            window.show()
+            window.close()
+            return 0
+
         window.show()
-        window.close()
-        return 0
-
-    window.show()
-    return app.exec()
+        return app.exec()
+    except Exception as exc:
+        logger.critical("Fatal error during ASTRO-TEST startup: %s\n%s", exc, traceback.format_exc())
+        if "--test-launch" not in sys.argv:
+            QMessageBox.critical(
+                None,
+                "ASTRO-TEST Startup Error",
+                f"ASTRO-TEST failed to initialize:\n\n{exc}\n\nSee log file for details.",
+            )
+        return 1
 
 
 if __name__ == "__main__":

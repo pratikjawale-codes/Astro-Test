@@ -7,7 +7,7 @@ Solves:
 """
 
 import csv
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, tzinfo
 import hashlib
 import logging
 import math
@@ -49,6 +49,12 @@ class CsvFormatProfile(BaseModel):
     preamble_lines: list[str] = Field(default_factory=list, description="Extracted metadata preamble or comment lines")
     nyquist_warning: str | None = Field(None, description="Nyquist acoustic bandwidth advisory")
     is_synthetic_timestamp: bool = Field(default=False, description="True if timestamp is synthetically reconstructed")
+    time_scale_to_seconds: float = Field(default=1.0, description="Multiplier converting numeric timestamps to seconds")
+    time_is_epoch: bool = Field(default=False, description="True when numeric timestamps represent Unix epoch time")
+    tall_timestamp_column: str | None = Field(None, description="Resolved timestamp column for tall/long format")
+    tall_channel_column: str | None = Field(None, description="Resolved channel column for tall/long format")
+    tall_value_column: str | None = Field(None, description="Resolved value column for tall/long format")
+    tall_unit_column: str | None = Field(None, description="Resolved unit column for tall/long format")
 
 
 class CsvImportPreview(BaseModel):
@@ -115,6 +121,248 @@ class CsvImporter:
         "v", "mv", "ma", "a", "hz", "khz", "rpm", "%", "rad/s"
     }
 
+    ALLOWED_DROPOUT_TOKENS = {
+        "", "nan", "null", "none", "nil", "na", "n/a", "err", "error", "inf", "+inf", "-inf"
+    }
+
+    TALL_CHANNEL_ALIASES = {
+        "channel_id", "channel", "channel_name", "ch", "ch_id", "sensor", "sensor_id",
+        "sensor_name", "signal", "signal_name", "tag", "tag_name", "parameter", "param",
+        "variable", "var", "metric"
+    }
+    TALL_VALUE_ALIASES = {
+        "engineering_value", "value", "val", "eng_value", "raw_value", "reading",
+        "measurement", "meas", "sample_value", "data", "y"
+    }
+    TALL_UNIT_ALIASES = {"engineering_unit", "unit", "units", "uom", "eng_unit"}
+    TALL_EXPLICIT_CHANNEL_NAMES = {"channel_id", "channel", "channel_name", "signal_name", "sensor_name", "tag_name"}
+    TALL_EXPLICIT_VALUE_NAMES = {"value", "engineering_value", "eng_value", "raw_value", "reading", "measurement"}
+
+    _COMMA_DEC_RE = re.compile(r"^[+-]?(?:\d+|\d{1,3}(?:\.\d{3})+),\d+(?:[eE][+-]?\d+)?$")
+    _DOT_DEC_RE = re.compile(r"^[+-]?\d+\.\d+(?:[eE][+-]?\d+)?$")
+    _TIME_UNIT_RE = re.compile(
+        r"(?:^|[_\s\[\(/])(ns|nanosec\w*|us|µs|microsec\w*|ms|millisec\w*)(?:$|[\]\)/_\s])",
+        re.IGNORECASE,
+    )
+
+    @staticmethod
+    def _parse_float(raw_str: str, decimal_separator: str = ".") -> float:
+        """Parses numeric text with support for dot or European comma decimals."""
+        s = raw_str.strip()
+        if not s:
+            raise ValueError("Empty numeric string")
+        if decimal_separator == ",":
+            if "," in s and "." in s:
+                s = s.replace(".", "").replace(",", ".")
+            elif "," in s:
+                s = s.replace(",", ".")
+        return float(s)
+
+    @classmethod
+    def _iter_delimited_rows(cls, lines: list[str], delimiter: str) -> list[list[str]]:
+        """Splits a list of non-header CSV lines cleanly using the target delimiter."""
+        rows: list[list[str]] = []
+        if delimiter == " ":
+            for line in lines:
+                stripped = line.strip()
+                if not stripped or stripped.startswith(("#", "//", "--", "/*")):
+                    continue
+                parts = [c.strip() for c in re.split(r"\s+", stripped) if c.strip()]
+                if parts:
+                    rows.append(parts)
+            return rows
+
+        reader = csv.reader(lines, delimiter=delimiter)
+        for row in reader:
+            if not row or all(c.strip() == "" for c in row):
+                continue
+            if row[0].strip().startswith(("#", "//", "--", "/*")):
+                continue
+            rows.append(row)
+        return rows
+
+    @classmethod
+    def _detect_decimal_separator(cls, data_lines: list[str], delimiter: str) -> str:
+        """Detects European comma decimal notation across sampled cells."""
+        comma_hits = 0
+        dot_hits = 0
+        for row in cls._iter_delimited_rows(data_lines[:30], delimiter):
+            for cell in row:
+                token = cell.strip()
+                if not token:
+                    continue
+                if cls._COMMA_DEC_RE.match(token):
+                    comma_hits += 1
+                elif cls._DOT_DEC_RE.match(token):
+                    dot_hits += 1
+        if comma_hits > 0 and comma_hits >= dot_hits:
+            return ","
+        return "."
+
+    @staticmethod
+    def _parse_iso_datetime(raw_str: str, default_tz: tzinfo = timezone.utc) -> datetime:
+        """Parses ISO-8601 timestamp strings into UTC timezone-aware datetimes."""
+        dt = datetime.fromisoformat(raw_str.strip())
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=default_tz).astimezone(timezone.utc)
+        return dt.astimezone(timezone.utc)
+
+    @classmethod
+    def _infer_numeric_time_scale(
+        cls,
+        raw_samples: list[float],
+        timestamp_col: str | None = None,
+    ) -> tuple[float, bool]:
+        """Infers `(scale_to_seconds, is_epoch)` from numeric timestamp magnitude & header."""
+        if raw_samples:
+            max_abs = max(abs(x) for x in raw_samples)
+            if max_abs >= 1e17:
+                return 1e-9, True
+            if max_abs >= 1e14:
+                return 1e-6, True
+            if max_abs >= 1e11:
+                return 1e-3, True
+            if max_abs >= 9e8:
+                return 1.0, True
+
+        if timestamp_col:
+            m = cls._TIME_UNIT_RE.search(timestamp_col)
+            if m:
+                unit_tok = m.group(1).lower()
+                if unit_tok.startswith("ns") or "nano" in unit_tok:
+                    return 1e-9, False
+                if unit_tok.startswith(("us", "µs")) or "micro" in unit_tok:
+                    return 1e-6, False
+                if unit_tok.startswith("ms") or "milli" in unit_tok:
+                    return 1e-3, False
+        return 1.0, False
+
+    @staticmethod
+    def _numeric_time_to_utc(
+        val: float,
+        scale: float,
+        is_epoch: bool,
+        anchor_utc: datetime,
+    ) -> tuple[datetime, float]:
+        """Converts numeric timestamp to UTC datetime and seconds without timedelta overflow."""
+        if not math.isfinite(val):
+            raise ValueError(f"Non-finite timestamp value: {val}")
+        sec = float(val) * scale
+        if is_epoch:
+            if not (0.0 <= sec <= 4_102_444_800.0):
+                raise ValueError(f"Unix epoch timestamp out of range: {val} (scaled={sec}s)")
+            return datetime.fromtimestamp(sec, tz=timezone.utc), sec
+        if abs(sec) > 86400.0 * 36500.0:
+            raise ValueError(f"Relative timestamp out of range: {val} (scaled={sec}s)")
+        return anchor_utc + timedelta(seconds=sec), sec
+
+    @classmethod
+    def _extract_unit_for_channel(cls, raw_h: str, clean_h: str) -> str:
+        """Extracts or infers physical engineering unit for a channel header."""
+        bracket_match = re.search(r"[\[\(]([a-zA-Z0-9\/\^\-\.\%°\s]+)[\]\)]", raw_h)
+        if bracket_match:
+            candidate = bracket_match.group(1).strip()
+            if any(c.isalpha() or c in ("%", "°") for c in candidate):
+                return candidate.replace("degC", "°C").replace("deg_C", "°C")
+        suffix_match = re.search(r"[\/\_]([a-zA-Z0-9\/\^\-\.\%°]+)$", raw_h)
+        if suffix_match:
+            candidate = suffix_match.group(1).strip().lower()
+            if candidate in cls.KNOWN_ENGINEERING_UNITS:
+                return candidate.replace("degc", "°C")
+
+        role = ChannelRouter.classify_channel(clean_h)
+        if role == ChannelRole.PRESSURE:
+            return "bar"
+        if role == ChannelRole.TEMPERATURE:
+            return "°C"
+        if role == ChannelRole.VIBRATION:
+            return "g"
+        if role == ChannelRole.THRUST_FLOW:
+            lower_h = clean_h.lower()
+            return "kN" if ("thrust" in lower_h or "force" in lower_h or "fz" in lower_h) else "kg/s"
+        return "V"
+
+    @classmethod
+    def _resolve_tall_columns(
+        cls,
+        cleaned_headers: list[str],
+        raw_headers: list[str],
+        data_sample_lines: list[str],
+        delimiter: str,
+        decimal_separator: str,
+    ) -> dict[str, str | None] | None:
+        """
+        Identifies tall/long-format column roles for both full ASTRO-TEST tall files
+        and general long-format DAQ exports (e.g. timestamp, channel, value[, unit]).
+        """
+        lower_to_cleaned: dict[str, str] = {}
+        for clean_h, raw_h in zip(cleaned_headers, raw_headers):
+            lower_to_cleaned.setdefault(clean_h.lower(), clean_h)
+            lower_to_cleaned.setdefault(raw_h.strip().lower(), clean_h)
+
+        # Case A: Strict ASTRO-TEST normalized tall schema
+        if cls.TALL_MANDATORY_COLUMNS.issubset(set(lower_to_cleaned.keys())):
+            ts_col = lower_to_cleaned.get("source_timestamp")
+            ch_col = lower_to_cleaned.get("channel_id")
+            val_col = lower_to_cleaned.get("engineering_value")
+            unit_col = next((lower_to_cleaned[u] for u in cls.TALL_UNIT_ALIASES if u in lower_to_cleaned), None)
+            return {"timestamp": ts_col, "channel": ch_col, "value": val_col, "unit": unit_col}
+
+        # Case B: Flexible long-format schema (e.g. timestamp, channel, value, unit)
+        if len(cleaned_headers) > 10:
+            return None
+
+        ch_col: str | None = None
+        ch_idx = -1
+        val_col: str | None = None
+        val_idx = -1
+        ts_col: str | None = None
+        unit_col: str | None = None
+
+        for idx, (clean_h, raw_h) in enumerate(zip(cleaned_headers, raw_headers)):
+            kl = clean_h.lower()
+            rl = raw_h.strip().lower()
+            if ch_col is None and (kl in cls.TALL_CHANNEL_ALIASES or rl in cls.TALL_CHANNEL_ALIASES):
+                ch_col = clean_h
+                ch_idx = idx
+            elif val_col is None and (kl in cls.TALL_VALUE_ALIASES or rl in cls.TALL_VALUE_ALIASES):
+                val_col = clean_h
+                val_idx = idx
+            elif unit_col is None and (kl in cls.TALL_UNIT_ALIASES or rl in cls.TALL_UNIT_ALIASES):
+                unit_col = clean_h
+            elif ts_col is None:
+                for pat in cls.TIMESTAMP_PATTERNS:
+                    if pat.match(clean_h) or pat.match(raw_h.strip()):
+                        ts_col = clean_h
+                        break
+
+        if ch_col is None or val_col is None:
+            return None
+
+        # Verify against sample rows so wide sensor matrices named generically aren't misclassified
+        sample_rows = cls._iter_delimited_rows(data_sample_lines[:20], delimiter)
+        ch_tokens = [r[ch_idx].strip() for r in sample_rows if ch_idx < len(r) and r[ch_idx].strip()]
+        val_tokens = [r[val_idx].strip() for r in sample_rows if val_idx < len(r) and r[val_idx].strip()]
+
+        def _is_float_tok(tok: str) -> bool:
+            try:
+                cls._parse_float(tok, decimal_separator)
+                return True
+            except ValueError:
+                return False
+
+        has_non_numeric_ch = any(not _is_float_tok(t) for t in ch_tokens)
+        explicit_ch_and_val = (
+            ch_col.lower() in cls.TALL_EXPLICIT_CHANNEL_NAMES
+            and val_col.lower() in cls.TALL_EXPLICIT_VALUE_NAMES
+        )
+        has_numeric_val = any(_is_float_tok(t) for t in val_tokens) if val_tokens else True
+
+        if not (has_non_numeric_ch or (explicit_ch_and_val and has_numeric_val)):
+            return None
+
+        return {"timestamp": ts_col, "channel": ch_col, "value": val_col, "unit": unit_col}
+
     @staticmethod
     def compute_file_sha256(path: Path | str) -> str:
         """Compute SHA-256 hash of a file."""
@@ -135,6 +383,7 @@ class CsvImporter:
         override_timestamp_col: str | None = None,
         units_override: dict[str, str] | None = None,
         ignored_columns: list[str] | None = None,
+        override_decimal_separator: str | None = None,
     ) -> CsvFormatProfile:
         """
         Inspects file headers and initial rows to determine delimiter,
@@ -145,15 +394,30 @@ class CsvImporter:
         path = Path(file_path)
         if not path.exists():
             raise FileNotFoundError(f"File not found: {path}")
+        if not path.is_file():
+            raise ValueError(f"Path is not a regular file: {path}")
 
         file_size = path.stat().st_size
+        if file_size == 0:
+            raise ValueError(f"CSV file is empty: {path.name}")
         if file_size > MAX_CSV_FILE_SIZE_BYTES:
             raise ValueError(f"File size {file_size} exceeds {MAX_CSV_FILE_SIZE_BYTES} bytes limit")
 
-        # 1. Detect or apply override encoding (UTF-8, UTF-8-SIG, Latin-1)
-        raw_sample = b""
+        # 1. Reject binary / non-CSV formats before decoding
         with open(path, "rb") as f:
             raw_sample = f.read(65536)
+
+        if not raw_sample:
+            raise ValueError(f"CSV file is empty: {path.name}")
+        if raw_sample.startswith((b"\xff\xfe", b"\xfe\xff")):
+            raise ValueError(
+                f"File '{path.name}' uses UTF-16 encoding; re-export as UTF-8 CSV before importing."
+            )
+        binary_magics = (b"PK\x03\x04", b"%PDF-", b"\x89PNG", b"MDF     ", b"PAR1", b"MZ")
+        if raw_sample.startswith(binary_magics) or b"\x00" in raw_sample:
+            raise ValueError(
+                f"File '{path.name}' appears to be binary or compressed, not a plain-text CSV/TSV file."
+            )
 
         if override_encoding:
             encoding = override_encoding
@@ -166,13 +430,17 @@ class CsvImporter:
             except UnicodeDecodeError:
                 encoding = "latin-1"
 
-        # 2. Decode text sample, detect preamble lines, header row index, and delimiter
+        # 2. Decode text sample, reject HTML/XML markup, detect preamble/header/delimiter
         sample_text = raw_sample.decode(encoding, errors="replace")
+        head_lower = sample_text.lstrip().lower()
+        if head_lower.startswith(("<!doctype html", "<html", "<?xml")):
+            raise ValueError(
+                f"File '{path.name}' contains HTML/XML markup instead of tabular telemetry CSV data."
+            )
         all_raw_lines = sample_text.splitlines()
         if not all_raw_lines or not any(l.strip() for l in all_raw_lines):
             raise ValueError(f"CSV file is empty: {path.name}")
 
-        delimiters = [",", ";", "\t", "|", " "]
         preamble_lines: list[str] = []
         header_row_index = 0
         delimiter = override_delimiter or ","
@@ -285,18 +553,32 @@ class CsvImporter:
             disambiguated[f"col_{idx}"] = unique_key
             cleaned_headers.append(unique_key)
 
-        # 4. Check for tall format
-        lower_headers = {h.lower() for h in cleaned_headers}
-        is_tall = cls.TALL_MANDATORY_COLUMNS.issubset(lower_headers)
+        # 4. Pre-slice sample data rows, detect decimal separator, and check wide vs tall/long layout
+        data_sample_lines = all_raw_lines[header_row_index + 1 : header_row_index + 31]
+        decimal_separator = override_decimal_separator or cls._detect_decimal_separator(data_sample_lines, delimiter)
+        tall_cols = cls._resolve_tall_columns(
+            cleaned_headers=cleaned_headers,
+            raw_headers=raw_headers,
+            data_sample_lines=data_sample_lines,
+            delimiter=delimiter,
+            decimal_separator=decimal_separator,
+        )
+        is_tall = tall_cols is not None
         is_wide = not is_tall
 
-        # 5. Identify timestamp column (for wide format)
+        # 5. Identify timestamp and channel columns
         timestamp_col = None
         timestamp_idx = 0
         channel_cols: list[str] = []
         channel_indices: list[int] = []
         channel_units: dict[str, str] = {}
         ignored_set = set(ignored_columns or [])
+        time_scale_to_seconds = 1.0
+        time_is_epoch = False
+        tall_ts_col = tall_cols["timestamp"] if tall_cols else None
+        tall_ch_col = tall_cols["channel"] if tall_cols else None
+        tall_val_col = tall_cols["value"] if tall_cols else None
+        tall_unit_col = tall_cols["unit"] if tall_cols else None
 
         if is_wide:
             # Check for explicit timestamp override first
@@ -323,120 +605,154 @@ class CsvImporter:
                 elif idx == timestamp_idx:
                     continue
 
-                # Check if ignored
                 if h in ignored_set or raw_h in ignored_set:
                     continue
 
-                # Not the timestamp col and not ignored -> channel column
                 channel_cols.append(h)
                 channel_indices.append(idx)
+                channel_units[h] = cls._extract_unit_for_channel(raw_h, h)
 
-                # Extract unit from header if present e.g. "Chamber Pressure [bar]" or "P_bar"
-                unit_str = None
-                bracket_match = re.search(r"[\[\(]([a-zA-Z0-9\/\^\-\.\%°\s]+)[\]\)]", raw_h)
-                if bracket_match:
-                    candidate = bracket_match.group(1).strip()
-                    if any(c.isalpha() or c in ("%", "°") for c in candidate):
-                        unit_str = candidate.replace("degC", "°C").replace("deg_C", "°C")
-                else:
-                    suffix_match = re.search(r"[\/\_]([a-zA-Z0-9\/\^\-\.\%°]+)$", raw_h)
-                    if suffix_match:
-                        candidate = suffix_match.group(1).strip().lower()
-                        if candidate in cls.KNOWN_ENGINEERING_UNITS:
-                            unit_str = candidate.replace("degc", "°C")
-
-                if unit_str:
-                    channel_units[h] = unit_str
-                else:
-                    # Smart physical unit inference based on aerospace channel role
-                    role = ChannelRouter.classify_channel(h)
-                    if role == ChannelRole.PRESSURE:
-                        channel_units[h] = "bar"
-                    elif role == ChannelRole.TEMPERATURE:
-                        channel_units[h] = "°C"
-                    elif role == ChannelRole.VIBRATION:
-                        channel_units[h] = "g"
-                    elif role == ChannelRole.THRUST_FLOW:
-                        lower_h = h.lower()
-                        channel_units[h] = "kN" if ("thrust" in lower_h or "force" in lower_h or "fz" in lower_h) else "kg/s"
-                    else:
-                        channel_units[h] = "V"
-
-            # Apply units override if provided
             if units_override:
                 for k, v in units_override.items():
-                    if k in channel_units:
-                        channel_units[k] = v
-                    elif k in cleaned_headers:
+                    if k in channel_units or k in cleaned_headers:
                         channel_units[k] = v
 
-            # Pre-slice sample data lines for zero-variance check and sample rate estimation
-            data_sample_lines = all_raw_lines[header_row_index + 1 : header_row_index + 20]
-
-            # If no timestamp column matched by name, check whether first column is an explicit physical channel
+            # When no header matched a timestamp pattern, never steal a sensor column as timestamps
+            # unless col 0 explicitly holds ISO timestamps or monotonic Unix epoch values.
             is_synthetic = False
             if timestamp_col is None and cleaned_headers:
-                first_header = cleaned_headers[0]
-                first_role = ChannelRouter.classify_channel(first_header)
-                if first_role in (ChannelRole.PRESSURE, ChannelRole.TEMPERATURE, ChannelRole.VIBRATION, ChannelRole.THRUST_FLOW):
+                col0_is_explicit_time = False
+                sample_rows = cls._iter_delimited_rows(data_sample_lines[:15], delimiter)
+                col0_vals = [r[0].strip() for r in sample_rows if r and r[0].strip()]
+                if col0_vals and cleaned_headers[0] not in ignored_set:
+                    iso_hits = 0
+                    epoch_vals: list[float] = []
+                    for v_str in col0_vals:
+                        try:
+                            cls._parse_iso_datetime(v_str)
+                            iso_hits += 1
+                            continue
+                        except ValueError:
+                            pass
+                        try:
+                            fv = cls._parse_float(v_str, decimal_separator)
+                            if math.isfinite(fv) and abs(fv) >= 9e8:
+                                epoch_vals.append(fv)
+                        except ValueError:
+                            pass
+                    if iso_hits == len(col0_vals):
+                        col0_is_explicit_time = True
+                    elif len(epoch_vals) == len(col0_vals) and all(
+                        epoch_vals[i] >= epoch_vals[i - 1] for i in range(1, len(epoch_vals))
+                    ):
+                        col0_is_explicit_time = True
+
+                if col0_is_explicit_time:
+                    timestamp_col = cleaned_headers[0]
+                    timestamp_idx = 0
+                    channel_cols = [c for i, c in enumerate(cleaned_headers) if i != 0 and c not in ignored_set]
+                    channel_indices = [i for i in range(len(cleaned_headers)) if i != 0 and cleaned_headers[i] not in ignored_set]
+                else:
                     is_synthetic = True
                     timestamp_col = "SYNTHETIC_TIME"
                     timestamp_idx = -1
                     channel_cols = [c for c in cleaned_headers if c not in ignored_set]
                     channel_indices = [i for i in range(len(cleaned_headers)) if cleaned_headers[i] not in ignored_set]
-                else:
-                    # Check if column 0 is a static metadata ID with zero variance in preview
-                    chosen_idx = 0
-                    if data_sample_lines:
-                        try:
-                            reader_s = csv.reader(data_sample_lines[:15], delimiter=delimiter)
-                            col0_vals = [r[0].strip() for r in reader_s if r and len(r) > 1]
-                            if len(set(col0_vals)) <= 1 and len(col0_vals) >= 3:
-                                reader_s2 = csv.reader(data_sample_lines[:15], delimiter=delimiter)
-                                col1_vals = [r[1].strip() for r in reader_s2 if r and len(r) > 1]
-                                if len(set(col1_vals)) > 1:
-                                    chosen_idx = 1
-                        except Exception:
-                            chosen_idx = 0
-
-                    timestamp_col = cleaned_headers[chosen_idx]
-                    timestamp_idx = chosen_idx
-                    channel_cols = [c for i, c in enumerate(cleaned_headers) if i != chosen_idx and c not in ignored_set]
-                    channel_indices = [i for i in range(len(cleaned_headers)) if i != chosen_idx and cleaned_headers[i] not in ignored_set]
         else:
-            is_synthetic = False
-            timestamp_col = "source_timestamp"
-            timestamp_idx = 0
+            is_synthetic = tall_ts_col is None
+            timestamp_col = tall_ts_col or "SYNTHETIC_TIME"
+            timestamp_idx = cleaned_headers.index(tall_ts_col) if tall_ts_col in cleaned_headers else -1
 
-        # 6. Estimate sample rate and evaluate Nyquist acoustic bandwidth
+            ch_idx = cleaned_headers.index(tall_ch_col) if tall_ch_col in cleaned_headers else -1
+            unit_idx = cleaned_headers.index(tall_unit_col) if tall_unit_col in cleaned_headers else -1
+            seen_chs: list[str] = []
+            for row in cls._iter_delimited_rows(data_sample_lines, delimiter):
+                if 0 <= ch_idx < len(row):
+                    cid = row[ch_idx].strip()
+                    if alias_map:
+                        from astro_test.analytics.channel_alias_manager import ChannelAliasManager
+                        cid = ChannelAliasManager.resolve_channel(cid, alias_map)
+                    if cid and cid not in ignored_set and cid not in seen_chs:
+                        seen_chs.append(cid)
+                        unit_val = row[unit_idx].strip() if 0 <= unit_idx < len(row) else ""
+                        channel_units[cid] = unit_val or cls._extract_unit_for_channel(cid, cid)
+            channel_cols = seen_chs
+            if units_override:
+                for k, v in units_override.items():
+                    if k in channel_units or k in channel_cols:
+                        channel_units[k] = v
+
+        # 6. Estimate sample rate and time scale (handling decimal comma, epoch-ms, and per-channel tall series)
         est_rate = 100.0 if is_synthetic else None
-        if "data_sample_lines" not in locals():
-            data_sample_lines = all_raw_lines[header_row_index + 1 : header_row_index + 20]
-        if is_wide and not is_synthetic and timestamp_col and data_sample_lines and timestamp_idx >= 0:
+        if not is_synthetic and timestamp_col and data_sample_lines and timestamp_idx >= 0:
             try:
-                reader = csv.reader(data_sample_lines, delimiter=delimiter)
-                t_vals = []
-                for row in reader:
-                    if not row or row[0].strip().startswith(("#", "//", "--")):
-                        continue
-                    if timestamp_idx < len(row):
-                        raw_val = row[timestamp_idx].strip()
-                        if raw_val:
+                sample_rows = cls._iter_delimited_rows(data_sample_lines, delimiter)
+                if is_wide:
+                    raw_num_vals: list[float] = []
+                    iso_secs: list[float] = []
+                    for row in sample_rows:
+                        if timestamp_idx < len(row):
+                            raw_val = row[timestamp_idx].strip()
+                            if not raw_val:
+                                continue
                             try:
-                                t_vals.append(float(raw_val))
+                                raw_num_vals.append(cls._parse_float(raw_val, decimal_separator))
                             except ValueError:
                                 try:
-                                    dt = datetime.fromisoformat(raw_val)
-                                    t_vals.append(dt.timestamp())
+                                    iso_secs.append(cls._parse_iso_datetime(raw_val).timestamp())
                                 except Exception:
                                     pass
-                    if len(t_vals) >= 8:
-                        break
+                        if len(raw_num_vals) + len(iso_secs) >= 12:
+                            break
 
-                if len(t_vals) >= 2:
-                    diffs = [t_vals[i] - t_vals[i - 1] for i in range(1, len(t_vals)) if t_vals[i] > t_vals[i - 1]]
-                    if diffs:
-                        mean_dt = sum(diffs) / len(diffs)
+                    if raw_num_vals and len(raw_num_vals) >= len(iso_secs):
+                        time_scale_to_seconds, time_is_epoch = cls._infer_numeric_time_scale(raw_num_vals, timestamp_col)
+                        t_vals = [v * time_scale_to_seconds for v in raw_num_vals]
+                    else:
+                        t_vals = iso_secs
+
+                    if len(t_vals) >= 2:
+                        diffs = [t_vals[i] - t_vals[i - 1] for i in range(1, len(t_vals)) if t_vals[i] > t_vals[i - 1]]
+                        if diffs:
+                            mean_dt = sum(diffs) / len(diffs)
+                            if mean_dt > 0:
+                                est_rate = round(1.0 / mean_dt, 2)
+                else:
+                    # Tall/long format: compute rate within each individual channel series
+                    ch_idx = cleaned_headers.index(tall_ch_col) if tall_ch_col in cleaned_headers else -1
+                    per_ch_num: dict[str, list[float]] = {}
+                    per_ch_iso: dict[str, list[float]] = {}
+                    all_nums: list[float] = []
+                    for row in sample_rows:
+                        if timestamp_idx >= len(row) or ch_idx < 0 or ch_idx >= len(row):
+                            continue
+                        cid = row[ch_idx].strip() or "DEFAULT"
+                        raw_val = row[timestamp_idx].strip()
+                        if not raw_val:
+                            continue
+                        try:
+                            fv = cls._parse_float(raw_val, decimal_separator)
+                            per_ch_num.setdefault(cid, []).append(fv)
+                            all_nums.append(fv)
+                        except ValueError:
+                            try:
+                                dt_s = cls._parse_iso_datetime(raw_val).timestamp()
+                                per_ch_iso.setdefault(cid, []).append(dt_s)
+                            except Exception:
+                                pass
+
+                    if all_nums:
+                        time_scale_to_seconds, time_is_epoch = cls._infer_numeric_time_scale(all_nums, timestamp_col)
+                    diffs_all: list[float] = []
+                    for series in per_ch_num.values():
+                        if len(series) >= 2:
+                            scaled = [v * time_scale_to_seconds for v in series]
+                            diffs_all.extend(scaled[i] - scaled[i - 1] for i in range(1, len(scaled)) if scaled[i] > scaled[i - 1])
+                    for series in per_ch_iso.values():
+                        if len(series) >= 2:
+                            diffs_all.extend(series[i] - series[i - 1] for i in range(1, len(series)) if series[i] > series[i - 1])
+                    if diffs_all:
+                        mean_dt = sum(diffs_all) / len(diffs_all)
                         if mean_dt > 0:
                             est_rate = round(1.0 / mean_dt, 2)
             except Exception as e:
@@ -465,7 +781,7 @@ class CsvImporter:
         return CsvFormatProfile(
             is_wide=is_wide,
             delimiter=delimiter,
-            decimal_separator=".",
+            decimal_separator=decimal_separator,
             encoding=encoding,
             timestamp_column=timestamp_col,
             timestamp_column_index=timestamp_idx,
@@ -479,6 +795,12 @@ class CsvImporter:
             preamble_lines=preamble_lines,
             nyquist_warning=nyquist_warning,
             is_synthetic_timestamp=is_synthetic,
+            time_scale_to_seconds=time_scale_to_seconds,
+            time_is_epoch=time_is_epoch,
+            tall_timestamp_column=tall_ts_col,
+            tall_channel_column=tall_ch_col,
+            tall_value_column=tall_val_col,
+            tall_unit_column=tall_unit_col,
         )
 
     @classmethod
@@ -536,6 +858,17 @@ class CsvImporter:
                 )
 
             cleaned_fieldnames = profile.cleaned_headers
+            expected_col_count = len(cleaned_fieldnames)
+            preview_anchor = datetime.now(timezone.utc)
+            unparseable_errors: list[str] = []
+            valid_numeric_counts: dict[str, int] = {ch: 0 for ch in profile.channel_columns}
+            tall_channels: list[str] = list(profile.channel_columns)
+            tall_channel_units: dict[str, str] = dict(profile.channel_units)
+
+            ts_idx = profile.timestamp_column_index if not profile.is_synthetic_timestamp else -1
+            ch_idx = cleaned_fieldnames.index(profile.tall_channel_column) if profile.tall_channel_column in cleaned_fieldnames else -1
+            val_idx = cleaned_fieldnames.index(profile.tall_value_column) if profile.tall_value_column in cleaned_fieldnames else -1
+            unit_idx = cleaned_fieldnames.index(profile.tall_unit_column) if profile.tall_unit_column in cleaned_fieldnames else -1
 
             for row in row_iterator:
                 if not row or all(c.strip() == "" for c in row):
@@ -548,27 +881,123 @@ class CsvImporter:
                     warnings.append(f"Row count exceeds safety maximum of {MAX_CSV_ROW_COUNT}; truncated.")
                     break
 
+                padded_row = list(row)
+                if len(padded_row) < expected_col_count:
+                    padded_row.extend([""] * (expected_col_count - len(padded_row)))
+
+                # Check data rows thoroughly for silent parse failures (bad decimal/comma splits/bad timestamps/text)
+                if len(row) > expected_col_count and len(unparseable_errors) < 10:
+                    unparseable_errors.append(
+                        f"Row {total_rows}: expected {expected_col_count} columns but found {len(row)} "
+                        f"(possible unquoted comma or delimiter/decimal mismatch)."
+                    )
+
+                if 0 <= ts_idx < len(padded_row):
+                    raw_ts = padded_row[ts_idx].strip()
+                    if raw_ts:
+                        try:
+                            num_t = cls._parse_float(raw_ts, profile.decimal_separator)
+                            cls._numeric_time_to_utc(
+                                num_t, profile.time_scale_to_seconds, profile.time_is_epoch, preview_anchor
+                            )
+                        except ValueError:
+                            try:
+                                cls._parse_iso_datetime(raw_ts)
+                            except Exception:
+                                if len(unparseable_errors) < 10:
+                                    unparseable_errors.append(
+                                        f"Row {total_rows}: invalid timestamp '{raw_ts}'."
+                                    )
+
+                if profile.is_wide:
+                    for c_idx, ch_key in zip(profile.channel_column_indices, profile.channel_columns):
+                        cell = padded_row[c_idx].strip() if c_idx < len(padded_row) else ""
+                        if cell.lower() in cls.ALLOWED_DROPOUT_TOKENS:
+                            continue
+                        try:
+                            parsed = cls._parse_float(cell, profile.decimal_separator)
+                            if math.isfinite(parsed):
+                                valid_numeric_counts[ch_key] = valid_numeric_counts.get(ch_key, 0) + 1
+                        except ValueError:
+                            if len(unparseable_errors) < 10:
+                                unparseable_errors.append(
+                                    f"Row {total_rows}, {ch_key}: invalid number '{cell}' "
+                                    f"(decimal_separator='{profile.decimal_separator}')."
+                                )
+                else:
+                    if 0 <= ch_idx < len(padded_row):
+                        cid = padded_row[ch_idx].strip()
+                        if alias_map:
+                            from astro_test.analytics.channel_alias_manager import ChannelAliasManager
+                            cid = ChannelAliasManager.resolve_channel(cid, alias_map)
+                        if cid:
+                            if cid not in tall_channels:
+                                tall_channels.append(cid)
+                            if cid not in tall_channel_units:
+                                u_tok = padded_row[unit_idx].strip() if 0 <= unit_idx < len(padded_row) else ""
+                                tall_channel_units[cid] = u_tok or cls._extract_unit_for_channel(cid, cid)
+                            if 0 <= val_idx < len(padded_row):
+                                v_tok = padded_row[val_idx].strip()
+                                if v_tok.lower() not in cls.ALLOWED_DROPOUT_TOKENS:
+                                    try:
+                                        parsed = cls._parse_float(v_tok, profile.decimal_separator)
+                                        if math.isfinite(parsed):
+                                            valid_numeric_counts[cid] = valid_numeric_counts.get(cid, 0) + 1
+                                    except ValueError:
+                                        if len(unparseable_errors) < 10:
+                                            unparseable_errors.append(
+                                                f"Row {total_rows}, {cid}: invalid number '{v_tok}' "
+                                                f"(decimal_separator='{profile.decimal_separator}')."
+                                            )
+
                 if len(preview_rows) < max_rows:
                     row_dict = {}
-                    # Pad ragged row if shorter than expected cleaned headers
-                    padded_row = list(row)
-                    if len(padded_row) < len(cleaned_fieldnames):
-                        padded_row.extend([""] * (len(cleaned_fieldnames) - len(padded_row)))
                     for col_idx, col_name in enumerate(cleaned_fieldnames):
                         val = padded_row[col_idx] if col_idx < len(padded_row) else None
                         row_dict[col_name] = val
+                    if not profile.is_wide:
+                        cid_val = padded_row[ch_idx].strip() if 0 <= ch_idx < len(padded_row) else ""
+                        if alias_map and cid_val:
+                            from astro_test.analytics.channel_alias_manager import ChannelAliasManager
+                            cid_val = ChannelAliasManager.resolve_channel(cid_val, alias_map)
+                        eng_val = padded_row[val_idx].strip() if 0 <= val_idx < len(padded_row) else ""
+                        ts_val = padded_row[ts_idx].strip() if 0 <= ts_idx < len(padded_row) else ""
+                        u_val = padded_row[unit_idx].strip() if 0 <= unit_idx < len(padded_row) else tall_channel_units.get(cid_val, "V")
+                        row_dict.setdefault("channel_id", cid_val)
+                        row_dict.setdefault("sequence_number", total_rows - 1)
+                        row_dict.setdefault("source_timestamp", ts_val)
+                        row_dict.setdefault("raw_value", eng_val)
+                        row_dict.setdefault("engineering_value", eng_val)
+                        row_dict.setdefault("engineering_unit", u_val)
                     preview_rows.append(row_dict)
+
+        effective_channels = profile.channel_columns if profile.is_wide else tall_channels
+        has_valid_numeric = any(v > 0 for v in valid_numeric_counts.values())
+        if total_rows == 0:
+            unparseable_errors.append("File contains headers but zero data rows.")
+        elif len(effective_channels) == 0:
+            unparseable_errors.append("No numeric telemetry channels detected in file.")
+        elif not has_valid_numeric:
+            unparseable_errors.append(
+                "No valid finite numeric samples were detected in any channel (file contains only empty/non-finite tokens)."
+            )
+
+        if unparseable_errors:
+            warnings.extend(unparseable_errors)
 
         # Build detected channel descriptors
         detected_channels = []
-        for ch in profile.channel_columns:
+        for ch in effective_channels:
+            unit_val = profile.channel_units.get(ch, tall_channel_units.get(ch, "V"))
             detected_channels.append({
                 "channel_id": ch,
                 "label": ch.replace("_", " ").title(),
-                "quantity": cls._infer_quantity_from_unit(profile.channel_units.get(ch, "V")),
-                "unit": profile.channel_units.get(ch, "V"),
+                "quantity": cls._infer_quantity_from_unit(unit_val),
+                "unit": unit_val,
                 "expected_rate_hz": profile.estimated_sample_rate_hz or 100.0,
             })
+
+        is_valid = len(detected_channels) > 0 and total_rows > 0 and len(unparseable_errors) == 0 and has_valid_numeric
 
         return CsvImportPreview(
             file_name=path.name,
@@ -579,7 +1008,7 @@ class CsvImporter:
             detected_channels=detected_channels,
             preview_rows=preview_rows,
             validation_warnings=warnings,
-            is_valid=len(detected_channels) > 0 and total_rows > 0,
+            is_valid=is_valid,
         )
 
     @classmethod
@@ -627,8 +1056,8 @@ class CsvImporter:
                 raw_unit="V",
                 engineering_unit=eng_unit,
                 expected_rate_hz=profile.estimated_sample_rate_hz or 100.0,
-                min_range=-1000.0,
-                max_range=1000.0,
+                min_range=-1_000_000_000.0,
+                max_range=1_000_000_000.0,
                 sensor_id=f"SENSOR_{ch_key}",
                 source_adapter="CSV_WIDE_IMPORT",
                 calibration_version="1.0.0",
@@ -682,7 +1111,7 @@ class CsvImporter:
                 else:
                     padded_row = row
 
-                # 1. Parse timestamp value or generate synthetic clock
+                # 1. Parse timestamp value (relative seconds/ms, Unix epoch ms/s/us/ns, or ISO) or generate synthetic clock
                 sample_time_utc = anchor_utc
                 time_float: float | None = None
                 quality_flags = []
@@ -697,15 +1126,17 @@ class CsvImporter:
                     raw_time_str = padded_row[time_idx].strip() if time_idx < len(padded_row) else ""
                     if raw_time_str:
                         try:
-                            time_float = float(raw_time_str)
-                            sample_time_utc = anchor_utc + timedelta(seconds=time_float)
+                            raw_num_t = cls._parse_float(raw_time_str, profile.decimal_separator)
+                            t_scale = profile.time_scale_to_seconds
+                            t_epoch = profile.time_is_epoch
+                            if not t_epoch and abs(raw_num_t) >= 9e8:
+                                t_scale, t_epoch = cls._infer_numeric_time_scale([raw_num_t], profile.timestamp_column)
+                            sample_time_utc, time_float = cls._numeric_time_to_utc(
+                                raw_num_t, t_scale, t_epoch, anchor_utc
+                            )
                         except ValueError:
                             try:
-                                parsed_dt = datetime.fromisoformat(raw_time_str)
-                                if parsed_dt.tzinfo is None:
-                                    sample_time_utc = parsed_dt.replace(tzinfo=timezone.utc)
-                                else:
-                                    sample_time_utc = parsed_dt.astimezone(timezone.utc)
+                                sample_time_utc = cls._parse_iso_datetime(raw_time_str)
                                 time_float = sample_time_utc.timestamp()
                             except Exception:
                                 warnings.append(f"Row {row_counter}: unparseable timestamp '{raw_time_str}', using elapsed step.")
@@ -737,14 +1168,14 @@ class CsvImporter:
                         missing_count += 1
                         ch_flags.append(QualityFlag.MISSING_SAMPLE)
                         status_mask |= QualityStatus.MISSING_SEQ.value
-                    elif raw_val_str.lower() in ("nan", "err", "error"):
+                    elif raw_val_str.lower() in ("nan", "na", "n/a", "err", "error"):
                         is_non_finite = True
                         non_finite_count += 1
                         ch_flags.append(QualityFlag.NON_FINITE)
                         status_mask |= QualityStatus.NON_FINITE.value
                     else:
                         try:
-                            parsed_val = float(raw_val_str)
+                            parsed_val = cls._parse_float(raw_val_str, profile.decimal_separator)
                             if math.isnan(parsed_val) or math.isinf(parsed_val):
                                 is_non_finite = True
                                 non_finite_count += 1
@@ -822,6 +1253,277 @@ class CsvImporter:
 
         return records, channel_configs, loss_report
 
+    @classmethod
+    def load_tall_csv(
+        cls,
+        file_path: Path | str,
+        profile: CsvFormatProfile | None = None,
+        run_id: str | None = None,
+        start_time: datetime | None = None,
+        default_timezone: tzinfo = timezone.utc,
+        fill_strategy: str = "sample_and_hold",
+        alias_map: dict[str, str] | None = None,
+        source_id: str = "CSV_TALL_IMPORT",
+    ) -> tuple[list[MeasurementRecord], list[ChannelConfig], InterchangeLossReport]:
+        """
+        Loads both ASTRO-TEST normalized tall CSVs and flexible long-format CSVs
+        (e.g. timestamp, channel, value[, unit]) into normalized MeasurementRecords,
+        ChannelConfig objects, and an InterchangeLossReport.
+        """
+        path = Path(file_path)
+        if profile is None:
+            profile = cls.detect_format(path, alias_map=alias_map)
+
+        if profile.is_wide:
+            return cls.unpivot_wide_csv(
+                path,
+                profile=profile,
+                run_id=run_id,
+                start_time=start_time,
+                fill_strategy=fill_strategy,
+                alias_map=alias_map,
+            )
+
+        file_sha256 = cls.compute_file_sha256(path)
+        effective_run_id = run_id or f"RUN-{path.stem.upper()}"
+        anchor_utc = start_time or datetime.now(timezone.utc)
+        cleaned = profile.cleaned_headers
+        lower_idx = {h.lower(): i for i, h in enumerate(cleaned)}
+
+        ts_idx = cleaned.index(profile.tall_timestamp_column) if profile.tall_timestamp_column in cleaned else -1
+        ch_idx = cleaned.index(profile.tall_channel_column) if profile.tall_channel_column in cleaned else lower_idx.get("channel_id", -1)
+        val_idx = cleaned.index(profile.tall_value_column) if profile.tall_value_column in cleaned else lower_idx.get("engineering_value", -1)
+        unit_idx = cleaned.index(profile.tall_unit_column) if profile.tall_unit_column in cleaned else lower_idx.get("engineering_unit", -1)
+
+        seq_idx = next((lower_idx[k] for k in ("sequence_number", "seq", "sequence") if k in lower_idx), -1)
+        run_col_idx = lower_idx.get("run_id", -1)
+        sensor_col_idx = lower_idx.get("sensor_id", -1)
+        source_col_idx = lower_idx.get("source_id", -1)
+        rx_ts_idx = lower_idx.get("receive_timestamp", -1)
+        raw_val_idx = lower_idx.get("raw_value", -1)
+        raw_unit_idx = lower_idx.get("raw_unit", -1)
+        can_val_idx = lower_idx.get("canonical_value", -1)
+        can_unit_idx = lower_idx.get("canonical_unit", -1)
+        qual_idx = next((lower_idx[k] for k in ("quality_status", "quality") if k in lower_idx), -1)
+        seq_orig_idx = lower_idx.get("sequence_origin", -1)
+        cal_idx = lower_idx.get("calibration_version", -1)
+        acq_idx = lower_idx.get("acquisition_source", -1)
+        schema_idx = lower_idx.get("schema_version", -1)
+
+        if ch_idx < 0 or val_idx < 0:
+            raise ValueError(f"Tall/long CSV '{path.name}' is missing identifiable channel or value column.")
+
+        records: list[MeasurementRecord] = []
+        warnings: list[str] = []
+        channel_seq_counters: dict[str, int] = {}
+        channel_units: dict[str, str] = dict(profile.channel_units)
+        channel_raw_units: dict[str, str] = {}
+        sensor_ids: dict[str, str] = {}
+        last_valid_values: dict[str, float] = {}
+        previous_time_per_ch: dict[str, float] = {}
+        missing_count = 0
+        non_finite_count = 0
+
+        with open(path, "r", encoding=profile.encoding, newline="") as f:
+            for _ in range(profile.header_row_index):
+                f.readline()
+
+            if profile.delimiter == " ":
+                header_line = f.readline().strip()
+                raw_headers = [c.strip() for c in re.split(r"\s+", header_line) if c.strip()]
+                row_iterator = ([c.strip() for c in re.split(r"\s+", line.strip()) if c.strip()] for line in f)
+            else:
+                reader = csv.reader(f, delimiter=profile.delimiter)
+                raw_headers = next(reader, None)
+                row_iterator = reader
+
+            if not raw_headers:
+                raise ValueError(f"CSV file '{path.name}' has no headers.")
+
+            row_counter = 0
+            for row in row_iterator:
+                if not row or all(c.strip() == "" for c in row):
+                    continue
+                if row[0].strip().startswith(("#", "//", "--", "/*")):
+                    continue
+
+                row_counter += 1
+                if row_counter > MAX_CSV_ROW_COUNT:
+                    warnings.append(f"Reached row limit of {MAX_CSV_ROW_COUNT}; remainder skipped.")
+                    break
+
+                ch_raw = row[ch_idx].strip() if ch_idx < len(row) else ""
+                if not ch_raw:
+                    continue
+                if alias_map:
+                    from astro_test.analytics.channel_alias_manager import ChannelAliasManager
+                    ch_key = ChannelAliasManager.resolve_channel(ch_raw, alias_map)
+                else:
+                    ch_key = ch_raw
+
+                seq = channel_seq_counters.get(ch_key, 0)
+                if 0 <= seq_idx < len(row) and row[seq_idx].strip():
+                    try:
+                        seq = int(row[seq_idx].strip())
+                    except ValueError:
+                        pass
+                channel_seq_counters[ch_key] = seq + 1
+
+                # Parse timestamp
+                sample_time_utc = anchor_utc + timedelta(seconds=seq / (profile.estimated_sample_rate_hz or 100.0))
+                time_float: float | None = None
+                ch_flags: list[QualityFlag] = []
+                if ts_idx < 0:
+                    ch_flags.append(QualityFlag.SYNTHETIC_ORIGIN)
+                elif ts_idx < len(row) and row[ts_idx].strip():
+                    raw_t = row[ts_idx].strip()
+                    try:
+                        num_t = cls._parse_float(raw_t, profile.decimal_separator)
+                        t_scale = profile.time_scale_to_seconds
+                        t_epoch = profile.time_is_epoch
+                        if not t_epoch and abs(num_t) >= 9e8:
+                            t_scale, t_epoch = cls._infer_numeric_time_scale([num_t], profile.tall_timestamp_column)
+                        sample_time_utc, time_float = cls._numeric_time_to_utc(num_t, t_scale, t_epoch, anchor_utc)
+                    except ValueError:
+                        try:
+                            sample_time_utc = cls._parse_iso_datetime(raw_t, default_timezone)
+                            time_float = sample_time_utc.timestamp()
+                        except Exception as exc:
+                            raise ValueError(f"Row {row_counter}, {ch_key}: invalid timestamp '{raw_t}'") from exc
+
+                if time_float is not None:
+                    prev_t = previous_time_per_ch.get(ch_key)
+                    if prev_t is not None and time_float < prev_t:
+                        ch_flags.append(QualityFlag.OUT_OF_ORDER)
+                        warnings.append(f"Row {row_counter}, {ch_key}: non-monotonic timestamp.")
+                    previous_time_per_ch[ch_key] = time_float
+
+                if 0 <= rx_ts_idx < len(row) and row[rx_ts_idx].strip():
+                    rx_utc = cls._parse_iso_datetime(row[rx_ts_idx].strip(), default_timezone)
+                else:
+                    rx_utc = sample_time_utc + timedelta(milliseconds=1)
+
+                # Parse value
+                raw_val_str = row[val_idx].strip() if val_idx < len(row) else ""
+                eng_val = 0.0
+                status_mask = 0
+                if 0 <= qual_idx < len(row) and row[qual_idx].strip():
+                    try:
+                        status_mask = int(row[qual_idx].strip())
+                    except ValueError:
+                        status_mask = 0
+
+                if QualityFlag.OUT_OF_ORDER in ch_flags:
+                    status_mask |= QualityStatus.OUT_OF_ORDER.value
+
+                if raw_val_str == "" or raw_val_str.lower() in ("null", "none", "nil"):
+                    missing_count += 1
+                    ch_flags.append(QualityFlag.MISSING_SAMPLE)
+                    status_mask |= QualityStatus.MISSING_SEQ.value
+                    eng_val = last_valid_values[ch_key] if (fill_strategy == "sample_and_hold" and ch_key in last_valid_values) else 0.0
+                elif raw_val_str.lower() in ("nan", "na", "n/a", "err", "error"):
+                    non_finite_count += 1
+                    ch_flags.append(QualityFlag.NON_FINITE)
+                    status_mask |= QualityStatus.NON_FINITE.value
+                    eng_val = last_valid_values[ch_key] if (fill_strategy == "sample_and_hold" and ch_key in last_valid_values) else 0.0
+                else:
+                    parsed_v = cls._parse_float(raw_val_str, profile.decimal_separator)
+                    if not math.isfinite(parsed_v):
+                        non_finite_count += 1
+                        ch_flags.append(QualityFlag.NON_FINITE)
+                        status_mask |= QualityStatus.NON_FINITE.value
+                        eng_val = last_valid_values[ch_key] if (fill_strategy == "sample_and_hold" and ch_key in last_valid_values) else 0.0
+                    else:
+                        eng_val = parsed_v
+                        last_valid_values[ch_key] = eng_val
+
+                raw_val = eng_val
+                if 0 <= raw_val_idx < len(row) and row[raw_val_idx].strip():
+                    raw_val = cls._parse_float(row[raw_val_idx].strip(), profile.decimal_separator)
+
+                eng_u = row[unit_idx].strip() if (0 <= unit_idx < len(row) and row[unit_idx].strip()) else ""
+                if eng_u:
+                    channel_units[ch_key] = eng_u
+                elif ch_key not in channel_units:
+                    channel_units[ch_key] = cls._extract_unit_for_channel(ch_key, ch_key)
+                eng_u = channel_units[ch_key]
+
+                raw_u = row[raw_unit_idx].strip() if (0 <= raw_unit_idx < len(row) and row[raw_unit_idx].strip()) else eng_u
+                channel_raw_units.setdefault(ch_key, raw_u)
+                can_val = cls._parse_float(row[can_val_idx].strip(), profile.decimal_separator) if (0 <= can_val_idx < len(row) and row[can_val_idx].strip()) else None
+                can_u = row[can_unit_idx].strip() if (0 <= can_unit_idx < len(row) and row[can_unit_idx].strip()) else None
+
+                sid = row[sensor_col_idx].strip() if (0 <= sensor_col_idx < len(row) and row[sensor_col_idx].strip()) else f"SENSOR_{ch_key}"
+                sensor_ids[ch_key] = sid
+                rec_run_id = row[run_col_idx].strip() if (run_id is None and 0 <= run_col_idx < len(row) and row[run_col_idx].strip()) else effective_run_id
+                rec_src_id = row[source_col_idx].strip() if (0 <= source_col_idx < len(row) and row[source_col_idx].strip()) else source_id
+
+                seq_orig = SequenceOrigin.IMPORT
+                if 0 <= seq_orig_idx < len(row) and row[seq_orig_idx].strip():
+                    try:
+                        seq_orig = SequenceOrigin(row[seq_orig_idx].strip())
+                    except Exception:
+                        seq_orig = SequenceOrigin.IMPORT
+
+                rec = MeasurementRecord.model_construct(
+                    run_id=rec_run_id,
+                    channel_id=ch_key,
+                    sensor_id=sid,
+                    source_id=rec_src_id,
+                    sequence_number=seq,
+                    sequence_origin=seq_orig,
+                    source_timestamp=sample_time_utc,
+                    receive_timestamp=rx_utc,
+                    raw_value=raw_val,
+                    raw_unit=raw_u,
+                    engineering_value=eng_val,
+                    engineering_unit=eng_u,
+                    canonical_value=can_val,
+                    canonical_unit=can_u,
+                    raw_payload_hash=file_sha256,
+                    quality_status=status_mask,
+                    quality_flags=ch_flags,
+                    calibration_version=row[cal_idx].strip() if (0 <= cal_idx < len(row) and row[cal_idx].strip()) else "CAL-V1",
+                    acquisition_source=row[acq_idx].strip() if (0 <= acq_idx < len(row) and row[acq_idx].strip()) else "CSV_REPLAY",
+                    schema_version=row[schema_idx].strip() if (0 <= schema_idx < len(row) and row[schema_idx].strip()) else "2.0.0",
+                )
+                records.append(rec)
+
+        channel_configs: list[ChannelConfig] = []
+        for ch_key in channel_seq_counters.keys():
+            eng_unit = channel_units.get(ch_key, "V")
+            channel_configs.append(
+                ChannelConfig(
+                    channel_id=ch_key,
+                    label=ch_key.replace("_", " ").title(),
+                    quantity=cls._infer_quantity_from_unit(eng_unit),
+                    raw_unit=channel_raw_units.get(ch_key, eng_unit),
+                    engineering_unit=eng_unit,
+                    expected_rate_hz=profile.estimated_sample_rate_hz or 100.0,
+                    min_range=-1_000_000_000.0,
+                    max_range=1_000_000_000.0,
+                    sensor_id=sensor_ids.get(ch_key, f"SENSOR_{ch_key}"),
+                    source_adapter="CSV_TALL_IMPORT",
+                    calibration_version="1.0.0",
+                    is_synthetic=False,
+                )
+            )
+
+        has_data_loss = missing_count > 0 or non_finite_count > 0 or len(warnings) > 0
+        loss_report = InterchangeLossReport(
+            operation="IMPORT",
+            file_format="CSV_TALL",
+            source_file=path.name,
+            source_file_sha256=file_sha256,
+            total_records_processed=len(records),
+            channels_detected=list(channel_seq_counters.keys()),
+            fields_preserved=["timestamp", "channel_id", "value", "unit"],
+            fields_transformed=["timestamps_aligned_to_utc", f"decimal_separator_{profile.decimal_separator}"],
+            fields_omitted=[],
+            fields_unsupported=[],
+            validation_warnings=warnings,
+            is_lossless=not has_data_loss,
+        )
         return records, channel_configs, loss_report
 
     @staticmethod

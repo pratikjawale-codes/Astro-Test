@@ -2,17 +2,15 @@
 
 import csv
 import threading
-import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from astro_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
+from astro_test.contracts.alarm_rule import AlarmRuleType
 from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
 from astro_test.contracts.measurement import MeasurementRecord
 from astro_test.contracts.quality_status import QualityStatus
-from astro_test.contracts.run import RunState
 from astro_test.ui.main_window import MainWindow
 from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
 from astro_test.ui.views.alarm_centre_view import AlarmCentreView
@@ -584,6 +582,12 @@ def test_post_restart_acknowledgement_and_review(qapp: QApplication, tmp_path: P
     coordinator1 = TelemetryCoordinator(db_path=db_file)
     run_id1 = coordinator1.start_new_run("Session 1 Run", "Session 1 Operator")
 
+    # Stop and drain the background simulator before injecting deterministic synthetic events
+    # so queued nominal samples do not race and auto-clear evt_active during stop_run().
+    coordinator1.pipeline.stop()
+    while coordinator1.pipeline.queue_depth > 0:
+        coordinator1._drain_telemetry_queue()
+
     t0 = datetime(2026, 11, 18, 16, 0, 0, tzinfo=timezone.utc)
 
     # Event 1: Unacknowledged ACTIVE event
@@ -767,3 +771,133 @@ def test_reviewer_identity_mandatory_and_no_defaults(qapp: QApplication, tmp_pat
     coordinator.stop_run()
     coordinator.close()
     view.close()
+
+
+def test_alarm_limit_editor_crud_persistence_and_trigger(tmp_path: Path):
+    """
+    STAGE 1 #7 ACCEPTANCE TEST:
+    Verify operators can view, create, edit, enable/disable, and delete custom alarm rules
+    for arbitrary non-demo channels via AlarmCentreView, with SQLite persistence across restarts
+    and FK-safe deactivation for rules referenced by historical events.
+    """
+    QApplication.instance() or QApplication([])
+    db_file = tmp_path / "custom_alarm_rules.db"
+
+    # 1. Create custom rule on a non-demo channel via AlarmCentreView editor
+    coord1 = TelemetryCoordinator(db_path=db_file)
+    view1 = AlarmCentreView()
+    view1.set_coordinator(coord1)
+    initial_count = view1.rules_table.rowCount()
+    assert initial_count >= 8
+
+    view1.tabs.setCurrentIndex(1)
+    view1.prepare_new_rule()
+    view1.txt_rule_id.setText("RULE-CUSTOM-PT101-CRIT")
+    view1.cb_rule_channel.setCurrentText("PT_CHAMBER_101")
+    view1.cb_rule_type.setCurrentText(AlarmRuleType.THRESHOLD_HIGH.value)
+    view1.cb_rule_severity.setCurrentText(EventSeverity.CRITICAL.value)
+    view1.spin_threshold.setValue(4200.0)
+    view1.spin_hysteresis.setValue(100.0)
+    view1.spin_persistence.setValue(0.05)
+    view1.spin_window.setValue(2.5)
+    view1.txt_rule_desc.setText("Custom hot-fire chamber pressure limit")
+
+    saved_rule = view1.save_rule_from_editor(actor="Stand Engineer")
+    assert saved_rule.rule_id == "RULE-CUSTOM-PT101-CRIT"
+    assert saved_rule.channel_id == "PT_CHAMBER_101"
+    assert saved_rule.threshold_value == 4200.0
+    assert saved_rule.window_seconds == 2.5
+    assert saved_rule.is_synthetic is False
+    assert view1.rules_table.rowCount() == initial_count + 1
+    assert view1.cb_channel.findText("PT_CHAMBER_101") >= 0
+
+    # Also create an unused scratch rule to verify true deletion
+    view1.prepare_new_rule()
+    view1.txt_rule_id.setText("RULE-SCRATCH-DELETE")
+    view1.cb_rule_channel.setCurrentText("TC_NOZZLE")
+    view1.spin_threshold.setValue(900.0)
+    view1.save_rule_from_editor(actor="Stand Engineer")
+    assert view1.rules_table.rowCount() == initial_count + 2
+
+    # Edit an existing preset rule threshold
+    preset_rule = coord1.alarm_engine.rules["RULE-CH001-HIGH-WARN"]
+    view1._load_rule_into_editor(preset_rule)
+    view1.spin_threshold.setValue(7900.0)
+    view1.save_rule_from_editor(actor="Stand Engineer")
+
+    coord1.close()
+    view1.close()
+
+    # 2. Restart TelemetryCoordinator & AlarmCentreView: custom rules + edits must reload from SQLite
+    coord2 = TelemetryCoordinator(db_path=db_file)
+    view2 = AlarmCentreView()
+    view2.set_coordinator(coord2)
+    assert "RULE-CUSTOM-PT101-CRIT" in coord2.alarm_engine.rules
+    reloaded = coord2.alarm_engine.rules["RULE-CUSTOM-PT101-CRIT"]
+    assert reloaded.threshold_value == 4200.0
+    assert reloaded.window_seconds == 2.5
+    assert coord2.alarm_engine.rules["RULE-CH001-HIGH-WARN"].threshold_value == 7900.0
+
+    # 3. Verify custom rule actually evaluates incoming samples for custom channel PT_CHAMBER_101
+    t0 = datetime(2026, 11, 30, 12, 0, 0, tzinfo=timezone.utc)
+    s1 = MeasurementRecord(
+        run_id="RUN-CUSTOM-01",
+        channel_id="PT_CHAMBER_101",
+        sensor_id="PT-101",
+        sequence_number=0,
+        source_timestamp=t0,
+        receive_timestamp=t0,
+        raw_value=4.35,
+        raw_unit="V",
+        engineering_value=4350.0,
+        engineering_unit="kPa",
+        quality_status=0,
+    )
+    s2 = s1.model_copy(
+        update={
+            "sequence_number": 1,
+            "source_timestamp": t0 + timedelta(seconds=0.1),
+            "receive_timestamp": t0 + timedelta(seconds=0.1),
+        }
+    )
+    trig1, _ = coord2.alarm_engine.evaluate_measurement(s1)
+    assert trig1 == []  # Persistence 0.05s not yet elapsed
+    trig2, _ = coord2.alarm_engine.evaluate_measurement(s2)
+    assert len(trig2) == 1
+    assert trig2[0].rule_id == "RULE-CUSTOM-PT101-CRIT"
+
+    # Persist the triggered event so deleting the referenced rule tests FK-safe deactivation
+    from astro_test.contracts.run import RunState, TestRunRecord
+    coord2.repository.create_run(
+        TestRunRecord(run_id="RUN-CUSTOM-01", name="Custom Rule Run", operator="Stand Engineer", status=RunState.COMPLETED)
+    )
+    coord2.repository.register_alarm_rule(
+        rule_id="RULE-CUSTOM-PT101-CRIT",
+        rule_version="1.0.0",
+        rule_type="THRESHOLD_HIGH",
+        severity="CRITICAL",
+        threshold_value=4200.0,
+        channel_id="PT_CHAMBER_101",
+    )
+    coord2.repository.insert_event(trig2[0])
+
+    # Delete referenced rule -> deactivated, NOT crashed by FK constraint
+    row_ref = next(
+        r for r in range(view2.rules_table.rowCount())
+        if view2.rules_table.item(r, 0).text() == "RULE-CUSTOM-PT101-CRIT"
+    )
+    view2.rules_table.selectRow(row_ref)
+    assert view2.delete_selected_rule(actor="Stand Engineer") == "deactivated"
+    assert coord2.alarm_engine.rules["RULE-CUSTOM-PT101-CRIT"].is_active is False
+
+    # Delete unreferenced scratch rule -> cleanly deleted from engine and SQLite
+    row_del = next(
+        r for r in range(view2.rules_table.rowCount())
+        if view2.rules_table.item(r, 0).text() == "RULE-SCRATCH-DELETE"
+    )
+    view2.rules_table.selectRow(row_del)
+    assert view2.delete_selected_rule(actor="Stand Engineer") == "deleted"
+    assert "RULE-SCRATCH-DELETE" not in coord2.alarm_engine.rules
+
+    coord2.close()
+    view2.close()

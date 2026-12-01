@@ -466,3 +466,161 @@ def test_safety_boundary_compliance(temp_stream_dir: Path):
         assert not any(keyword in attr for attr in sink_attrs), f"Prohibited actuation term '{keyword}' in sink!"
 
     sink.close()
+
+
+# -----------------------------------------------------------------------------
+# 9. High-Rate Capture, Non-Collapsed MDF4 & Full-Resolution Analysis (Task 1)
+# -----------------------------------------------------------------------------
+def test_scalar_mdf4_no_timestamp_collapse_and_load_roundtrip(temp_stream_dir: Path):
+    """
+    Verifies that scalar append_record() preserves 100% of samples even when host
+    receive_monotonic_ns ticks are coarse, flushes short-run remainders for SQLite,
+    and round-trips full-resolution waveforms across MDF4, Parquet, and Raw Binary.
+    """
+    from datetime import timedelta
+
+    for fmt in (StreamStorageFormat.MDF4, StreamStorageFormat.PARQUET, StreamStorageFormat.RAW_BINARY):
+        decimated: list[MeasurementRecord] = []
+        cfg = StreamSinkConfig(
+            run_id=f"RUN-RT-{fmt.value}",
+            output_directory=temp_stream_dir,
+            storage_format=fmt,
+            rate_threshold_hz=1000.0,
+            decimation_target_rate_hz=30.0,
+        )
+        sink = DirectStreamSink(config=cfg, on_decimated_record=decimated.append)
+
+        base_src = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+        rx_now = datetime(2026, 6, 1, 12, 5, 0, tzinfo=timezone.utc)
+        fs = 1000.0
+        n_short = 25  # < 1000/30 = 33 samples (short 1 kHz run)
+
+        for i in range(n_short):
+            rec = MeasurementRecord(
+                run_id=cfg.run_id,
+                channel_id="CH-SHORT",
+                sensor_id="SEN-SHORT",
+                source_id="TEST",
+                sequence_number=i,
+                sequence_origin=SequenceOrigin.IMPORT,
+                source_timestamp=base_src + timedelta(seconds=i / fs),
+                receive_timestamp=rx_now,
+                receive_monotonic_ns=123456789,  # Deliberately coarse/frozen OS tick
+                raw_value=10.0 + 0.5 * i,
+                raw_unit="bar",
+                engineering_value=10.0 + 0.5 * i,
+                engineering_unit="bar",
+                canonical_value=10.0 + 0.5 * i,
+                canonical_unit="bar",
+                quality_status=QualityStatus.GOOD,
+                acquisition_source="TEST",
+            )
+            sink.append_record(rec, sample_rate_hz=fs)
+
+        summary = sink.close()
+        assert summary.total_samples == n_short
+        assert summary.gate_checks["G-STREAM-01"] is True
+        assert len(decimated) == 1  # Remainder flushed cleanly on close()
+
+        loaded = DirectStreamSink.load_channel_records(summary.file_path, cfg.run_id, "CH-SHORT")
+        assert len(loaded) == n_short
+        assert loaded[0].engineering_value == pytest.approx(10.0)
+        assert loaded[-1].engineering_value == pytest.approx(10.0 + 0.5 * (n_short - 1))
+
+
+def test_nidaqmx_1khz_coordinator_capture_and_analysis(temp_stream_dir: Path, qapp):
+    """
+    Verifies 1 kHz NIDaqmxSource records 100% of samples to the direct stream file,
+    persists >0 supervisory decimated records to SQLite, and loads full samples for analysis.
+    """
+    import json
+    from astro_test.acquisition.adapters.nidaqmx_source import NIDaqmxSource
+    from astro_test.analytics.signal_analyzer import SignalAnalyzer
+    from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+    from astro_test.ui.views.analysis_worker import load_run_records_by_channel
+
+    coord = TelemetryCoordinator(db_path=temp_stream_dir / "nidaq_1k.db")
+    coord.stream_output_dir = temp_stream_dir / "streams"
+    try:
+        daq_src = NIDaqmxSource(sample_rate_hz=1000.0, samples_per_chunk=50)
+        coord.set_acquisition_source(daq_src)
+        run_id = coord.start_new_run("Test 1kHz NIDaqmx", is_synthetic=False)
+        time.sleep(0.25)
+        assert coord.stop_run() is True
+        assert coord.pipeline.dropped_samples_count == 0
+
+        snap = json.loads(coord.repository.get_run(run_id).config_snapshot_json)
+        emitted = daq_src.samples_emitted
+        assert emitted > 0
+        assert snap["stream_total_samples"] == emitted
+
+        db_rows = sum(len(coord.repository.get_raw_measurements(run_id, cid)) for cid in coord.channels)
+        assert db_rows > 0
+
+        recs_by_ch, is_truncated = load_run_records_by_channel(coord.repository, run_id)
+        assert not is_truncated
+        assert sum(len(v) for v in recs_by_ch.values()) == emitted
+
+        summary = SignalAnalyzer.analyze_run(recs_by_ch, run_id)
+        for ch_stats in summary.channel_stats.values():
+            assert ch_stats.sample_count >= 50
+            assert ch_stats.sampling_rate_hz == pytest.approx(1000.0, rel=0.05)
+    finally:
+        coord.close()
+
+
+def test_screech_5khz_csv_full_capture_and_analysis(temp_stream_dir: Path, qapp):
+    """
+    Verifies the 5 kHz 5-channel screech CSV (25,000 rows x 5 = 125,000 samples)
+    captures all 125,000 samples losslessly without MDF4 timestamp collapse and
+    exposes all 25,000 valid samples per channel to SignalAnalyzer.
+    """
+    screech_csv = Path("sample_data/external/high_frequency_acoustic_screech_teststand.csv")
+    if not screech_csv.exists():
+        pytest.skip("5 kHz acoustic screech dataset not present.")
+
+    import json
+    from astro_test.acquisition.base_source import SourceStatus
+    from astro_test.acquisition.csv_replay_source import CsvReplaySource
+    from astro_test.analytics.signal_analyzer import SignalAnalyzer
+    from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+    from astro_test.ui.views.analysis_worker import load_run_records_by_channel
+
+    coord = TelemetryCoordinator(db_path=temp_stream_dir / "screech_5k.db")
+    coord.stream_output_dir = temp_stream_dir / "streams"
+    try:
+        csv_src = CsvReplaySource(screech_csv, playback_speed=0.0)
+        coord.set_acquisition_source(csv_src)  # Deliberately before connect()
+        run_id = coord.start_new_run("Test 5kHz Screech", is_synthetic=False)
+
+        deadline = time.perf_counter() + 30.0
+        while csv_src.status != SourceStatus.COMPLETED and time.perf_counter() < deadline:
+            time.sleep(0.01)
+
+        assert csv_src.status == SourceStatus.COMPLETED
+        assert coord.stop_run() is True
+        assert coord.pipeline.dropped_samples_count == 0
+        assert csv_src.samples_emitted == 125000
+
+        snap = json.loads(coord.repository.get_run(run_id).config_snapshot_json)
+        assert snap["stream_total_samples"] == 125000
+
+        reader = MDF(snap["stream_file_path"])
+        try:
+            for ch in snap["stream_channels"]:
+                assert len(reader.get(ch).samples) == 25000
+        finally:
+            reader.close()
+
+        recs_by_ch, is_truncated = load_run_records_by_channel(coord.repository, run_id)
+        assert not is_truncated
+        assert len(recs_by_ch) == 5
+        for ch_recs in recs_by_ch.values():
+            assert len(ch_recs) == 25000
+
+        summary = SignalAnalyzer.analyze_run(recs_by_ch, run_id)
+        for ch_stats in summary.channel_stats.values():
+            assert ch_stats.sample_count == 25000
+            assert ch_stats.sampling_rate_hz == pytest.approx(5000.0, rel=0.02)
+    finally:
+        coord.close()

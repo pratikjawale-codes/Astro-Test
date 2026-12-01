@@ -175,7 +175,47 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         applied.append("1.11.0")
         logger.info("Applied migration v1.11.0 (triggers_created=%s)", migrated)
 
+    # Idempotent column guard: ensure window_seconds exists on legacy alarm_rules tables
+    _ensure_alarm_rules_window_seconds(conn)
+    _ensure_reports_signature_columns(conn)
+
     return applied
+
+
+def _ensure_alarm_rules_window_seconds(conn: sqlite3.Connection) -> None:
+    """Adds window_seconds column to alarm_rules if missing on pre-existing databases."""
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='alarm_rules'")
+        if cur.fetchone() is None:
+            return
+        cur.execute("PRAGMA table_info(alarm_rules)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "window_seconds" not in cols:
+            conn.execute("ALTER TABLE alarm_rules ADD COLUMN window_seconds REAL NOT NULL DEFAULT 1.0")
+            conn.commit()
+    finally:
+        cur.close()
+
+
+def _ensure_reports_signature_columns(conn: sqlite3.Connection) -> None:
+    """Adds Ed25519 digital signature columns to reports if missing on pre-existing databases."""
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='reports'")
+        if cur.fetchone() is None:
+            return
+        cur.execute("PRAGMA table_info(reports)")
+        cols = {row[1] for row in cur.fetchall()}
+        added = False
+        for col_name in ("digital_signature_hex", "digital_signature_public_key", "digital_signature_signer"):
+            if col_name not in cols:
+                conn.execute(f"ALTER TABLE reports ADD COLUMN {col_name} TEXT")
+                added = True
+        if added:
+            conn.commit()
+    finally:
+        cur.close()
 
 
 def _migrate_v1_10_0_to_v1_11_0(conn: sqlite3.Connection) -> bool:

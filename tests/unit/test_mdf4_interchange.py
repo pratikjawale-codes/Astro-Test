@@ -260,3 +260,10 @@ def test_mdf4_error_bounds(mdf_dir: Path):
 
     with pytest.raises(FileNotFoundError):
         Mdf4Interchange.import_file(mdf_dir / "nonexistent.mf4")
+
+    corrupt_mf4 = mdf_dir / "corrupt.mf4"
+    corrupt_mf4.write_bytes(b"NOT_AN_MDF4_FILE_AT_ALL")
+    with pytest.raises(ValueError, match="Invalid or corrupted ASAM MDF4"):
+        Mdf4Interchange.preview_file(corrupt_mf4)
+    with pytest.raises(ValueError, match="Invalid or corrupted ASAM MDF4"):
+        Mdf4Interchange.import_file(corrupt_mf4)

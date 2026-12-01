@@ -12,7 +12,6 @@ Implements AcquisitionAdapter Protocol for cDAQ-9177, cDAQ-9187, and cDAQ-9189.
 
 import hashlib
 import logging
-import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -103,11 +102,19 @@ class NIDaqmxAdapter(AcquisitionAdapter):
         return self.backend.enumerate_devices()
 
     def connect(self, device_id: str) -> ConnectionInfo:
-        """Establishes a read-only session with the specified cDAQ chassis."""
+        """Establishes a read-only session with the specified cDAQ or NI-DAQmx device."""
         devices = self.enumerate_devices()
         matched = next((d for d in devices if d.device_id == device_id), None)
         if not matched:
-            # If not in discovery list, attempt connection anyway if valid ID string
+            if isinstance(self.backend, PhysicalDaqmxBackend):
+                if not devices:
+                    raise RuntimeError("No NI-DAQmx hardware devices detected in NI MAX / local system.")
+                if device_id == "cDAQ9189-Chassis":
+                    matched = next((d for d in devices if d.available_channels), devices[0])
+                    device_id = matched.device_id
+                else:
+                    avail = ", ".join(d.device_id for d in devices)
+                    raise RuntimeError(f"NI-DAQmx device '{device_id}' not found. Discovered devices: [{avail}]")
             transport = HardwareTransport.ETHERNET if "918" in device_id else HardwareTransport.USB
         else:
             transport = matched.transport
@@ -134,6 +141,20 @@ class NIDaqmxAdapter(AcquisitionAdapter):
     def read_capabilities(self) -> DeviceCapabilities:
         """Queries hardware limits and analog input channel topologies."""
         dev_id = self._connected_device_id or "cDAQ9189-Chassis"
+        devices = self.enumerate_devices()
+        matched = next((d for d in devices if d.device_id == dev_id), None)
+        if matched and matched.available_channels:
+            return DeviceCapabilities(
+                device_id=dev_id,
+                model=matched.model,
+                max_sample_rate_hz=matched.max_sample_rate_hz,
+                min_sample_rate_hz=1.0,
+                analog_input_channels=list(matched.available_channels),
+                supported_voltage_ranges=[(-10.0, 10.0), (-5.0, 5.0), (-1.0, 1.0), (-0.2, 0.2)],
+                supported_terminal_configs=["DIFFERENTIAL", "RSE", "NRSE"],
+                is_simulated=isinstance(self.backend, MockDaqmxBackend),
+                chassis_slots=8,
+            )
         return DeviceCapabilities(
             device_id=dev_id,
             model="NI cDAQ-9189 TSN Ethernet Chassis",
@@ -154,6 +175,11 @@ class NIDaqmxAdapter(AcquisitionAdapter):
         """Configures read-only input channels and hardware clock timing."""
         if not self.is_connected:
             raise RuntimeError("Cannot configure channels: Adapter is disconnected.")
+
+        # Close any previously configured task to avoid hardware resource leaks (-50103)
+        if self._task is not None:
+            self.backend.close_task(self._task)
+            self._task = None
 
         self._sample_rate_hz = float(config.sample_rate_hz)
         self._samples_per_channel = int(config.samples_per_channel)
@@ -195,66 +221,94 @@ class NIDaqmxAdapter(AcquisitionAdapter):
                 conv = NIDaqmxVoltageChannel(ch_cfg)
             self._channel_converters[ch_cfg.channel_id] = conv
 
-        # If no explicit channels passed, create 5-module standard default channels
+        # If no explicit channels passed, inspect discovered physical channels first; otherwise use 5-module HIL defaults
         if not self._channels:
             dev = self._connected_device_id or "cDAQ9189-Chassis"
-            defaults = [
-                NIDaqmxChannelConfig(
-                    physical_channel=f"{dev}Mod1/ai0",
-                    channel_id="CH-001",
-                    sensor_id="PT-SYNTH-01",
-                    module_model=CSeriesModuleModel.NI_9205,
-                    module_slot=1,
-                    signal_label="Chamber Pressure",
-                    canonical_quantity="Pressure",
-                    engineering_unit="kPa",
-                    config={"terminal_config": "DIFFERENTIAL", "min_val": 0.0, "max_val": 5.0},
-                ),
-                NIDaqmxChannelConfig(
-                    physical_channel=f"{dev}Mod2/ai0",
-                    channel_id="CH-002",
-                    sensor_id="TC-SYNTH-01",
-                    module_model=CSeriesModuleModel.NI_9213,
-                    module_slot=2,
-                    signal_label="Nozzle Temp K",
-                    canonical_quantity="Temperature",
-                    engineering_unit="degC",
-                    config={"tc_type": "K", "cjc_source": "INTERNAL", "cjc_val": 25.0},
-                ),
-                NIDaqmxChannelConfig(
-                    physical_channel=f"{dev}Mod3/ai0",
-                    channel_id="CH-003",
-                    sensor_id="SG-SYNTH-01",
-                    module_model=CSeriesModuleModel.NI_9237,
-                    module_slot=3,
-                    signal_label="Dome Strain",
-                    canonical_quantity="Strain",
-                    engineering_unit="strain",
-                    config={"bridge_config": "FULL_BRIDGE", "gauge_factor": 2.0, "excitation_voltage": 5.0},
-                ),
-                NIDaqmxChannelConfig(
-                    physical_channel=f"{dev}Mod4/ai0",
-                    channel_id="CH-004",
-                    sensor_id="RTD-SYNTH-01",
-                    module_model=CSeriesModuleModel.NI_9216,
-                    module_slot=4,
-                    signal_label="Flange Temp RTD",
-                    canonical_quantity="Temperature",
-                    engineering_unit="degC",
-                    config={"rtd_type": "PT100", "wiring_config": "4-WIRE"},
-                ),
-                NIDaqmxChannelConfig(
-                    physical_channel=f"{dev}Mod5/ai0",
-                    channel_id="CH-005",
-                    sensor_id="VIB-SYNTH-01",
-                    module_model=CSeriesModuleModel.NI_9234,
-                    module_slot=5,
-                    signal_label="Turbo Vibration IEPE",
-                    canonical_quantity="Vibration",
-                    engineering_unit="g",
-                    config={"coupling": "AC", "sensitivity_mv_per_g": 100.0},
-                ),
-            ]
+            discovered_meta = self.backend.discover_module_channels(dev)
+            if discovered_meta:
+                mod_spec = {
+                    CSeriesModuleModel.NI_9205: ("Voltage", "V", {"terminal_config": "DIFFERENTIAL", "min_val": -10.0, "max_val": 10.0}),
+                    CSeriesModuleModel.NI_9213: ("Temperature", "degC", {"tc_type": "K", "cjc_source": "BUILT_IN"}),
+                    CSeriesModuleModel.NI_9237: ("Strain", "strain", {"bridge_config": "FULL_BRIDGE", "gauge_factor": 2.0, "excitation_voltage": 5.0}),
+                    CSeriesModuleModel.NI_9216: ("Temperature", "degC", {"rtd_type": "PT100", "wiring_config": "4-WIRE"}),
+                    CSeriesModuleModel.NI_9217: ("Temperature", "degC", {"rtd_type": "PT100", "wiring_config": "4-WIRE"}),
+                    CSeriesModuleModel.NI_9234: ("Vibration", "g", {"coupling": "AC", "sensitivity_mv_per_g": 100.0}),
+                }
+                defaults = []
+                for idx, meta in enumerate(discovered_meta, start=1):
+                    mod_m = meta.get("module_model", CSeriesModuleModel.NI_9205)
+                    qty, unit, cfg_dict = mod_spec.get(mod_m, mod_spec[CSeriesModuleModel.NI_9205])
+                    defaults.append(
+                        NIDaqmxChannelConfig(
+                            physical_channel=meta["physical_channel"],
+                            channel_id=f"CH-{idx:03d}",
+                            sensor_id=f"NI-{idx:03d}",
+                            module_model=mod_m,
+                            module_slot=int(meta.get("module_slot", 1)),
+                            signal_label=f"{meta['physical_channel']} ({mod_m.value})",
+                            canonical_quantity=qty,
+                            engineering_unit=unit,
+                            config=dict(cfg_dict),
+                        )
+                    )
+            else:
+                defaults = [
+                    NIDaqmxChannelConfig(
+                        physical_channel=f"{dev}Mod1/ai0",
+                        channel_id="CH-001",
+                        sensor_id="PT-SYNTH-01",
+                        module_model=CSeriesModuleModel.NI_9205,
+                        module_slot=1,
+                        signal_label="Chamber Pressure",
+                        canonical_quantity="Pressure",
+                        engineering_unit="kPa",
+                        config={"terminal_config": "DIFFERENTIAL", "min_val": 0.0, "max_val": 5.0},
+                    ),
+                    NIDaqmxChannelConfig(
+                        physical_channel=f"{dev}Mod2/ai0",
+                        channel_id="CH-002",
+                        sensor_id="TC-SYNTH-01",
+                        module_model=CSeriesModuleModel.NI_9213,
+                        module_slot=2,
+                        signal_label="Nozzle Temp K",
+                        canonical_quantity="Temperature",
+                        engineering_unit="degC",
+                        config={"tc_type": "K", "cjc_source": "INTERNAL", "cjc_val": 25.0},
+                    ),
+                    NIDaqmxChannelConfig(
+                        physical_channel=f"{dev}Mod3/ai0",
+                        channel_id="CH-003",
+                        sensor_id="SG-SYNTH-01",
+                        module_model=CSeriesModuleModel.NI_9237,
+                        module_slot=3,
+                        signal_label="Dome Strain",
+                        canonical_quantity="Strain",
+                        engineering_unit="strain",
+                        config={"bridge_config": "FULL_BRIDGE", "gauge_factor": 2.0, "excitation_voltage": 5.0},
+                    ),
+                    NIDaqmxChannelConfig(
+                        physical_channel=f"{dev}Mod4/ai0",
+                        channel_id="CH-004",
+                        sensor_id="RTD-SYNTH-01",
+                        module_model=CSeriesModuleModel.NI_9216,
+                        module_slot=4,
+                        signal_label="Flange Temp RTD",
+                        canonical_quantity="Temperature",
+                        engineering_unit="degC",
+                        config={"rtd_type": "PT100", "wiring_config": "4-WIRE"},
+                    ),
+                    NIDaqmxChannelConfig(
+                        physical_channel=f"{dev}Mod5/ai0",
+                        channel_id="CH-005",
+                        sensor_id="VIB-SYNTH-01",
+                        module_model=CSeriesModuleModel.NI_9234,
+                        module_slot=5,
+                        signal_label="Turbo Vibration IEPE",
+                        canonical_quantity="Vibration",
+                        engineering_unit="g",
+                        config={"coupling": "AC", "sensitivity_mv_per_g": 100.0},
+                    ),
+                ]
             for d in defaults:
                 self._channels.append(d)
                 if d.module_model == CSeriesModuleModel.NI_9205:
@@ -263,30 +317,51 @@ class NIDaqmxAdapter(AcquisitionAdapter):
                     self._channel_converters[d.channel_id] = NIDaqmxThermocoupleChannel(d)
                 elif d.module_model == CSeriesModuleModel.NI_9237:
                     self._channel_converters[d.channel_id] = NIDaqmxStrainChannel(d)
-                elif d.module_model == CSeriesModuleModel.NI_9216:
+                elif d.module_model in (CSeriesModuleModel.NI_9216, CSeriesModuleModel.NI_9217):
                     self._channel_converters[d.channel_id] = NIDaqmxRTDChannel(d)
                 elif d.module_model == CSeriesModuleModel.NI_9234:
                     self._channel_converters[d.channel_id] = NIDaqmxIEPEChannel(d)
 
-        # Create task via backend
-        task_name = f"AstroTestAI_{int(time.time())}"
-        self._task = self.backend.create_ai_task(
-            task_name=task_name,
-            channels=self._channels,
-            sample_rate_hz=self._sample_rate_hz,
-            samples_per_channel=self._samples_per_channel,
-        )
+        # Create task via backend with unique name to avoid duplicate-name errors across rapid reconfigures
+        task_name = f"AstroTestAI_{uuid.uuid4().hex[:8]}"
+        self._sample_clock_source = config.clock_source
+        self._reference_clock_source = config.reference_clock_source
+        try:
+            self._task = self.backend.create_ai_task(
+                task_name=task_name,
+                channels=self._channels,
+                sample_rate_hz=self._sample_rate_hz,
+                samples_per_channel=self._samples_per_channel,
+                sample_clock_source=config.clock_source,
+                reference_clock_source=config.reference_clock_source,
+                reference_clock_rate_hz=config.reference_clock_rate_hz,
+                enable_hardware_timestamps=config.enable_hardware_timestamps,
+            )
+        except TypeError:
+            self._task = self.backend.create_ai_task(
+                task_name=task_name,
+                channels=self._channels,
+                sample_rate_hz=self._sample_rate_hz,
+                samples_per_channel=self._samples_per_channel,
+            )
 
         active_names = [c.physical_channel for c in self._channels]
-        logger.info("Configured %d NI-DAQmx input channels at %.1f Hz", len(active_names), self._sample_rate_hz)
+        eff_clk = config.reference_clock_source or config.clock_source
+        logger.info("Configured %d NI-DAQmx input channels at %.1f Hz (clock=%s)", len(active_names), self._sample_rate_hz, eff_clk)
 
         return AppliedConfiguration(
             is_applied=True,
             applied_sample_rate_hz=self._sample_rate_hz,
             active_channels=active_names,
             buffer_size_samples=self._samples_per_channel * 10,
-            clock_source="OnboardClock",
+            clock_source=eff_clk,
         )
+
+    def get_first_sample_timestamp(self) -> datetime | None:
+        """Returns hardware-latched UTC first sample timestamp from active task when available."""
+        if self._task is None or not hasattr(self.backend, "get_first_sample_timestamp"):
+            return None
+        return self.backend.get_first_sample_timestamp(self._task)
 
     def start_acquisition(self) -> None:
         """Starts active sampling."""
@@ -354,12 +429,14 @@ class NIDaqmxAdapter(AcquisitionAdapter):
             num_samples=self._samples_per_channel,
             timeout_s=timeout_s,
         )
+        if raw_matrix is None or raw_matrix.size == 0:
+            return []
 
         results = []
         for c_idx, ch_cfg in enumerate(self._channels):
-            data_row = raw_matrix[c_idx] if raw_matrix.ndim > 1 else raw_matrix
+            data_row = np.atleast_1d(raw_matrix[c_idx] if raw_matrix.ndim > 1 else raw_matrix)
             conv = self._channel_converters.get(ch_cfg.channel_id)
-            if conv:
+            if conv and self.backend.channel_returns_raw_electrical(ch_cfg):
                 if isinstance(conv, NIDaqmxVoltageChannel):
                     eng_vals = conv.convert_raw_volts(data_row)
                 elif isinstance(conv, NIDaqmxThermocoupleChannel):
@@ -375,7 +452,7 @@ class NIDaqmxAdapter(AcquisitionAdapter):
             else:
                 eng_vals = data_row
 
-            results.append((ch_cfg, eng_vals, t_recv))
+            results.append((ch_cfg, np.atleast_1d(eng_vals), t_recv))
 
         return results
 
@@ -409,6 +486,17 @@ class NIDaqmxAdapter(AcquisitionAdapter):
         In physical backend with NI hardware, queries EEPROM via DAQmx API if available.
         In mock/emulated mode, returns verified IEEE 1451.4 binary structure matching channel transducer.
         """
+        if isinstance(self.backend, PhysicalDaqmxBackend) and self.backend.is_driver_available():
+            try:
+                import nidaqmx.system
+                phys_ch = nidaqmx.system.PhysicalChannel(physical_channel)
+                phys_ch.configure_teds("")
+                bit_stream = getattr(phys_ch, "teds_bit_stream", None)
+                if bit_stream:
+                    return TEDSParser.parse(bytes(bit_stream))
+            except Exception as exc:
+                logger.debug("Physical TEDS query unavailable for %s: %s", physical_channel, exc)
+
         m_id = 0x0017  # PCB Piezotronics / NI IEEE CID
         mod = physical_channel.upper()
         if "9234" in mod or "IEPE" in mod or "ACCEL" in mod or "MOD5" in mod:

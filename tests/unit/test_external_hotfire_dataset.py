@@ -73,3 +73,86 @@ def test_external_hotfire_dataset_integrity(csv_path: Path):
     # Axial thrust
     assert -0.1 < np.min(thrust_vals) < 0.1  # Zero tare
     assert 27.0 < np.max(thrust_vals) < 32.0  # Hotfire thrust
+
+
+def test_real_teststand_wide_and_tall_end_to_end_zero_phantom_channels_or_false_defects(tmp_path: Path):
+    """
+    End-to-end verification simulating a real Astrobase test-stand file:
+    1. Non-synthetic wide CSV with custom aerospace channel IDs and magnitudes > 1000 (kPa, N, degC)
+       plus European comma-decimal/semicolon formatting.
+    2. TelemetryCoordinator syncs only the file's channels (no phantom CH-001..CH-004), validates cleanly,
+       and loads back via load_run_records_by_channel -> SignalAnalyzer.
+    3. Flexible tall CSV (time, channel, value, unit) preserves raw_unit consistently (no bogus MALFORMED).
+    """
+    from PySide6.QtWidgets import QApplication
+    from astro_test.analytics.signal_analyzer import SignalAnalyzer
+    from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+    from astro_test.ui.views.analysis_worker import load_run_records_by_channel
+    from astro_test.validation.validation_engine import ValidationEngine
+
+    app = QApplication.instance() or QApplication([])
+
+    wide_csv = tmp_path / "astrobase_stand_firing.csv"
+    lines = ["time_s;PT_CHAMBER_101 (kPa);LC_THRUST_MAIN (N);TC_NOZZLE (°C)"]
+    for i in range(60):
+        t_s = i * 0.02
+        p_kpa = 4500.0 + 50.0 * np.sin(0.3 * i)
+        f_n = 28000.0 + 200.0 * np.cos(0.2 * i)
+        temp_c = 620.0 + 1.5 * i
+        lines.append(
+            f"{t_s:.2f};{p_kpa:.2f};{f_n:.2f};{temp_c:.2f}".replace(".", ",")
+        )
+    wide_csv.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    db_file = tmp_path / "real_file_e2e.db"
+    coord = TelemetryCoordinator(db_path=db_file)
+    coord.stream_output_dir = tmp_path / "streams"
+    try:
+        src = CsvReplaySource(wide_csv, playback_speed=0, is_synthetic=False)
+        assert src.connect() is True
+        coord.set_acquisition_source(src)
+        assert set(coord.channels.keys()) == {"PT_CHAMBER_101", "LC_THRUST_MAIN", "TC_NOZZLE"}
+        assert "CH-001" not in coord.channels
+
+        run_id = coord.start_new_run(run_name="Real Test Stand Replay", operator="Test Stand Engineer")
+        # Wait briefly for fast unthrottled replay to complete
+        deadline = np.datetime64("now") + np.timedelta64(5, "s")
+        while src.is_streaming and np.datetime64("now") < deadline:
+            app.processEvents()
+            import time
+            time.sleep(0.02)
+
+        assert coord.stop_run() is True
+        registered_cids = {c.channel_id for c in coord.repository.get_channels(run_id)}
+        assert registered_cids == {"PT_CHAMBER_101", "LC_THRUST_MAIN", "TC_NOZZLE"}
+        assert coord.pipeline.validator.total_ingested == 180
+        assert coord.pipeline.validator.total_defective == 0
+
+        recs_by_ch, is_trunc = load_run_records_by_channel(
+            repository=coord.repository,
+            run_id=run_id,
+            stream_dirs=[coord.stream_output_dir],
+        )
+        assert set(recs_by_ch.keys()) == {"PT_CHAMBER_101", "LC_THRUST_MAIN", "TC_NOZZLE"}
+        summary = SignalAnalyzer.analyze_run(records_by_channel=recs_by_ch, run_id=run_id)
+        assert set(summary.channel_stats.keys()) == {"PT_CHAMBER_101", "LC_THRUST_MAIN", "TC_NOZZLE"}
+        assert sum(st.sample_count for st in summary.channel_stats.values()) == 180
+    finally:
+        coord.close()
+
+    # Flexible tall CSV validation check (kPa / degC without explicit raw_unit column)
+    tall_csv = tmp_path / "astrobase_tall.csv"
+    tall_rows = ["timestamp,channel,value,unit"]
+    for i in range(25):
+        tall_rows.append(f"{i * 0.01:.3f},PT_CHAMBER_101,{3200.0 + i * 10:.1f},kPa")
+        tall_rows.append(f"{i * 0.01:.3f},TC_NOZZLE,{510.0 + i * 2:.1f},degC")
+    tall_csv.write_text("\n".join(tall_rows) + "\n", encoding="utf-8")
+
+    tall_src = CsvReplaySource(tall_csv, playback_speed=0, is_synthetic=False)
+    assert tall_src.connect() is True
+    ve = ValidationEngine()
+    cfg_map = {c.channel_id: c for c in tall_src.channel_configs}
+    for r in tall_src._rows:
+        ve.validate_record(r, cfg_map.get(r.channel_id))
+    assert ve.total_ingested == 50
+    assert ve.total_defective == 0

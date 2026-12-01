@@ -553,7 +553,25 @@ class TelemetryIngestionWizardDialog(QDialog):
             self._refresh_preview_and_mapping()
         except Exception as exc:
             logger.exception("Failed to analyze file: %s", exc)
-            QMessageBox.critical(self, "Analysis Failed", f"Could not inspect telemetry file:\n{exc}")
+            self._set_wizard_rejection_state(str(exc))
+            if not getattr(self, "_suppress_dialogs_for_test", False):
+                QMessageBox.critical(self, "File Rejected", f"Could not inspect telemetry file:\n{exc}")
+
+    def _set_wizard_rejection_state(self, error_msg: str) -> None:
+        """Disables confirmation, clears stale tables, and shows a red rejection banner."""
+        self.preview_obj = None
+        self.btn_confirm.setEnabled(False)
+        self.btn_confirm.setToolTip(f"Blocked: {error_msg}")
+        self.tbl_mapping.setRowCount(0)
+        self.tbl_preview.setRowCount(0)
+        self.tbl_preview.setColumnCount(0)
+        self.lbl_badge_rows.setText("Est. Rows: Rejected")
+        self.lbl_advisory.setStyleSheet(
+            "background-color: #450a0a; border: 1px solid #ef4444; border-radius: 2px; "
+            "color: #fecaca; padding: 6px 10px; font-weight: 600;"
+        )
+        self.lbl_advisory.setText(f"✕ FILE REJECTED: {error_msg}")
+        self.lbl_advisory.setVisible(True)
 
     def _reanalyze_from_ui(self) -> None:
         """Re-analyzes file using operator overrides from UI widgets."""
@@ -574,7 +592,8 @@ class TelemetryIngestionWizardDialog(QDialog):
             self.format_profile = profile
             self._refresh_preview_and_mapping()
         except Exception as exc:
-            logger.warning("Re-analysis warning: %s", exc)
+            logger.warning("Re-analysis failed: %s", exc)
+            self._set_wizard_rejection_state(str(exc))
 
     def _refresh_preview_and_mapping(self) -> None:
         """Generates 10-row preview and populates mapping table."""
@@ -605,12 +624,27 @@ class TelemetryIngestionWizardDialog(QDialog):
         else:
             self.lbl_preamble.setVisible(False)
 
-        # Advisory / Nyquist banner
-        if preview_obj.validation_warnings:
+        # Advisory / Rejection banner
+        if not preview_obj.is_valid:
+            reasons = " • ".join(preview_obj.validation_warnings) if preview_obj.validation_warnings else "No valid numeric telemetry samples found."
+            self.lbl_advisory.setStyleSheet(
+                "background-color: #450a0a; border: 1px solid #ef4444; border-radius: 2px; "
+                "color: #fecaca; padding: 6px 10px; font-weight: 600;"
+            )
+            self.lbl_advisory.setText(f"✕ FILE REJECTED — CANNOT IMPORT: {reasons}")
+            self.lbl_advisory.setVisible(True)
+            self.btn_confirm.setToolTip(f"Blocked: {reasons}")
+        elif preview_obj.validation_warnings:
+            self.lbl_advisory.setStyleSheet(
+                "background-color: #272115; border: 1px solid #d97706; border-radius: 2px; "
+                "color: #fde68a; padding: 6px 10px;"
+            )
             self.lbl_advisory.setText(" • " + " • ".join(preview_obj.validation_warnings))
             self.lbl_advisory.setVisible(True)
+            self.btn_confirm.setToolTip("")
         else:
             self.lbl_advisory.setVisible(False)
+            self.btn_confirm.setToolTip("")
 
         # Populate Mapping Table
         self._populate_mapping_table()
@@ -618,7 +652,7 @@ class TelemetryIngestionWizardDialog(QDialog):
         # Populate Preview Table
         self._populate_preview_table()
 
-        self.btn_confirm.setEnabled(preview_obj.is_valid or len(self.format_profile.cleaned_headers) > 0)
+        self.btn_confirm.setEnabled(preview_obj.is_valid)
 
     def _populate_mapping_table(self) -> None:
         """Fills the column-to-channel mapping table."""

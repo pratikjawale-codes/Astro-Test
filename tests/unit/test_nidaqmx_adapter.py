@@ -517,3 +517,274 @@ def test_nidaqmx_strict_read_only_safety_boundary():
     # Verify Protocol compliance
     adapter = NIDaqmxAdapter(backend=MockDaqmxBackend())
     assert isinstance(adapter, AcquisitionAdapter)
+
+
+# ==============================================================================
+# 10. PhysicalDaqmxBackend Driver Contract, Anti-Double-Scale & Edge Cases
+# ==============================================================================
+
+def test_physical_daqmx_backend_chassis_discovery_and_scaling(monkeypatch):
+    """Verify PhysicalDaqmxBackend against mocked nidaqmx 1.7 driver/Task objects."""
+    import nidaqmx
+    import nidaqmx.system
+    import nidaqmx.constants as daq_const
+
+    class _FakeChan:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+    class _FakeDev:
+        def __init__(
+            self,
+            name: str,
+            product_type: str,
+            bus_type,
+            ai_chans: list[str] | None = None,
+            children: list | None = None,
+            slot_num: int = 0,
+            is_simulated: bool = False,
+        ) -> None:
+            self.name = name
+            self.product_type = product_type
+            self.bus_type = bus_type
+            self.ai_physical_chans = [_FakeChan(c) for c in (ai_chans or [])]
+            self.chassis_module_devices = children or []
+            self.compact_daq_slot_num = slot_num
+            self.is_simulated = is_simulated
+            self.dev_serial_num = 123456
+            self.ai_max_multi_chan_rate = 51200.0
+
+    mod1 = _FakeDev("cDAQ1Mod1", "NI 9205", daq_const.BusType.COMPACT_DAQ, ["cDAQ1Mod1/ai0"], slot_num=1)
+    mod2 = _FakeDev("cDAQ1Mod2", "NI 9213", daq_const.BusType.COMPACT_DAQ, ["cDAQ1Mod2/ai0"], slot_num=2)
+    mod3 = _FakeDev("cDAQ1Mod3", "NI 9237", daq_const.BusType.COMPACT_DAQ, ["cDAQ1Mod3/ai0"], slot_num=3)
+    mod4 = _FakeDev("cDAQ1Mod4", "NI 9216", daq_const.BusType.COMPACT_DAQ, ["cDAQ1Mod4/ai0"], slot_num=4)
+    mod5 = _FakeDev("cDAQ1Mod5", "NI 9234", daq_const.BusType.COMPACT_DAQ, ["cDAQ1Mod5/ai0"], slot_num=5)
+    chassis = _FakeDev(
+        "cDAQ1",
+        "cDAQ-9189",
+        daq_const.BusType.COMPACT_DAQ,
+        ai_chans=[],
+        children=[mod1, mod2, mod3, mod4, mod5],
+    )
+
+    class _FakeSys:
+        driver_version = "24.8.0"
+        devices = [chassis, mod1, mod2, mod3, mod4, mod5]
+
+    recorded_calls: dict[str, dict] = {}
+    task_lifecycle = {"started": 0, "stopped": 0, "closed": 0}
+
+    class _FakeAIChan:
+        def __init__(self) -> None:
+            self.ai_coupling = None
+
+    class _FakeAICollection:
+        def __init__(self) -> None:
+            self._items: list[_FakeAIChan] = []
+
+        def add_ai_voltage_chan(self, phys: str, **kw):
+            recorded_calls[phys] = {"fn": "voltage", **kw}
+            ch = _FakeAIChan()
+            self._items.append(ch)
+            return ch
+
+        def add_ai_thrmcpl_chan(self, phys: str, **kw):
+            recorded_calls[phys] = {"fn": "thrmcpl", **kw}
+            ch = _FakeAIChan()
+            self._items.append(ch)
+            return ch
+
+        def add_ai_strain_gage_chan(self, phys: str, **kw):
+            recorded_calls[phys] = {"fn": "strain", **kw}
+            ch = _FakeAIChan()
+            self._items.append(ch)
+            return ch
+
+        def add_ai_rtd_chan(self, phys: str, **kw):
+            recorded_calls[phys] = {"fn": "rtd", **kw}
+            ch = _FakeAIChan()
+            self._items.append(ch)
+            return ch
+
+        def add_ai_accel_chan(self, phys: str, **kw):
+            recorded_calls[phys] = {"fn": "accel", **kw}
+            ch = _FakeAIChan()
+            self._items.append(ch)
+            return ch
+
+        def __getitem__(self, idx):
+            return self._items[idx]
+
+    class _FakeTiming:
+        def cfg_samp_clk_timing(self, **kw) -> None:
+            recorded_calls["timing"] = kw
+
+    class _FakeTask:
+        def __init__(self, name: str = "") -> None:
+            self.name = name
+            self.ai_channels = _FakeAICollection()
+            self.timing = _FakeTiming()
+
+        def start(self) -> None:
+            task_lifecycle["started"] += 1
+
+        def read(self, number_of_samples_per_channel: int = 1, timeout: float = 1.0):
+            # Physical NI-DAQmx returns Volts for 9205, °C for 9213, strain for 9237, °C for 9216, g for 9234
+            return [
+                [2.5] * number_of_samples_per_channel,      # 9205 Voltage (V)
+                [450.0] * number_of_samples_per_channel,    # 9213 Thermocouple (degC)
+                [0.0012] * number_of_samples_per_channel,   # 9237 Strain (strain)
+                [-180.0] * number_of_samples_per_channel,   # 9216 RTD (degC)
+                [2.5] * number_of_samples_per_channel,      # 9234 IEPE (g)
+            ]
+
+        def stop(self) -> None:
+            task_lifecycle["stopped"] += 1
+
+        def close(self) -> None:
+            task_lifecycle["closed"] += 1
+
+    monkeypatch.setattr(nidaqmx.system.System, "local", staticmethod(lambda: _FakeSys()))
+    monkeypatch.setattr(nidaqmx, "Task", _FakeTask)
+
+    phys_backend = PhysicalDaqmxBackend()
+    assert phys_backend.is_driver_available() is True
+
+    devs = phys_backend.enumerate_devices()
+    assert len(devs) == 1
+    assert devs[0].device_id == "cDAQ1"
+    assert devs[0].transport == HardwareTransport.ETHERNET
+    assert devs[0].available_channels == [
+        "cDAQ1Mod1/ai0",
+        "cDAQ1Mod2/ai0",
+        "cDAQ1Mod3/ai0",
+        "cDAQ1Mod4/ai0",
+        "cDAQ1Mod5/ai0",
+    ]
+
+    adapter = NIDaqmxAdapter(backend=phys_backend)
+    diag = adapter.diagnostics()
+    assert diag.eligible_for_physical_acquisition is True
+    assert diag.device_identity_verified is True
+
+    source = NIDaqmxSource(adapter=adapter, sample_rate_hz=1000.0, samples_per_chunk=25)
+    assert source.connect() is True
+    assert len(source.channel_configs) == 5
+
+    # Check exact verified nidaqmx API kwargs and buffer sizing
+    assert recorded_calls["cDAQ1Mod3/ai0"]["strain_config"] == daq_const.StrainGageBridgeType.FULL_BRIDGE_I
+    assert recorded_calls["cDAQ1Mod3/ai0"]["units"] == daq_const.StrainUnits.STRAIN
+    assert recorded_calls["cDAQ1Mod4/ai0"]["r_0"] == 100.0
+    assert recorded_calls["cDAQ1Mod4/ai0"]["current_excit_source"] == daq_const.ExcitationSource.INTERNAL
+    assert recorded_calls["cDAQ1Mod2/ai0"]["units"] == daq_const.TemperatureUnits.DEG_C
+    assert recorded_calls["cDAQ1Mod5/ai0"]["units"] == daq_const.AccelUnits.G
+    assert recorded_calls["cDAQ1Mod5/ai0"]["sensitivity_units"] == daq_const.AccelSensitivityUnits.MILLIVOLTS_PER_G
+    assert recorded_calls["timing"]["samps_per_chan"] >= 10000
+
+    # Configure custom scaling on 9205 and verify zero double-conversion/burnout on physical read
+    custom_ch0 = {
+        "physical_channel": "cDAQ1Mod1/ai0",
+        "channel_id": "CH-001",
+        "sensor_id": "PT-01",
+        "module_model": CSeriesModuleModel.NI_9205.value,
+        "module_slot": 1,
+        "signal_label": "Chamber Pressure",
+        "canonical_quantity": "Pressure",
+        "engineering_unit": "kPa",
+        "config": {"scaling_polynomial": [0.0, 2000.0]},
+    }
+    custom_cfg = InputConfiguration(
+        sample_rate_hz=1000.0,
+        samples_per_channel=10,
+        channels=[custom_ch0, *(c.model_dump() for c in adapter._channels[1:])],
+    )
+    adapter.configure_input_channels(custom_cfg)
+    assert task_lifecycle["closed"] == 1  # Prior task cleanly closed on reconfigure!
+
+    adapter.start_acquisition()
+    recs = adapter.read_multi_channel_records(timeout_s=1.0)
+    assert len(recs) == 5
+    by_id = {ch.channel_id: vals for ch, vals, _ in recs}
+    assert np.allclose(by_id["CH-001"], 5000.0)   # 2.5V * 2000 kPa/V
+    assert np.allclose(by_id["CH-002"], 450.0)    # degC preserved, NOT NaN burnout!
+    assert np.allclose(by_id["CH-003"], 0.0012)   # strain preserved, NOT double-converted!
+    assert np.allclose(by_id["CH-004"], -180.0)   # RTD degC preserved!
+    assert np.allclose(by_id["CH-005"], 2.5)      # IEPE g preserved!
+
+    adapter.disconnect()
+    assert task_lifecycle["closed"] == 2
+
+
+def test_physical_daqmx_single_channel_1d_read_and_multi_run_sequence_reset(monkeypatch):
+    """Verify 1-channel 1D task.read() reshaping and NIDaqmxSource sequence reset across runs."""
+    import nidaqmx
+    import nidaqmx.system
+    import nidaqmx.constants as daq_const
+
+    class _FakeChan:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+    class _FakeDev:
+        name = "Dev1"
+        product_type = "USB-6343"
+        bus_type = daq_const.BusType.USB
+        ai_physical_chans = [_FakeChan("Dev1/ai0")]
+        chassis_module_devices = []
+        is_simulated = False
+        dev_serial_num = 999
+        ai_max_multi_chan_rate = 500000.0
+
+    class _FakeSys:
+        driver_version = "24.8.0"
+        devices = [_FakeDev()]
+
+    class _FakeAICollection:
+        def add_ai_voltage_chan(self, phys: str, **kw):
+            return None
+
+    class _FakeTiming:
+        def cfg_samp_clk_timing(self, **kw) -> None:
+            return None
+
+    class _FakeTask:
+        def __init__(self, name: str = "") -> None:
+            self.ai_channels = _FakeAICollection()
+            self.timing = _FakeTiming()
+
+        def start(self) -> None:
+            return None
+
+        def read(self, number_of_samples_per_channel: int = 1, timeout: float = 1.0):
+            # nidaqmx returns a flat 1D list when task has exactly 1 channel
+            return [1.25] * number_of_samples_per_channel
+
+        def stop(self) -> None:
+            return None
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(nidaqmx.system.System, "local", staticmethod(lambda: _FakeSys()))
+    monkeypatch.setattr(nidaqmx, "Task", _FakeTask)
+
+    adapter = NIDaqmxAdapter(backend=PhysicalDaqmxBackend())
+    source = NIDaqmxSource(adapter=adapter, sample_rate_hz=1000.0, samples_per_chunk=4)
+    assert source.connect() is True
+    assert adapter._connected_device_id == "Dev1"
+
+    run1_records: list[MeasurementRecord] = []
+    source.start_stream(callback=lambda r: run1_records.append(r))
+    time.sleep(0.05)
+    source.stop_stream()
+    assert len(run1_records) >= 4
+    assert run1_records[0].sequence_number == 0
+
+    run2_records: list[MeasurementRecord] = []
+    source.start_stream(callback=lambda r: run2_records.append(r))
+    time.sleep(0.05)
+    source.stop_stream()
+    assert len(run2_records) >= 4
+    assert run2_records[0].sequence_number == 0
+
+    source.disconnect()

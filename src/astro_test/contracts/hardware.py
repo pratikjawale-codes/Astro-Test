@@ -138,6 +138,18 @@ class InputConfiguration(BaseModel):
     samples_per_channel: int = Field(default=100, gt=0, description="Chunk block read size")
     channels: list[dict[str, Any]] = Field(default_factory=list, description="List of channel configuration dictionaries")
     clock_source: str = Field(default="OnboardClock", description="Sampling clock source")
+    reference_clock_source: str | None = Field(
+        default=None,
+        description="Optional hardware Reference Clock terminal (e.g. '/cDAQ1/PFI0', 'PXI_Clk10')",
+    )
+    reference_clock_rate_hz: float | None = Field(
+        default=None,
+        description="Optional hardware Reference Clock frequency in Hz (e.g. 10e6)",
+    )
+    enable_hardware_timestamps: bool = Field(
+        default=True,
+        description="Enable NI-DAQmx first_samp_timestamp_val hardware timescale when supported",
+    )
     continuous: bool = Field(default=True, description="True for continuous streaming, False for finite")
 
 

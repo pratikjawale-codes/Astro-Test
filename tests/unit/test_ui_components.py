@@ -3,7 +3,6 @@
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-import pytest
 from PySide6.QtWidgets import QApplication
 
 from astro_test.contracts.quality_status import QualityStatus
@@ -288,4 +287,31 @@ def test_admin_audit_view_filtering_and_diagnostics(qapp: QApplication, tmp_path
 
     view.close()
     mgr.close()
+
+
+def test_no_prefilled_author_or_example_inputs(qapp: QApplication):
+    """Verify run label, operator, annotator, and reviewer fields start empty with placeholders."""
+    from astro_test.ui.views.reports_view import ReportsView
+    from astro_test.ui.views.workflows_view import WorkflowsView
+
+    runs_view = TestRunsView()
+    assert runs_view.txt_run_name.text() == ""
+    assert runs_view.txt_run_name.placeholderText() != ""
+    assert runs_view.txt_operator.text() == ""
+    assert runs_view.txt_operator.placeholderText() != ""
+    assert runs_view.txt_annot_author.text() == ""
+    assert runs_view.txt_annot_author.placeholderText() != ""
+    runs_view.close()
+
+    reports_view = ReportsView()
+    assert reports_view.txt_operator.text() == ""
+    assert reports_view.txt_operator.placeholderText() != ""
+    assert reports_view.txt_title.text() == ""
+    assert reports_view.txt_title.placeholderText() != ""
+    reports_view.close()
+
+    wf_view = WorkflowsView()
+    assert wf_view.txt_reviewer_name.text() == ""
+    assert wf_view.txt_reviewer_name.placeholderText() != ""
+    wf_view.close()
 

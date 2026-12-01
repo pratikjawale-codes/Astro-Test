@@ -306,3 +306,191 @@ def test_csv_replay_source_wide_streaming(wide_csv_comma: Path):
 
     assert len(emitted) == 12
     assert {r.channel_id for r in emitted} == {"Chamber_Pressure", "Injector_Temp", "Vibration"}
+
+
+# ============================================================================
+# 6. Silent File Failure Prevention Regression Tests (Task 2)
+# ============================================================================
+
+def test_decimal_comma_files_parse_values_not_zeros(temp_csv_dir: Path):
+    """Verify decimal-comma CSVs (semicolon and quoted-comma) parse true floats instead of zeros."""
+    semi_comma = temp_csv_dir / "eu_semi.csv"
+    semi_comma.write_text(
+        "Time;PT_101;TC_101\n"
+        "0,00;50,25;280,5\n"
+        "0,01;51,75;281,0\n",
+        encoding="utf-8",
+    )
+    prof = CsvImporter.detect_format(semi_comma)
+    assert prof.delimiter == ";"
+    assert prof.decimal_separator == ","
+    assert prof.estimated_sample_rate_hz == pytest.approx(100.0)
+
+    preview = CsvImporter.preview(semi_comma, profile=prof)
+    assert preview.is_valid is True
+
+    records, _, loss = CsvImporter.unpivot_wide_csv(semi_comma, profile=prof)
+    assert loss.is_lossless is True
+    assert [r.engineering_value for r in records] == pytest.approx([50.25, 280.5, 51.75, 281.0])
+
+    quoted_comma = temp_csv_dir / "eu_quoted.csv"
+    quoted_comma.write_text(
+        '"Time","PT_101","TC_101"\n'
+        '"0,00","42,1","19,8"\n'
+        '"0,02","43,6","20,4"\n',
+        encoding="utf-8",
+    )
+    prof_q = CsvImporter.detect_format(quoted_comma)
+    assert prof_q.delimiter == ","
+    assert prof_q.decimal_separator == ","
+    recs_q, _, loss_q = CsvImporter.unpivot_wide_csv(quoted_comma, profile=prof_q)
+    assert loss_q.is_lossless is True
+    assert [r.engineering_value for r in recs_q] == pytest.approx([42.1, 19.8, 43.6, 20.4])
+
+
+def test_unparseable_or_decimal_mismatch_rejected_not_silent_valid(temp_csv_dir: Path):
+    """Verify files that would fail numeric parsing / split decimal commas are rejected instead of passing."""
+    bad_split = temp_csv_dir / "unquoted_decimal_comma.csv"
+    bad_split.write_text(
+        "Time,PT_101\n"
+        "0,00,50,25\n"
+        "0,01,51,75\n",
+        encoding="utf-8",
+    )
+    assert CsvImporter.preview(bad_split).is_valid is False
+    info = CsvReplaySource.inspect_csv(bad_split)
+    assert info["valid"] is False
+    assert info["error"]
+
+    forced_wrong_decimal = temp_csv_dir / "eu_semi_garbage.csv"
+    forced_wrong_decimal.write_text(
+        "Time;PT_101\n"
+        "0.0;bad_val\n"
+        "0.1;still_bad\n",
+        encoding="utf-8",
+    )
+    assert CsvImporter.preview(forced_wrong_decimal).is_valid is False
+    assert CsvReplaySource.inspect_csv(forced_wrong_decimal)["valid"] is False
+    assert CsvReplaySource(forced_wrong_decimal).connect() is False
+
+
+def test_epoch_millisecond_timestamps_no_crash(temp_csv_dir: Path):
+    """Verify Unix epoch-ms and relative-ms timestamps convert cleanly without timedelta overflow."""
+    epoch_ms = temp_csv_dir / "epoch_ms.csv"
+    epoch_ms.write_text(
+        "timestamp,PT_101,TC_101\n"
+        "1700000000000,45.2,300.0\n"
+        "1700000000010,45.6,300.5\n"
+        "1700000000020,46.0,301.0\n",
+        encoding="utf-8",
+    )
+    prof = CsvImporter.detect_format(epoch_ms)
+    assert prof.time_is_epoch is True
+    assert prof.time_scale_to_seconds == pytest.approx(1e-3)
+    assert prof.estimated_sample_rate_hz == pytest.approx(100.0)
+
+    records, _, loss = CsvImporter.unpivot_wide_csv(epoch_ms, profile=prof)
+    assert loss.is_lossless is True
+    assert records[0].source_timestamp == datetime(2023, 11, 14, 22, 13, 20, tzinfo=timezone.utc)
+    dt = (records[-1].source_timestamp - records[0].source_timestamp).total_seconds()
+    assert dt == pytest.approx(0.02, abs=1e-6)
+
+
+def test_general_long_format_csv_ingestion(temp_csv_dir: Path):
+    """Verify flexible long-format CSVs (timestamp, channel, value, unit) load accurately."""
+    long_csv = temp_csv_dir / "long_daq.csv"
+    long_csv.write_text(
+        "timestamp;channel;value;unit\n"
+        "1700000000000;PT_CHAMBER;45,2;bar\n"
+        "1700000000000;TC_NOZZLE;310,5;degC\n"
+        "1700000000010;PT_CHAMBER;45,8;bar\n"
+        "1700000000010;TC_NOZZLE;311,0;degC\n",
+        encoding="utf-8",
+    )
+    prof = CsvImporter.detect_format(long_csv)
+    assert prof.is_wide is False
+    assert prof.delimiter == ";"
+    assert prof.decimal_separator == ","
+    assert prof.estimated_sample_rate_hz == pytest.approx(100.0)
+
+    info = CsvReplaySource.inspect_csv(long_csv)
+    assert info["valid"] is True
+    assert info["is_wide"] is False
+    assert info["channels"] == ["PT_CHAMBER", "TC_NOZZLE"]
+
+    src = CsvReplaySource(long_csv)
+    assert src.connect() is True
+    assert len(src.channel_configs) == 2
+    assert src.row_count == 4
+
+    emitted: list[MeasurementRecord] = []
+    src.start_stream(callback=emitted.append)
+    import time
+    time.sleep(0.1)
+    src.stop_stream()
+    src.disconnect()
+    assert [(r.channel_id, r.engineering_value, r.engineering_unit) for r in emitted] == [
+        ("PT_CHAMBER", 45.2, "bar"),
+        ("TC_NOZZLE", 310.5, "degC"),
+        ("PT_CHAMBER", 45.8, "bar"),
+        ("TC_NOZZLE", 311.0, "degC"),
+    ]
+
+
+def test_missing_time_column_preserves_all_sensors(temp_csv_dir: Path):
+    """Verify CSVs without a timestamp column keep column 0 and use synthetic timestamps."""
+    timeless = temp_csv_dir / "timeless_generic.csv"
+    timeless.write_text(
+        "LoadCell_Main,Strain_Gauge_1,Voltage_Rail\n"
+        "120.5,450.2,24.1\n"
+        "125.0,455.8,24.0\n"
+        "118.2,448.0,24.1\n",
+        encoding="utf-8",
+    )
+    prof = CsvImporter.detect_format(timeless)
+    assert prof.is_synthetic_timestamp is True
+    assert prof.timestamp_column == "SYNTHETIC_TIME"
+    assert prof.channel_columns == ["LoadCell_Main", "Strain_Gauge_1", "Voltage_Rail"]
+
+    records, configs, _ = CsvImporter.unpivot_wide_csv(timeless, profile=prof)
+    assert len(configs) == 3
+    assert len(records) == 9
+    assert [r.engineering_value for r in records if r.channel_id == "LoadCell_Main"] == pytest.approx([120.5, 125.0, 118.2])
+
+
+def test_bad_binary_html_all_nan_and_late_corrupt_files_rejected(temp_csv_dir: Path):
+    """Verify binary blobs, HTML pages, all-NaN files, and corruption past row 100 are rejected with clear errors."""
+    # 1. Binary blob disguised as .csv
+    bin_csv = temp_csv_dir / "fake_excel.csv"
+    bin_csv.write_bytes(b"PK\x03\x04\x14\x00\x00\x00binary_payload_here")
+    with pytest.raises(ValueError, match="binary or compressed"):
+        CsvImporter.detect_format(bin_csv)
+    info_bin = CsvReplaySource.inspect_csv(bin_csv)
+    assert info_bin["valid"] is False
+    assert "binary" in info_bin["error"].lower()
+    src_bin = CsvReplaySource(bin_csv)
+    assert src_bin.connect() is False
+    assert src_bin.last_error and "binary" in src_bin.last_error.lower()
+
+    # 2. HTML page disguised as .csv
+    html_csv = temp_csv_dir / "error_page.csv"
+    html_csv.write_text("<!DOCTYPE html><html><body>404 Not Found</body></html>", encoding="utf-8")
+    with pytest.raises(ValueError, match="HTML/XML"):
+        CsvImporter.detect_format(html_csv)
+    assert CsvReplaySource.inspect_csv(html_csv)["valid"] is False
+
+    # 3. All-NaN / all-empty data CSV
+    all_nan_csv = temp_csv_dir / "all_nan.csv"
+    all_nan_csv.write_text("time_s,PT_101,TC_101\n0.0,NaN,\n0.1,NULL,NA\n", encoding="utf-8")
+    prev_nan = CsvImporter.preview(all_nan_csv)
+    assert prev_nan.is_valid is False
+    assert any("No valid finite numeric samples" in w for w in prev_nan.validation_warnings)
+
+    # 4. Corruption after row 100 (previously skipped by 100-row cap)
+    late_bad = temp_csv_dir / "late_corrupt.csv"
+    lines = ["time_s,PT_101"] + [f"{i * 0.01:.2f},{100.0 + i:.1f}" for i in range(120)]
+    lines.append("1.20,corrupt_text")
+    late_bad.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    prev_late = CsvImporter.preview(late_bad)
+    assert prev_late.is_valid is False
+    assert any("Row 121" in w and "invalid number" in w for w in prev_late.validation_warnings)

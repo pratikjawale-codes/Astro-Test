@@ -208,3 +208,43 @@ def test_ingestion_wizard_with_external_datasets(qapp: QApplication, tmp_path: P
         assert len(res["format_profile"].channel_columns) >= expected_cols - 2
 
         dlg.close()
+
+
+def test_wizard_and_setup_view_reject_bad_files_and_clear_stale_state(qapp: QApplication, tmp_path: Path):
+    """Verify TelemetryIngestionWizardDialog and AcquisitionSetupView reset stale Pass states and show rejection banners."""
+    from astro_test.ui.views.acquisition_setup_view import AcquisitionSetupView
+
+    good_csv = tmp_path / "good.csv"
+    good_csv.write_text("time_s,PT_101\n0.0,101.3\n0.1,102.5\n", encoding="utf-8")
+    bad_csv = tmp_path / "bad.csv"
+    bad_csv.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+
+    dlg = TelemetryIngestionWizardDialog(initial_file_path=str(good_csv))
+    dlg._suppress_dialogs_for_test = True
+    assert dlg.btn_confirm.isEnabled() is True
+
+    # Switching from a valid file to a corrupted binary file must immediately disable Confirm & clear tables
+    dlg.txt_file_path.setText(str(bad_csv))
+    assert dlg.btn_confirm.isEnabled() is False
+    assert dlg.tbl_mapping.rowCount() == 0
+    assert dlg.tbl_preview.rowCount() == 0
+    assert not dlg.lbl_advisory.isHidden()
+    assert "REJECTED" in dlg.lbl_advisory.text()
+    dlg.close()
+
+    # Verify AcquisitionSetupView resets old Pass badges and exposes clear error when inspecting/activating bad CSV
+    setup = AcquisitionSetupView()
+    setup.csv_path_input.setText(str(good_csv))
+    setup._on_inspect_csv()
+    assert "Pass" in setup.lbl_rows.text()
+
+    setup.csv_path_input.setText(str(bad_csv))
+    setup._on_inspect_csv()
+    assert "Validation Error" in setup.lbl_hash.text()
+    assert "Pass" not in setup.lbl_rows.text()
+    assert "Validation Failed" in setup.lbl_rows.text()
+    assert not setup.lbl_csv_warnings.isHidden()
+
+    setup._on_activate_csv_source()
+    assert "Rejected" in setup.lbl_active_source_status.text()
+    setup.close()

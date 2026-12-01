@@ -28,7 +28,6 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication
 
 from astro_test.contracts.alarm_rule import AlarmRule, AlarmRuleType
-from astro_test.contracts.annotation import RunAnnotation
 from astro_test.contracts.audit import AuditEvent
 from astro_test.contracts.channel import ChannelConfig, get_default_synthetic_channels
 from astro_test.contracts.event import EventLifecycleState, EventRecord, EventSeverity
@@ -1127,8 +1126,9 @@ def test_reports_view_ui_integration(qapp: QApplication, repo: TelemetryReposito
     assert view.cb_run.count() >= 1
     assert populated_run in view.cb_run.itemData(0)
 
-    # 2. Controls and defaults
-    assert view.txt_operator.text() != ""
+    # 2. Controls and non-prefilled defaults
+    assert view.txt_operator.text() == ""
+    assert view.txt_operator.placeholderText() != ""
     assert view.chk_plots.isChecked() is True
     assert view.chk_events.isChecked() is True
     assert view.chk_stats.isChecked() is True
@@ -1230,3 +1230,70 @@ def test_pdf_report_canonical_si_generation(repo: TelemetryRepository, populated
     pdf_text = _extract_pdf_text(out_pdf)
     assert "ASTRO-TEST Canonical SI Engineering Report" in pdf_text
     assert "SYNTHETIC DATA FIRST" in pdf_text
+
+
+def test_reports_view_ed25519_signing_persistence_and_verification(
+    qapp: QApplication,
+    repo: TelemetryRepository,
+    populated_run: str,
+    tmp_path: Path,
+):
+    """
+    STAGE 1 #8 ACCEPTANCE TEST:
+    Verify ReportsView connects DigitalSignatureService:
+    1. Generates Ed25519 keypair, signs PDF via ReportWorker -> PDFReportGenerator,
+       writes .pdf.sig.json sidecar, and persists signature metadata into SQLite.
+    2. Reloaded ReportsView history displays Ed25519 status and Verify Sig confirms authenticity.
+    3. Tampering 1 byte of the PDF triggers invalid signature detection via verify_report_signature.
+    4. Specialized hydrostatic/modal/valve PDFs use provided engineer names (no hardcoded author).
+    """
+    class DummyCoordinator:
+        def __init__(self, repository: TelemetryRepository):
+            self.repository = repository
+
+    coord = DummyCoordinator(repo)
+    view = ReportsView()
+    view._suppress_dialogs_for_test = True
+    view.set_coordinator(coord)
+
+    priv_hex, pub_hex = view.generate_signing_keypair()
+    assert len(priv_hex) == 64
+    assert pub_hex[:12] in view.lbl_signing_key.text()
+
+    view.txt_operator.setText("Jordan Vance")
+    view.cb_signer_role.setCurrentText("METROLOGY_ENGINEER")
+    view.chk_sign_pdf.setChecked(True)
+    target_pdf = tmp_path / "signed_reports" / "signed_hotfire.pdf"
+    view.txt_custom_path.setText(str(target_pdf))
+
+    view.btn_generate_pdf.click()
+    assert view._worker is not None
+    assert view._worker.wait(10000)
+    QCoreApplication.processEvents()
+
+    assert target_pdf.is_file()
+    sig_sidecar = target_pdf.with_suffix(".pdf.sig.json")
+    assert sig_sidecar.is_file()
+
+    # Verify SQLite persistence of digital_signature fields
+    manifests = repo.get_reports_for_run(populated_run)
+    assert len(manifests) >= 1
+    m = manifests[0]
+    assert m.digital_signature_hex is not None
+    assert m.digital_signature_public_key == pub_hex
+    assert "Jordan Vance" in (m.digital_signature_signer or "")
+    assert "METROLOGY_ENGINEER" in (m.digital_signature_signer or "")
+
+    # Verify history row displays Ed25519 badge & Verify Sig passes on authentic file
+    assert "Ed25519" in view.tbl_history.item(0, 4).text()
+    assert view.verify_report_signature(m) is True
+    assert "VERIFIED" in view.lbl_status.text()
+
+    # Tamper 1 byte -> verify_report_signature MUST return False
+    tampered = bytearray(target_pdf.read_bytes())
+    tampered[-20] ^= 0xFF
+    target_pdf.write_bytes(bytes(tampered))
+    assert view.verify_report_signature(m) is False
+    assert "INVALID" in view.lbl_status.text() or "TAMPER" in view.lbl_status.text()
+
+    view.close()

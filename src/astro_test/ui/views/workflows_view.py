@@ -239,7 +239,8 @@ class WorkflowsView(QWidget):
         rev_name_lbl.setStyleSheet("color: #898989; font-size: 11px; min-width: 80px;")
         rev_name_row.addWidget(rev_name_lbl)
 
-        self.txt_reviewer_name = QLineEdit("Lead Test Director")
+        self.txt_reviewer_name = QLineEdit()
+        self.txt_reviewer_name.setPlaceholderText("Enter reviewer / operator name...")
         self.txt_reviewer_name.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px 8px; font-weight: 600;")
         rev_name_row.addWidget(self.txt_reviewer_name, 1)
         rev_layout.addLayout(rev_name_row)

@@ -95,6 +95,12 @@ class IngestionPipeline:
             logger.error("Failed to connect source '%s'", self.source.source_id)
             return False
 
+        raw_cfgs = getattr(self.source, "channel_configs", None)
+        if raw_cfgs:
+            iter_cfgs = raw_cfgs.values() if isinstance(raw_cfgs, dict) else raw_cfgs
+            for ch_cfg in iter_cfgs:
+                self.channels.setdefault(ch_cfg.channel_id, ch_cfg)
+
         self.source.start_stream(self._on_raw_record_received)
         logger.info("IngestionPipeline started for source '%s'.", self.source.source_id)
         return True
@@ -171,8 +177,10 @@ class IngestionPipeline:
         # Direct High-Rate Binary Streaming Decoupling (GAP-07)
         if self._direct_stream_sink and getattr(self._direct_stream_sink, "is_active", False):
             chan_rate = chan_cfg.expected_rate_hz if chan_cfg else None
-            if self._direct_stream_sink.is_high_rate(validated_record.channel_id, chan_rate):
-                self._direct_stream_sink.append_record(validated_record)
+            src_rate = getattr(self.source, "sample_rate_hz", None)
+            eff_rate = max(float(chan_rate or 0.0), float(src_rate or 0.0)) or None
+            if self._direct_stream_sink.is_high_rate(validated_record.channel_id, eff_rate):
+                self._direct_stream_sink.append_record(validated_record, sample_rate_hz=eff_rate)
                 return
 
         self._enqueue_validated_record(validated_record)

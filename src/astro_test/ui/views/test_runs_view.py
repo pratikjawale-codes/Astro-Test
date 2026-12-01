@@ -69,7 +69,8 @@ class TestRunsView(QWidget):
         # Run Name
         v1 = QVBoxLayout()
         v1.addWidget(QLabel("Run Label / Description:"))
-        self.txt_run_name = QLineEdit("Synthetic Test Run — Nominal")
+        self.txt_run_name = QLineEdit()
+        self.txt_run_name.setPlaceholderText("Enter run label...")
         self.txt_run_name.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25); padding: 6px; border-radius: 1px;")
         v1.addWidget(self.txt_run_name)
         form_layout.addLayout(v1, 2)
@@ -77,7 +78,8 @@ class TestRunsView(QWidget):
         # Operator Name
         v2 = QVBoxLayout()
         v2.addWidget(QLabel("Operator Name:"))
-        self.txt_operator = QLineEdit("Pratik Jawale")
+        self.txt_operator = QLineEdit()
+        self.txt_operator.setPlaceholderText("Enter operator name...")
         self.txt_operator.setStyleSheet("background-color: #0d0d0d; color: #ededed; border: 1px solid rgba(242, 242, 242, 0.25); padding: 6px; border-radius: 1px;")
         v2.addWidget(self.txt_operator)
         form_layout.addLayout(v2, 1)
@@ -239,7 +241,8 @@ class TestRunsView(QWidget):
         lbl_auth = QLabel("Author:")
         lbl_auth.setStyleSheet("color: #888888; font-size: 11px; font-weight: 600;")
         annot_input_layout.addWidget(lbl_auth)
-        self.txt_annot_author = QLineEdit("Pratik Jawale")
+        self.txt_annot_author = QLineEdit()
+        self.txt_annot_author.setPlaceholderText("Enter author name...")
         self.txt_annot_author.setMaximumWidth(140)
         self.txt_annot_author.setStyleSheet("background-color: #0d0d0d; color: #f2f2f2; border: 1px solid rgba(242, 242, 242, 0.18); border-radius: 1px; padding: 4px; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 11px;")
         annot_input_layout.addWidget(self.txt_annot_author)
@@ -420,7 +423,7 @@ class TestRunsView(QWidget):
             QMessageBox.critical(self, "Annotation Error", f"Failed to persist annotation: {exc}")
 
     def _on_submit_clicked(self) -> None:
-        name = self.txt_run_name.text().strip() or "Synthetic Run"
+        name = self.txt_run_name.text().strip() or "Test Run"
         operator = self.txt_operator.text().strip() or "Operator"
         seed = self.spin_seed.value()
         self.create_run_requested.emit(name, operator, seed)

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from astro_test.config.paths import resolve_resource_path
 from astro_test.ui.components.button_effects import install_button_click_effect
 from astro_test.ui.multi_monitor_manager import MultiMonitorManager
 from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
@@ -309,9 +310,9 @@ class MainWindow(QMainWindow):
         self.coordinator = coordinator or TelemetryCoordinator(parent=self)
 
         self.setStyleSheet(DARK_STYLESHEET)
-        icon_path = Path("assets/astro_test_icon.ico").resolve()
+        icon_path = resolve_resource_path("assets/astro_test_icon.ico")
         if not icon_path.exists():
-            icon_path = Path("assets/astro_test_icon.png").resolve()
+            icon_path = resolve_resource_path("assets/astro_test_icon.png")
         if icon_path.exists():
             self.setWindowIcon(QIcon(str(icon_path)))
         self._build_ui()
@@ -360,7 +361,7 @@ class MainWindow(QMainWindow):
         logo_layout.setSpacing(10)
 
         # Graphic Icon Badge
-        logo_icon_path = Path("assets/astro_test_icon.png").resolve()
+        logo_icon_path = resolve_resource_path("assets/astro_test_icon.png")
         if logo_icon_path.exists():
             lbl_icon = QLabel()
             pix = QPixmap(str(logo_icon_path)).scaled(
@@ -643,6 +644,12 @@ class MainWindow(QMainWindow):
         # 13. Acquisition Setup View binding (UI-02)
         self.view_acq_setup.set_coordinator(self.coordinator)
 
+        # 14. Live Clock Synchronisation Health updates
+        self.coordinator.clock_sync_updated.connect(
+            self.view_operations.update_clock_sync_status, Qt.ConnectionType.QueuedConnection
+        )
+        self.view_operations.update_clock_sync_status(self.coordinator.get_clock_sync_snapshot())
+
     def navigate_to_view(self, target_widget: QWidget) -> None:
         """Navigates to the specified target view widget safely."""
         for idx in range(self.views_stack.count()):
@@ -720,7 +727,7 @@ class MainWindow(QMainWindow):
         dlg.exec()
         self.view_sensor_registry.refresh_sensors_table()
 
-    def _on_start_run_requested(self, run_name: str = "Live Operations Run", operator: str = "Pratik Jawale") -> None:
+    def _on_start_run_requested(self, run_name: str = "Live Operations Run", operator: str = "Operator") -> None:
         try:
             self.coordinator.start_new_run(run_name, operator)
         except Exception as exc:

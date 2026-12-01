@@ -402,6 +402,10 @@ class ValveDiagnosticEngine:
         cls,
         report: ValveDiagnosticReport,
         output_path: Union[Path, str],
+        lead_engineer: str = "Assigned Test Engineer",
+        qa_inspector: str = "Assigned QA Reviewer",
+        signing_private_key_hex: str | None = None,
+        signer_role: str = "PROPULSION_SYSTEMS_ENGINEER",
     ) -> Path:
         """
         Compiles an official, publication-ready Valve Response Signature Diagnostic Sheet
@@ -619,11 +623,14 @@ class ValveDiagnosticEngine:
         story.append(Spacer(1, 15))
 
         # 8. Sign-Off Footer
+        from html import escape
+        sig_status = "Ed25519 Signed & Verified" if signing_private_key_hex else "Unsigned (SHA-256 Digest Only)"
+        doc_state = "SIGNED & ARCHIVED" if signing_private_key_hex else "DRAFT / PENDING SIGNATURE"
         signoff_data = [
-            [Paragraph("Quality Assurance Inspector: <b>ASTRO-TEST Certified Metrologist</b>", cell_style),
-             Paragraph("Lead Propulsion Systems Engineer: <b>Pratik Jawale</b>", cell_style)],
-            [Paragraph("Digital Verification Signature: <b>SHA-256 Verified</b>", cell_style),
-             Paragraph("Status: <b>FORMALLY SIGNED & ARCHIVED</b>", cell_style)],
+            [Paragraph(f"Quality Assurance Inspector: <b>{escape(qa_inspector)}</b>", cell_style),
+             Paragraph(f"Lead Propulsion Systems Engineer: <b>{escape(lead_engineer)}</b>", cell_style)],
+            [Paragraph(f"Digital Verification Signature: <b>{sig_status}</b>", cell_style),
+             Paragraph(f"Status: <b>{doc_state}</b>", cell_style)],
         ]
         t_sign = Table(signoff_data, colWidths=[270, 270])
         t_sign.setStyle(
@@ -637,4 +644,12 @@ class ValveDiagnosticEngine:
         story.append(t_sign)
 
         doc.build(story)
+        if signing_private_key_hex:
+            from astro_test.reporting.digital_signature import DigitalSignatureService
+            DigitalSignatureService.sign_pdf_file(
+                out_p,
+                private_key_hex=signing_private_key_hex,
+                signer_name=lead_engineer,
+                signer_role=signer_role,
+            )
         return out_p

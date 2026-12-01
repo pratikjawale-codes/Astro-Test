@@ -159,6 +159,7 @@ CREATE TABLE IF NOT EXISTS alarm_rules (
     threshold_value REAL NOT NULL,
     persistence_seconds REAL NOT NULL DEFAULT 0.0,
     hysteresis_value REAL NOT NULL DEFAULT 0.0,
+    window_seconds REAL NOT NULL DEFAULT 1.0,
     description TEXT,
     is_active INTEGER NOT NULL DEFAULT 1,
     is_synthetic INTEGER NOT NULL DEFAULT 1
@@ -261,6 +262,9 @@ CREATE TABLE IF NOT EXISTS reports (
     software_version TEXT NOT NULL DEFAULT '0.1.0',
     total_records INTEGER NOT NULL DEFAULT 0,
     is_synthetic INTEGER NOT NULL DEFAULT 1,
+    digital_signature_hex TEXT,
+    digital_signature_public_key TEXT,
+    digital_signature_signer TEXT,
     FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
 );
 

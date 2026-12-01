@@ -41,7 +41,7 @@ from astro_test.contracts.ml import (
     MLModelConfig,
     MLModelType,
 )
-from astro_test.ui.views.analysis_worker import AnalysisWorker
+from astro_test.ui.views.analysis_worker import AnalysisWorker, load_run_records_by_channel
 from astro_test.ui.views.ml_worker import MLEvaluationWorker
 from astro_test.ui.widgets.mission_playback_hud import MissionPlaybackHUDWidget
 
@@ -735,25 +735,22 @@ class RunAnalysisView(QWidget):
         else:
             sample_limit = None
 
-        if sync:
-            # Query channel list on caller thread for synchronous test mode
-            channels = self.coordinator.repository.get_channels(run_id)
-            if not channels:
-                channels_map = getattr(self.coordinator, "channels", {})
-                channel_ids = list(channels_map.keys()) if channels_map else ["CH-001", "CH-002", "CH-003", "CH-004"]
-            else:
-                channel_ids = [c.channel_id for c in channels]
+        stream_dirs = (
+            [Path(self.coordinator.stream_output_dir)]
+            if hasattr(self.coordinator, "stream_output_dir") and self.coordinator.stream_output_dir
+            else None
+        )
 
-            records_by_channel = {}
-            is_truncated = False
-            for cid in channel_ids:
-                recs = self.coordinator.repository.get_raw_measurements(
-                    run_id=run_id, channel_id=cid, limit=sample_limit
-                )
-                if recs:
-                    records_by_channel[cid] = recs
-                    if sample_limit is not None and len(recs) >= sample_limit:
-                        is_truncated = True
+        if sync:
+            channels_map = getattr(self.coordinator, "channels", {})
+            fallback_cids = list(channels_map.keys()) if channels_map else None
+            records_by_channel, is_truncated = load_run_records_by_channel(
+                repository=self.coordinator.repository,
+                run_id=run_id,
+                fallback_channel_ids=fallback_cids,
+                sample_limit=sample_limit,
+                stream_dirs=stream_dirs,
+            )
 
             if not records_by_channel:
                 QMessageBox.information(
@@ -798,6 +795,7 @@ class RunAnalysisView(QWidget):
             filter_invalid=filter_invalid,
             sample_limit=sample_limit,
             use_canonical_si=use_canonical_si,
+            stream_dirs=stream_dirs,
             parent=self,
         )
         self._worker.progress.connect(self._on_analysis_progress)

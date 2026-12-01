@@ -31,12 +31,18 @@ class ReportWorker(QThread):
         repository: TelemetryRepository,
         config: ReportConfig,
         task_type: str = "PDF",  # "PDF" or "CSV"
+        signing_private_key_hex: str | None = None,
+        signer_name: str | None = None,
+        signer_role: str | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self.repository = repository
         self.config = config
         self.task_type = task_type.upper()
+        self.signing_private_key_hex = signing_private_key_hex
+        self.signer_name = signer_name
+        self.signer_role = signer_role
 
     def run(self) -> None:
         """Executes the export task in the background thread."""
@@ -48,7 +54,13 @@ class ReportWorker(QThread):
                 generator = PDFReportGenerator(self.repository)
 
                 self.progress_updated.emit(60, "Rendering publication-quality charts and ReportLab tables...")
-                manifest = generator.generate_report(self.config.run_id, self.config)
+                manifest = generator.generate_report(
+                    self.config.run_id,
+                    self.config,
+                    signing_private_key_hex=self.signing_private_key_hex,
+                    signer_name=self.signer_name,
+                    signer_role=self.signer_role,
+                )
 
                 self.progress_updated.emit(95, "Hashing artifact and committing immutable audit entry...")
             elif self.task_type == "CSV":

@@ -248,9 +248,14 @@ class Mdf4Interchange:
             raise FileNotFoundError(f"MDF4 file '{p}' does not exist.")
 
         file_size = p.stat().st_size
+        if file_size == 0:
+            raise ValueError(f"MDF4 file '{p.name}' is empty (0 bytes).")
         file_sha256 = cls.compute_sha256(p)
 
-        mdf = asammdf.MDF(p)
+        try:
+            mdf = asammdf.MDF(p)
+        except Exception as exc:
+            raise ValueError(f"Invalid or corrupted ASAM MDF4 file '{p.name}': {exc}") from exc
         try:
             # Filter out internal MDF master time channels
             ch_names = [k for k in mdf.channels_db.keys() if k.lower() not in ("time", "t", "timestamp")]
@@ -308,7 +313,10 @@ class Mdf4Interchange:
         file_sha256 = cls.compute_sha256(p)
         actual_run_id = run_id or f"RUN-MDF4-{file_sha256[:8].upper()}"
 
-        mdf = asammdf.MDF(p)
+        try:
+            mdf = asammdf.MDF(p)
+        except Exception as exc:
+            raise ValueError(f"Invalid or corrupted ASAM MDF4 file '{p.name}': {exc}") from exc
         records: list[MeasurementRecord] = []
         channels_detected: list[ChannelConfig] = []
         existing_channels: dict[str, ChannelConfig] = {}
@@ -342,11 +350,11 @@ class Mdf4Interchange:
                         channel_id=ch_id,
                         label=sig.comment or f"Imported MDF4 {ch_id}",
                         quantity=qty_str,
-                        raw_unit="V",
+                        raw_unit=unit_str,
                         engineering_unit=unit_str,
                         expected_rate_hz=100.0,
-                        min_range=-1000.0,
-                        max_range=1000.0,
+                        min_range=-1_000_000_000.0,
+                        max_range=1_000_000_000.0,
                         sensor_id=f"SENSOR_{ch_id}",
                         source_adapter="ASAM_MDF4_IMPORT",
                         is_synthetic=False,
@@ -391,6 +399,9 @@ class Mdf4Interchange:
 
         finally:
             mdf.close()
+
+        if not ch_names or not records:
+            raise ValueError(f"MDF4 file '{p.name}' contains zero measurement channels or samples.")
 
         loss_report = InterchangeLossReport(
             operation="IMPORT",

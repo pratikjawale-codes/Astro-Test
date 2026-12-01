@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import Any
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from astro_test.acquisition.base_source import BaseAcquisitionSource
+from astro_test.acquisition.base_source import BaseAcquisitionSource, SourceStatus
+from astro_test.acquisition.clock_sync import ClockSyncProtocol, ClockSyncService, ClockSyncSnapshot
 from astro_test.acquisition.ingestion_pipeline import IngestionPipeline
 from astro_test.acquisition.simulator_source import SimulatorSource
 from astro_test.alarms.alarm_engine import AlarmEngine
-from astro_test.contracts.alarm_rule import get_default_alarm_rules
+from astro_test.config.paths import resolve_resource_path, resolve_writable_dir, resolve_writable_file
+from astro_test.contracts.alarm_rule import AlarmRule, get_default_alarm_rules
 from astro_test.contracts.audit import AuditEvent
 from astro_test.contracts.channel import get_default_synthetic_channels
 from astro_test.contracts.event import EventLifecycleState, EventRecord
@@ -61,12 +63,16 @@ class TelemetryCoordinator(QObject):
     alarm_acknowledged = Signal(object)  # EventRecord
     alarm_reviewed = Signal(object)  # EventRecord
     alarm_summary_updated = Signal(dict)  # Alarm counts dictionary
+    alarm_rules_changed = Signal()  # Emitted when alarm rules or channels change
 
     # Deterministic Trigger Signals (Stage 5)
     trigger_capture_completed = Signal(object)  # TriggerCaptureRecord
 
     # Safety & Hardware Interlock Signals (REQ-SAFE-001)
     estop_state_changed = Signal(str)  # "HEALTHY_CLOSED", "TRIPPED_OPEN"
+
+    # Clock Synchronisation Signals (NTP / PTPv2 / GPS / IRIG-B / Hardware)
+    clock_sync_updated = Signal(dict)  # ClockSyncSnapshot.model_dump()
 
     def __init__(
         self,
@@ -75,7 +81,8 @@ class TelemetryCoordinator(QObject):
     ) -> None:
         super().__init__(parent)
         self.channels = get_default_synthetic_channels()
-        self.db_manager = DatabaseManager(db_path=db_path)
+        resolved_db = resolve_writable_file(db_path)
+        self.db_manager = DatabaseManager(db_path=resolved_db)
         self.repository = TelemetryRepository(self.db_manager)
         self.calibration_service = CalibrationService(self.repository)
         self.run_review_service = RunReviewService(self.repository)
@@ -84,13 +91,19 @@ class TelemetryCoordinator(QObject):
         self.storage_worker = StorageWorker(self.repository)
         self.storage_worker.start()
 
-        self.alarm_engine = AlarmEngine(rules=get_default_alarm_rules())
+        try:
+            persisted_rules = self.repository.get_alarm_rules(active_only=False)
+        except Exception as exc:
+            logger.warning("Failed to load persisted alarm rules: %s", exc)
+            persisted_rules = []
+        initial_rules = persisted_rules if persisted_rules else get_default_alarm_rules()
+        self.alarm_engine = AlarmEngine(rules=initial_rules)
         self.hydrate_events_from_repository()
 
         self._active_run: TestRunRecord | None = None
         self._active_stream_sink: Any | None = None
         self._realtime_os_session: Any | None = None
-        self.stream_output_dir = Path("data/streams")
+        self.stream_output_dir = resolve_writable_dir("data/streams")
         self.stream_rate_threshold_hz = 1000.0
         self.last_shutdown_error: str | None = None
         self._start_perf_time: float | None = None
@@ -116,6 +129,10 @@ class TelemetryCoordinator(QObject):
         self.source = SimulatorSource(simulator=self.simulator, sample_rate_hz=50.0)
         self.pipeline = IngestionPipeline(source=self.source, channels=self.channels)
         self.pipeline.set_overflow_callback(self._on_ingestion_overflow)
+
+        # Clock Synchronisation Service (HOST_LOCAL until user configures NTP/PTPv2/GPS/IRIG or attaches TSN hardware)
+        self.clock_sync_service = ClockSyncService()
+        self.clock_sync_service.add_listener(self._on_clock_sync_changed)
 
         # Deterministic Trigger Engine (Stage 5)
         self.trigger_service = TriggerService(
@@ -261,13 +278,23 @@ class TelemetryCoordinator(QObject):
         self.trigger_service.reset(run_id=run_id)
         self.trigger_service.arm_all()
 
-        # Sync channel configurations from source if available (e.g. from wide/tall CSV import)
+        # Connect source upfront if disconnected so channel_configs, sample rates, and hashes exist before run setup
+        if getattr(self.source, "status", None) != SourceStatus.CONNECTED:
+            if hasattr(self.source, "connect") and not self.source.connect():
+                raise RuntimeError(
+                    f"Failed to connect acquisition source '{getattr(self.source, 'source_id', 'unknown')}'."
+                )
+
+        # Sync active channel map exclusively from source schema when provided (prevents stale synthetic channels on real files)
         if hasattr(self.source, "channel_configs") and self.source.channel_configs:
-            if isinstance(self.source.channel_configs, dict):
-                self.channels.update(self.source.channel_configs)
-            elif isinstance(self.source.channel_configs, list):
-                for ch in self.source.channel_configs:
-                    self.channels[ch.channel_id] = ch
+            src_cfgs = (
+                self.source.channel_configs.values()
+                if isinstance(self.source.channel_configs, dict)
+                else self.source.channel_configs
+            )
+            self.channels = {ch.channel_id: ch for ch in src_cfgs}
+            if hasattr(self, "pipeline") and self.pipeline is not None:
+                self.pipeline.channels = dict(self.channels)
 
         # SEN-04 Metrology Audit: Audit calibration validity for all active sensors
         for ch in self.channels.values():
@@ -315,6 +342,7 @@ class TelemetryCoordinator(QObject):
         snapshot_dict = {
             "channels": [ch.model_dump(mode="json") for ch in self.channels.values()],
             "rules": [rule.model_dump(mode="json") for rule in self.alarm_engine.rules.values()],
+            "clock_sync": self.clock_sync_service.snapshot.model_dump(mode="json"),
             "snapshot_timestamp": datetime.now(timezone.utc).isoformat(),
         }
         if source_hashes:
@@ -367,7 +395,9 @@ class TelemetryCoordinator(QObject):
                     channel_id=rule.channel_id,
                     persistence_seconds=rule.persistence_seconds,
                     hysteresis_value=rule.hysteresis_value,
+                    window_seconds=rule.window_seconds,
                     description=rule.description or "",
+                    is_active=rule.is_active,
                     is_synthetic=rule.is_synthetic,
                 )
             except Exception as exc:
@@ -455,15 +485,31 @@ class TelemetryCoordinator(QObject):
             raise RuntimeError("Cannot change acquisition source while a run is actively streaming.")
 
         self.source = source
+        if hasattr(source, "clock_sync_service"):
+            source.clock_sync_service = self.clock_sync_service
+            if self.clock_sync_service.ni_reference_clock_source and hasattr(source, "reference_clock_source"):
+                source.reference_clock_source = self.clock_sync_service.ni_reference_clock_source
+                source.reference_clock_rate_hz = self.clock_sync_service.ni_reference_clock_rate_hz
         if hasattr(source, "channel_configs") and source.channel_configs:
-            if isinstance(source.channel_configs, dict):
-                self.channels.update(source.channel_configs)
-            elif isinstance(source.channel_configs, list):
-                for ch in source.channel_configs:
-                    self.channels[ch.channel_id] = ch
+            src_list = (
+                source.channel_configs.values()
+                if isinstance(source.channel_configs, dict)
+                else source.channel_configs
+            )
+            self.channels = {ch.channel_id: ch for ch in src_list}
+        elif hasattr(source, "simulator") and hasattr(source.simulator, "channels") and source.simulator.channels:
+            self.channels = dict(source.simulator.channels)
         validator = self.pipeline.validator if hasattr(self, "pipeline") else None
         self.pipeline = IngestionPipeline(source=self.source, channels=self.channels, validation_engine=validator)
         self.pipeline.set_overflow_callback(self._on_ingestion_overflow)
+        if hasattr(source, "adapter") and self.clock_sync_service.protocol in (
+            ClockSyncProtocol.HOST_LOCAL,
+            ClockSyncProtocol.PTP_V2,
+        ):
+            self.clock_sync_service.apply_ptp_hardware_sync(adapter=source.adapter)
+        else:
+            self._on_clock_sync_changed(self.clock_sync_service.snapshot)
+        self.alarm_rules_changed.emit()
         logger.info("Acquisition source updated to: %s (%s)", source.source_id, source.source_name)
 
     def launch_hotfire_demo(self, dataset_path: str = "sample_data/seven_phase_hotfire_test.csv") -> str:
@@ -472,9 +518,9 @@ class TelemetryCoordinator(QObject):
         Instantly loads canonical 7-phase hot-fire test telemetry and initiates streaming replay
         through the validation pipeline, alarm engine, and 30 Hz pyqtgraph stripcharts.
         """
-        target_csv = Path(dataset_path)
+        target_csv = resolve_resource_path(dataset_path)
         if not target_csv.is_file():
-            target_csv = Path("sample_data/hotfire_test_sample.csv")
+            target_csv = resolve_resource_path("sample_data/hotfire_test_sample.csv")
             if not target_csv.is_file():
                 raise FileNotFoundError(f"Canonical demo dataset not found: {dataset_path}")
 
@@ -574,11 +620,25 @@ class TelemetryCoordinator(QObject):
                     summary.file_path,
                     summary.file_sha256[:16] + "...",
                 )
+                self.repository.update_run_snapshot_metadata(
+                    self._active_run.run_id,
+                    {
+                        "stream_file_path": str(summary.file_path),
+                        "stream_format": summary.storage_format.value,
+                        "stream_total_samples": int(summary.total_samples),
+                        "stream_file_sha256": summary.file_sha256,
+                        "stream_channels": list(summary.channels),
+                    },
+                )
             except Exception as exc:
                 logger.error("Error closing DirectStreamSink: %s", exc)
             finally:
                 self.pipeline.set_direct_stream_sink(None)
                 self._active_stream_sink = None
+
+        # Drain any remaining validated or decimated supervisory records queued before/during sink seal
+        while self.pipeline.queue_depth > 0:
+            self._drain_telemetry_queue()
 
         # Release OS Real-Time Hardening session (restore normal priority & sleep policy)
         if hasattr(self, "_realtime_os_session") and self._realtime_os_session is not None:
@@ -1022,6 +1082,112 @@ class TelemetryCoordinator(QObject):
         self._emit_alarm_summary()
         return updated
 
+    def save_alarm_rule(self, rule: AlarmRule, actor: str = "Operator") -> AlarmRule:
+        """Creates or updates an advisory alarm rule in AlarmEngine and persists it to SQLite."""
+        self.alarm_engine.register_rule(rule)
+        self.repository.register_alarm_rule(
+            rule_id=rule.rule_id,
+            rule_version=rule.rule_version,
+            rule_type=rule.rule_type.value,
+            severity=rule.severity.value,
+            threshold_value=rule.threshold_value,
+            channel_id=rule.channel_id,
+            persistence_seconds=rule.persistence_seconds,
+            hysteresis_value=rule.hysteresis_value,
+            window_seconds=rule.window_seconds,
+            description=rule.description or "",
+            is_active=rule.is_active,
+            is_synthetic=rule.is_synthetic,
+        )
+        try:
+            self.repository.log_audit(
+                AuditEvent(
+                    actor=actor.strip() or "Operator",
+                    action="ALARM_RULE_SAVED",
+                    object_type="ALARM_RULE",
+                    object_id=rule.rule_id,
+                    timestamp=datetime.now(timezone.utc),
+                    after_state=f"{rule.channel_id or '*'} {rule.rule_type.value} {rule.threshold_value} ({rule.severity.value}, active={rule.is_active})",
+                    reason=rule.description or f"Configured advisory alarm rule {rule.rule_id}",
+                )
+            )
+        except Exception as exc:
+            logger.warning("Failed to audit alarm rule save %s: %s", rule.rule_id, exc)
+        self.alarm_rules_changed.emit()
+        self._emit_alarm_summary()
+        return rule
+
+    def delete_alarm_rule(self, rule_id: str, actor: str = "Operator") -> str:
+        """Deletes an unreferenced alarm rule or deactivates it if referenced by historical events."""
+        outcome = self.repository.delete_alarm_rule(rule_id)
+        existing = self.alarm_engine.rules.get(rule_id)
+        if outcome == "deactivated":
+            if existing is not None:
+                self.alarm_engine.register_rule(existing.model_copy(update={"is_active": False}))
+        else:
+            # Remove from engine whether row existed in SQLite or only in memory (e.g. unsaved preset)
+            self.alarm_engine.remove_rule(rule_id)
+            if outcome == "not_found" and existing is not None:
+                # If alarm_rules table was not yet seeded, persist remaining rules so deletion survives restart
+                if not self.repository.get_alarm_rules(active_only=False):
+                    for rem in self.alarm_engine.rules.values():
+                        self.repository.register_alarm_rule(
+                            rule_id=rem.rule_id,
+                            rule_version=rem.rule_version,
+                            rule_type=rem.rule_type.value,
+                            severity=rem.severity.value,
+                            threshold_value=rem.threshold_value,
+                            channel_id=rem.channel_id,
+                            persistence_seconds=rem.persistence_seconds,
+                            hysteresis_value=rem.hysteresis_value,
+                            window_seconds=rem.window_seconds,
+                            description=rem.description or "",
+                            is_active=rem.is_active,
+                            is_synthetic=rem.is_synthetic,
+                        )
+                outcome = "deleted"
+
+        try:
+            self.repository.log_audit(
+                AuditEvent(
+                    actor=actor.strip() or "Operator",
+                    action="ALARM_RULE_DEACTIVATED" if outcome == "deactivated" else "ALARM_RULE_DELETED",
+                    object_type="ALARM_RULE",
+                    object_id=rule_id,
+                    timestamp=datetime.now(timezone.utc),
+                    after_state=outcome,
+                    reason=f"Operator {outcome} alarm rule '{rule_id}'",
+                )
+            )
+        except Exception as exc:
+            logger.warning("Failed to audit alarm rule deletion %s: %s", rule_id, exc)
+        self.alarm_rules_changed.emit()
+        self._emit_alarm_summary()
+        return outcome
+
+    def reset_default_alarm_rules(self, actor: str = "Operator") -> list[AlarmRule]:
+        """Restores the default synthetic 4-channel alarm rules alongside existing persistence."""
+        defaults = get_default_alarm_rules()
+        for rule in defaults:
+            self.alarm_engine.register_rule(rule)
+            self.repository.register_alarm_rule(
+                rule_id=rule.rule_id,
+                rule_version=rule.rule_version,
+                rule_type=rule.rule_type.value,
+                severity=rule.severity.value,
+                threshold_value=rule.threshold_value,
+                channel_id=rule.channel_id,
+                persistence_seconds=rule.persistence_seconds,
+                hysteresis_value=rule.hysteresis_value,
+                window_seconds=rule.window_seconds,
+                description=rule.description or "",
+                is_active=rule.is_active,
+                is_synthetic=rule.is_synthetic,
+            )
+        self.alarm_rules_changed.emit()
+        self._emit_alarm_summary()
+        return defaults
+
     def review_alarm(self, event_id: str, review_note: str, actor: str) -> EventRecord:
         """
         Post-run analytical review of a normalized/cleared event.
@@ -1092,6 +1258,57 @@ class TelemetryCoordinator(QObject):
             "total_events": len(self.alarm_engine.all_events),
         }
         self.alarm_summary_updated.emit(summary)
+
+    def _on_clock_sync_changed(self, snapshot: ClockSyncSnapshot) -> None:
+        """Broadcasts clock synchronisation state updates to attached UI views."""
+        self.clock_sync_updated.emit(snapshot.model_dump(mode="json"))
+
+    def get_clock_sync_snapshot(self) -> ClockSyncSnapshot:
+        """Returns active clock synchronisation state snapshot."""
+        return self.clock_sync_service.snapshot
+
+    def configure_clock_sync(
+        self,
+        protocol: ClockSyncProtocol | str,
+        target: str | None = None,
+        reference_clock_source: str | None = None,
+        reference_clock_rate_hz: float | None = 10_000_000.0,
+    ) -> ClockSyncSnapshot:
+        """Configures and probes NTP, PTPv2/802.1AS, GPS NMEA+PPS, IRIG-B, or Host Local clock sync."""
+        proto = ClockSyncProtocol(protocol) if not isinstance(protocol, ClockSyncProtocol) else protocol
+        clean_target = (target or "").strip()
+        ref_clk = (reference_clock_source or "").strip() or None
+        if ref_clk and ref_clk.lower() == "onboardclock":
+            ref_clk = None
+
+        self.clock_sync_service.ni_reference_clock_source = ref_clk
+        self.clock_sync_service.ni_reference_clock_rate_hz = reference_clock_rate_hz if ref_clk else None
+
+        if proto == ClockSyncProtocol.NTP and clean_target:
+            if ":" in clean_target:
+                h, _, p_str = clean_target.rpartition(":")
+                self.clock_sync_service.ntp_server = h.strip()
+                if p_str.isdigit():
+                    self.clock_sync_service.ntp_port = int(p_str)
+            else:
+                self.clock_sync_service.ntp_server = clean_target
+                self.clock_sync_service.ntp_port = 123
+        elif proto == ClockSyncProtocol.PTP_V2 and clean_target.isdigit():
+            self.clock_sync_service.ptp_domain = int(clean_target)
+        elif proto == ClockSyncProtocol.GPS_NMEA_PPS and clean_target:
+            self.clock_sync_service.gps_endpoint = clean_target
+            self.clock_sync_service.gps_pps_terminal = ref_clk
+        elif proto == ClockSyncProtocol.IRIG_B and (clean_target or ref_clk):
+            self.clock_sync_service.irig_terminal = ref_clk or clean_target
+
+        if hasattr(self.source, "reference_clock_source"):
+            self.source.reference_clock_source = ref_clk
+            self.source.reference_clock_rate_hz = reference_clock_rate_hz if ref_clk else None
+        if hasattr(self.source, "clock_sync_service"):
+            self.source.clock_sync_service = self.clock_sync_service
+
+        adapter = getattr(self.source, "adapter", None)
+        return self.clock_sync_service.probe_active_sync(protocol=proto, adapter=adapter)
 
     def get_tsn_sync_report(self) -> Any:
         """Returns structured IEEE 802.1AS TSN synchronization report if active adapter supports it."""

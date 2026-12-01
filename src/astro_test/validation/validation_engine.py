@@ -48,6 +48,23 @@ class ValidationEngine:
         self.channel_sample_counts.clear()
         self.channel_defect_counts.clear()
 
+    @staticmethod
+    def _normalize_unit_symbol(unit: str) -> str:
+        """Normalizes notation variants (e.g. 'm/s2' vs 'm/s²', 'degC' vs '°C') for comparison."""
+        normalized = unit.strip()
+        for src, dst in (
+            ("²", "2"),
+            ("³", "3"),
+            ("⁻¹", "-1"),
+            ("⁻²", "-2"),
+            ("µ", "u"),
+            ("μ", "u"),
+            ("°C", "degC"),
+            ("°F", "degF"),
+        ):
+            normalized = normalized.replace(src, dst)
+        return normalized.lower()
+
     def validate_record(
         self,
         record: MeasurementRecord,
@@ -75,9 +92,12 @@ class ValidationEngine:
                     record.engineering_value > channel_config.max_range):
                 flags |= QualityStatus.OUT_OF_RANGE
 
-        # 3. Unit consistency check
+        # 3. Unit consistency check (recognizes ASCII vs Unicode notation equivalents)
         if channel_config and self.policy.enforce_unit_consistency:
-            if record.raw_unit != channel_config.raw_unit or record.engineering_unit != channel_config.engineering_unit:
+            if (
+                self._normalize_unit_symbol(record.raw_unit) != self._normalize_unit_symbol(channel_config.raw_unit)
+                or self._normalize_unit_symbol(record.engineering_unit) != self._normalize_unit_symbol(channel_config.engineering_unit)
+            ):
                 flags |= QualityStatus.MALFORMED
 
         # 4. Sequence Continuity & Monotonicity

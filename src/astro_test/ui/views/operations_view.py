@@ -546,8 +546,9 @@ class OperationsOverviewView(QWidget):
 
         health_layout.addStretch(1)
 
-        self.lbl_tsn_health = QLabel("CLOCK SYNC: IEEE 802.1AS (LOCKED)")
-        self.lbl_tsn_health.setStyleSheet("color: #10b981; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.5px;")
+        self.lbl_tsn_health = QLabel("CLOCK SYNC: HOST LOCAL (FREE-RUNNING)")
+        self.lbl_tsn_health.setStyleSheet("color: #f59e0b; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.5px;")
+        self.lbl_tsn_health.setToolTip("Host wall clock is unsynchronized. Configure NTP, PTPv2, GPS, or IRIG-B in Sources & Acquisition.")
         health_layout.addWidget(self.lbl_tsn_health)
 
         health_layout.addStretch(1)
@@ -700,6 +701,54 @@ class OperationsOverviewView(QWidget):
                 self._channel_roles[aux_cid] = binding.role
         else:
             self.aux_container.setVisible(False)
+
+    def update_clock_sync_status(self, snapshot: Any) -> None:
+        """Updates footer clock synchronisation health badge from real ClockSyncSnapshot telemetry."""
+        if not hasattr(self, "lbl_tsn_health"):
+            return
+        data = snapshot.model_dump(mode="json") if hasattr(snapshot, "model_dump") else dict(snapshot or {})
+        raw_proto = data.get("protocol", "HOST_LOCAL")
+        proto = str(getattr(raw_proto, "value", raw_proto))
+        raw_status = data.get("status", "FREE_RUNNING")
+        status = str(getattr(raw_status, "value", raw_status))
+        is_synced = bool(data.get("is_synchronized", False))
+        offset_ns = float(data.get("offset_ns", 0.0) or 0.0)
+        quality = str(data.get("stratum_or_quality", ""))
+        detail = str(data.get("detail", ""))
+
+        proto_names = {
+            "HOST_LOCAL": "HOST LOCAL",
+            "NTP": "NTP",
+            "PTP_V2": "PTPv2 / 802.1AS",
+            "GPS_NMEA_PPS": "GPS NMEA+PPS",
+            "IRIG_B": "IRIG-B",
+        }
+        p_label = proto_names.get(proto, proto)
+
+        if proto == "HOST_LOCAL":
+            text = f"CLOCK SYNC: {p_label} ({status})"
+        elif proto == "NTP" and is_synced:
+            text = f"CLOCK SYNC: {p_label} ({status}, {offset_ns / 1e6:+.1f} ms)"
+        elif proto == "PTP_V2" and is_synced:
+            text = f"CLOCK SYNC: {p_label} ({status}, {offset_ns:+.0f} ns)"
+        elif quality and is_synced:
+            text = f"CLOCK SYNC: {p_label} ({status}, {quality})"
+        else:
+            text = f"CLOCK SYNC: {p_label} ({status})"
+
+        if is_synced and status in ("LOCKED", "SYNCHRONIZED"):
+            color = "#10b981"
+        elif status in ("FAULT", "UNAVAILABLE"):
+            color = "#ef4444"
+        else:
+            color = "#f59e0b"
+
+        self.lbl_tsn_health.setText(text)
+        self.lbl_tsn_health.setStyleSheet(
+            f"color: {color}; font-family: 'Geist Mono', 'Consolas', monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.5px;"
+        )
+        if detail:
+            self.lbl_tsn_health.setToolTip(f"{detail}\nClock ID: {data.get('clock_id', '')}")
 
     def mark_channels_stale(self, stale_channel_ids: list[str]) -> None:
         """Marks specified channels with visual stale/offline indicator."""
