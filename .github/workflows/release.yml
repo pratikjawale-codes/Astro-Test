@@ -48,11 +48,20 @@ jobs:
         run: |
           $exe = (Resolve-Path "dist\standalone\ASTRO-TEST\ASTRO-TEST.exe").Path
           $env:QT_QPA_PLATFORM = "offscreen"
-          $proc = Start-Process -FilePath $exe -ArgumentList "--test-launch" -WorkingDirectory $env:TEMP -Wait -PassThru -NoNewWindow
-          if ($proc.ExitCode -ne 0) {
-            $logPath = Join-Path $env:LOCALAPPDATA "ASTRO-TEST\logs\astro_test.log"
+          $proc = Start-Process -FilePath $exe -ArgumentList "--test-launch" -WorkingDirectory $env:TEMP -PassThru
+          $exited = $proc.WaitForExit(60000)
+          $logPath = Join-Path $env:LOCALAPPDATA "ASTRO-TEST\logs\astro_test.log"
+          if (-not $exited) {
+            try { $proc.Kill() } catch {}
             if (Test-Path $logPath) {
-              Write-Host "=== astro_test.log ==="
+              Write-Host "=== astro_test.log (timeout) ==="
+              Get-Content $logPath -Tail 80
+            }
+            throw "Standalone --test-launch timed out after 60s"
+          }
+          if ($proc.ExitCode -ne 0) {
+            if (Test-Path $logPath) {
+              Write-Host "=== astro_test.log (exit $($proc.ExitCode)) ==="
               Get-Content $logPath -Tail 80
             }
             throw "Standalone --test-launch exited with code $($proc.ExitCode)"
