@@ -6,7 +6,6 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 from astro_test.config.logging_config import setup_logging
 from astro_test.config.paths import resolve_resource_path
-from astro_test.ui.main_window import MainWindow
 
 
 def main() -> int:
@@ -43,6 +42,8 @@ def main() -> int:
         app.setWindowIcon(QIcon(str(icon_path)))
 
     try:
+        from astro_test.ui.main_window import MainWindow
+
         window = MainWindow()
         if icon_path.exists():
             window.setWindowIcon(QIcon(str(icon_path)))
