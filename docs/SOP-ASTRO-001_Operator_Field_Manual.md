@@ -66,7 +66,7 @@ ASTRO-TEST natively handles both standard flight telemetry and non-standard vend
 
 ## 5. Universal Time Recognition & Synthetic Clock Fallback
 
-Commercial DAQ devices deploy varying conventions for time headers:
+Data acquisition systems deploy varying conventions for time headers:
 * **Recognized Headers:** `Time`, `Timestamp`, `DateTime`, `ElapsedTime`, `RelTime`, `Scan_Count`, `Seconds`, `ms`, `Clock`, `Index`, `Step`, `Cycle`, `Cycle_Index`.
 * **Synthetic Clock Invariant:** If an imported test CSV contains zero time columns (e.g. only raw sensor columns: `AI_01, AI_02, TC_01`), ASTRO-TEST **will not steal column 0 as a time axis** (preventing 75.0 bar pressure from becoming 75.0 seconds). Instead, it retains column 0 as a physical channel and synthesizes a calibrated relative time vector:
   $$t_i = t_0 + \frac{i}{f_s} \quad (f_s = 100.0\text{ Hz})$$

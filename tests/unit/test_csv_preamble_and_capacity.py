@@ -147,7 +147,7 @@ def test_daq_timestamp_variations_and_smart_units(tmp_path):
         "0.0,75.4,-165.0,5200.0,12.5,28.0\n"
         "0.01,75.5,-164.8,5210.0,12.6,28.1\n"
     )
-    file_path = tmp_path / "labview_daq_export.csv"
+    file_path = tmp_path / "generic_daq_export.csv"
     file_path.write_text(csv_content)
 
     profile = CsvImporter.detect_format(file_path)
