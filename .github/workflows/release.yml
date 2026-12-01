@@ -47,14 +47,15 @@ jobs:
         shell: pwsh
         run: |
           $exe = (Resolve-Path "dist\standalone\ASTRO-TEST\ASTRO-TEST.exe").Path
-          Push-Location $env:TEMP
-          try {
-            & $exe --test-launch
-            if ($LASTEXITCODE -ne 0) {
-              throw "Standalone --test-launch exited with code $LASTEXITCODE"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $proc = Start-Process -FilePath $exe -ArgumentList "--test-launch" -WorkingDirectory $env:TEMP -Wait -PassThru -NoNewWindow
+          if ($proc.ExitCode -ne 0) {
+            $logPath = Join-Path $env:LOCALAPPDATA "ASTRO-TEST\logs\astro_test.log"
+            if (Test-Path $logPath) {
+              Write-Host "=== astro_test.log ==="
+              Get-Content $logPath -Tail 80
             }
-          } finally {
-            Pop-Location
+            throw "Standalone --test-launch exited with code $($proc.ExitCode)"
           }
 
       - name: Build Windows Setup installer (Inno Setup)
