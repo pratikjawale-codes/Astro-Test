@@ -1,0 +1,11 @@
+{
+  "workspace_id": "WS-28763E54",
+  "name": "Custom Workspace 4",
+  "description": "Operator custom dockable workspace",
+  "schema_version": "1.0.0",
+  "author": "Test Engineer",
+  "created_at_utc": "2026-12-01T10:30:45.624740+00:00",
+  "updated_at_utc": "2026-12-01T10:30:51.031388+00:00",
+  "widgets": [],
+  "layout_state": null
+}

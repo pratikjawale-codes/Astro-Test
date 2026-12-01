@@ -1,0 +1,92 @@
+name: Build Windows Installer & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version label (e.g. 0.1.0)"
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python & uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Run lint checks
+        run: |
+          uv run ruff check --select E9,F src
+          uv run ruff check --select F841,F821 .
+
+      - name: Run full test suite
+        run: uv run pytest
+
+      - name: Install PyInstaller & build backend
+        run: uv pip install pyinstaller hatchling
+
+      - name: Build standalone ASTRO-TEST.exe bundle
+        run: uv run python scripts/build_standalone.py
+
+      - name: Smoke-test standalone executable from isolated directory
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "dist\standalone\ASTRO-TEST\ASTRO-TEST.exe").Path
+          Push-Location $env:TEMP
+          try {
+            & $exe --test-launch
+            if ($LASTEXITCODE -ne 0) {
+              throw "Standalone --test-launch exited with code $LASTEXITCODE"
+            }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Build Windows Setup installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = "${{ inputs.version }}"
+          if (-not $ver) {
+            $refName = "${{ github.ref_name }}"
+            $ver = $refName -replace '^v', ''
+          }
+          if (-not $ver) { $ver = "0.1.0" }
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found."
+          }
+          & $iscc "/DMyAppVersion=$ver" "packaging\astro_test_installer.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "ISCC failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASTRO-TEST-Setup-Windows-x64
+          path: dist/installer/ASTRO-TEST-Setup.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/installer/ASTRO-TEST-Setup.exe
+          generate_release_notes: true

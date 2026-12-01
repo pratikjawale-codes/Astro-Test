@@ -144,3 +144,24 @@ def test_resource_resolution_and_windowed_logging_across_cwd_and_frozen(tmp_path
             h.close()
         root_logger.handlers.clear()
         root_logger.handlers.extend(saved_handlers)
+
+
+def test_inno_setup_and_release_workflow_aligned():
+    """Verify Inno Setup installer script and GitHub Release workflow match PyInstaller bundle paths."""
+    iss = Path("packaging/astro_test_installer.iss")
+    assert iss.is_file()
+    iss_text = iss.read_text(encoding="utf-8")
+    assert r"..\dist\standalone\ASTRO-TEST" in iss_text
+    assert r"..\assets\astro_test_icon.ico" in iss_text
+    assert "OutputBaseFilename=ASTRO-TEST-Setup" in iss_text
+    assert "PrivilegesRequired=lowest" in iss_text
+    assert r"{autodesktop}\ASTRO-TEST" in iss_text
+    assert r"{app}\ASTRO-TEST.exe" in iss_text
+
+    rel = Path(".github/workflows/release.yml")
+    assert rel.is_file()
+    rel_text = rel.read_text(encoding="utf-8")
+    assert "scripts/build_standalone.py" in rel_text
+    assert r"packaging\astro_test_installer.iss" in rel_text
+    assert "dist/installer/ASTRO-TEST-Setup.exe" in rel_text
+    assert "softprops/action-gh-release" in rel_text
