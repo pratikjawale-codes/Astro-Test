@@ -119,11 +119,11 @@ def test_csv_importer_with_hardware_alias_map(tmp_path):
     channel_ids = {r.channel_id for r in records}
     assert channel_ids == {"PT_CHAMBER_101", "PT_LOX_MANIFOLD", "THRUST_AXIAL"}
 
-    # Units were smartly inferred based on mapped roles
+    # Unitless raw pin headers must honestly report "unit unknown" instead of guessing role-based units
     config_dict = {c.channel_id: c.engineering_unit for c in configs}
-    assert config_dict["PT_CHAMBER_101"] == "bar"
-    assert config_dict["PT_LOX_MANIFOLD"] == "bar"
-    assert config_dict["THRUST_AXIAL"] == "kN"
+    assert config_dict["PT_CHAMBER_101"] == "unit unknown"
+    assert config_dict["PT_LOX_MANIFOLD"] == "unit unknown"
+    assert config_dict["THRUST_AXIAL"] == "unit unknown"
 
 
 def test_rocket_overview_synoptic_with_alias_map(qapp: QApplication):
