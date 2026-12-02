@@ -948,6 +948,12 @@ class AcquisitionSetupView(BasePlaceholderView):
             column_mapping=alias_map,
             format_profile=wiz.get("format_profile"),
         )
+        try:
+            mtime_ns = Path(path_str).stat().st_mtime_ns
+        except OSError:
+            mtime_ns = 0
+        self._last_inspect_key = (path_str, mtime_ns, delim, enc, tz_choice, str(alias_map or ""))
+        self._last_inspect_info = info
         if not info.get("valid"):
             err = info.get("error", "Unknown error")
             self.lbl_hash.setText(f"Validation Error: {err}")
@@ -1033,15 +1039,25 @@ class AcquisitionSetupView(BasePlaceholderView):
         is_syn = self.chk_is_synthetic.isChecked()
         alias_map = wiz.get("alias_map") or (self.combo_alias_profile.currentData() if hasattr(self, "combo_alias_profile") else None)
 
-        info = CsvReplaySource.inspect_csv(
-            path_str,
-            max_preview=1,
-            delimiter=delim,
-            encoding=enc,
-            default_timezone=tz_sel,
-            column_mapping=alias_map,
-            format_profile=wiz.get("format_profile"),
-        )
+        try:
+            mtime_ns = Path(path_str).stat().st_mtime_ns
+        except OSError:
+            mtime_ns = 0
+        cache_key = (path_str, mtime_ns, delim, enc, tz_choice, str(alias_map or ""))
+        if getattr(self, "_last_inspect_key", None) == cache_key and getattr(self, "_last_inspect_info", None) is not None:
+            info = self._last_inspect_info
+        else:
+            info = CsvReplaySource.inspect_csv(
+                path_str,
+                max_preview=1,
+                delimiter=delim,
+                encoding=enc,
+                default_timezone=tz_sel,
+                column_mapping=alias_map,
+                format_profile=wiz.get("format_profile"),
+            )
+            self._last_inspect_key = cache_key
+            self._last_inspect_info = info
         if not info.get("valid"):
             err = info.get("error", "CSV file failed integrity check")
             self._active_csv_source = None
@@ -1077,6 +1093,9 @@ class AcquisitionSetupView(BasePlaceholderView):
                 self.lbl_active_source_status.setStyleSheet("color: #ef4444; font-size: 11px; font-weight: 700;")
                 return
             if self.coordinator:
+                from astro_test.contracts.run import RunState
+                if getattr(self.coordinator, "_active_run", None) and self.coordinator._active_run.status == RunState.RUNNING:
+                    self.coordinator.stop_run()
                 self.coordinator.set_acquisition_source(csv_source)
                 self._active_csv_source = csv_source
                 file_name = Path(path_str).name

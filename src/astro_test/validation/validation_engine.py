@@ -26,6 +26,7 @@ class ValidationEngine:
         self.policy = policy or ValidationPolicy()
         self._last_seq: dict[str, int] = {}
         self._last_source_ts: dict[str, datetime] = {}
+        self._last_chunk_ts_ns: dict[str, int] = {}
         self._last_receive_time: dict[str, float] = {}
         self._value_history: dict[str, deque[float]] = {}
 
@@ -176,6 +177,65 @@ class ValidationEngine:
             "quality_status": int(flags),
             "quality_flags": updated_flags,
         })
+
+    def validate_chunk(
+        self,
+        channel_id: str,
+        values: np.ndarray,
+        timestamps_ns: np.ndarray,
+        channel_config: ChannelConfig | None = None,
+    ) -> tuple[int, int]:
+        """
+        Vectorized high-rate chunk validation (10 kHz - 100 kHz+) for NumPy buffers.
+        Enforces finiteness, sensor min/max range, and timestamp monotonicity/duplicates
+        without per-sample Pydantic allocations. Returns (defect_count, non_finite_count).
+        """
+        n = int(len(values))
+        if n == 0:
+            return 0, 0
+
+        vals = np.asarray(values, dtype=np.float64)
+        ts_ns = np.asarray(timestamps_ns, dtype=np.int64)
+
+        finite_mask = np.isfinite(vals)
+        bad_mask = ~finite_mask
+        non_finite_count = int(np.count_nonzero(bad_mask))
+
+        if channel_config is not None:
+            out_of_range = finite_mask & ((vals < channel_config.min_range) | (vals > channel_config.max_range))
+            bad_mask = bad_mask | out_of_range
+
+        if len(ts_ns) > 1:
+            diffs = np.diff(ts_ns)
+            dup_count = int(np.count_nonzero(diffs == 0))
+            ooo_mask = np.zeros(n, dtype=bool)
+            ooo_mask[1:] = diffs < 0
+            bad_mask = bad_mask | ooo_mask
+        else:
+            dup_count = 0
+
+        prev_ts = self._last_chunk_ts_ns.get(channel_id)
+        if prev_ts is not None and len(ts_ns) > 0:
+            if int(ts_ns[0]) < prev_ts:
+                bad_mask[0] = True
+            elif int(ts_ns[0]) == prev_ts:
+                dup_count += 1
+        if len(ts_ns) > 0:
+            self._last_chunk_ts_ns[channel_id] = int(ts_ns[-1])
+
+        if dup_count > 0:
+            self.duplicate_timestamp_count += dup_count
+
+        defect_count = int(np.count_nonzero(bad_mask))
+        self.total_ingested += n
+        self.total_valid += (n - defect_count)
+        self.total_defective += defect_count
+        self.channel_sample_counts[channel_id] = self.channel_sample_counts.get(channel_id, 0) + n
+        if defect_count > 0:
+            self.channel_defect_counts[channel_id] = self.channel_defect_counts.get(channel_id, 0) + defect_count
+
+        self._last_receive_time[channel_id] = time.time()
+        return defect_count, non_finite_count
 
     def check_stale_channels(self, current_time: float | None = None) -> list[str]:
         """

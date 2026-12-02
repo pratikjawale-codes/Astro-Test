@@ -56,6 +56,7 @@ class TelemetryCoordinator(QObject):
     counters_updated = Signal(int, int)  # (total_samples, total_defects)
     channels_stale = Signal(list)  # list of stale channel IDs
     persistence_error_occurred = Signal(str)  # Persistence / flush error message
+    source_changed = Signal()  # Emitted when active acquisition source is switched
 
     # Advisory Alarm Signals
     alarm_triggered = Signal(object)  # EventRecord
@@ -73,6 +74,7 @@ class TelemetryCoordinator(QObject):
 
     # Clock Synchronisation Signals (NTP / PTPv2 / GPS / IRIG-B / Hardware)
     clock_sync_updated = Signal(dict)  # ClockSyncSnapshot.model_dump()
+    ml_advisory_updated = Signal(dict)  # Live PhysicsInformedFFSCAnomalyEngine snapshot
 
     def __init__(
         self,
@@ -124,15 +126,19 @@ class TelemetryCoordinator(QObject):
         except Exception as exc:
             logger.error("Error during startup crash recovery check: %s", exc)
 
-        # Build Ingestion Pipeline with Simulator
+        # Build Ingestion Pipeline with Simulator (100 Hz default; >=1 kHz routes to DirectStreamSink)
         self.simulator = DeterministicSimulator(seed=42, channels=self.channels)
-        self.source = SimulatorSource(simulator=self.simulator, sample_rate_hz=50.0)
+        self.source = SimulatorSource(simulator=self.simulator, sample_rate_hz=100.0)
         self.pipeline = IngestionPipeline(source=self.source, channels=self.channels)
         self.pipeline.set_overflow_callback(self._on_ingestion_overflow)
 
         # Clock Synchronisation Service (HOST_LOCAL until user configures NTP/PTPv2/GPS/IRIG or attaches TSN hardware)
         self.clock_sync_service = ClockSyncService()
         self.clock_sync_service.add_listener(self._on_clock_sync_changed)
+
+        # Live Multi-Channel Physics-Informed FFSC Anomaly Engine (Advisory)
+        from astro_test.analytics.anomaly_detector import PhysicsInformedFFSCAnomalyEngine
+        self.live_ml_engine = PhysicsInformedFFSCAnomalyEngine()
 
         # Deterministic Trigger Engine (Stage 5)
         self.trigger_service = TriggerService(
@@ -484,6 +490,18 @@ class TelemetryCoordinator(QObject):
         if self._active_run and self._active_run.status == RunState.RUNNING:
             raise RuntimeError("Cannot change acquisition source while a run is actively streaming.")
 
+        prior_source = getattr(self, "source", None)
+        if prior_source is not None and prior_source is not source and hasattr(prior_source, "disconnect"):
+            try:
+                prior_source.disconnect()
+            except Exception:
+                pass
+
+        self._latest_samples.clear()
+        self._channel_sample_counts.clear()
+        self._stream_timeline_anchor = None
+        self._sample_batch_buffer.clear()
+
         self.source = source
         if hasattr(source, "clock_sync_service"):
             source.clock_sync_service = self.clock_sync_service
@@ -510,6 +528,7 @@ class TelemetryCoordinator(QObject):
         else:
             self._on_clock_sync_changed(self.clock_sync_service.snapshot)
         self.alarm_rules_changed.emit()
+        self.source_changed.emit()
         logger.info("Acquisition source updated to: %s (%s)", source.source_id, source.source_name)
 
     def launch_hotfire_demo(self, dataset_path: str = "sample_data/seven_phase_hotfire_test.csv") -> str:
@@ -916,6 +935,18 @@ class TelemetryCoordinator(QObject):
 
         # Emit summary update to cards
         self.telemetry_summary_updated.emit(self._latest_samples)
+        if hasattr(self, "live_ml_engine") and self.live_ml_engine.is_fitted:
+            needed = ("PT_CHAMBER_MAIN", "FM_LOX_MAIN", "FM_LCH4_MAIN", "LC_THRUST_AXIAL", "PT_OXPB", "PT_FPB")
+            if all(k in self._latest_samples for k in needed):
+                ml_res = self.live_ml_engine.score_sample({
+                    "pc_bar": float(self._latest_samples["PT_CHAMBER_MAIN"]["engineering_value"]),
+                    "mdot_ox_kg_s": float(self._latest_samples["FM_LOX_MAIN"]["engineering_value"]),
+                    "mdot_fuel_kg_s": float(self._latest_samples["FM_LCH4_MAIN"]["engineering_value"]),
+                    "thrust_kn": float(self._latest_samples["LC_THRUST_AXIAL"]["engineering_value"]),
+                    "oxpb_bar": float(self._latest_samples["PT_OXPB"]["engineering_value"]),
+                    "fpb_bar": float(self._latest_samples["PT_FPB"]["engineering_value"]),
+                })
+                self.ml_advisory_updated.emit(ml_res)
         self.counters_updated.emit(
             self.pipeline.validator.total_ingested,
             self.pipeline.validator.total_defective,

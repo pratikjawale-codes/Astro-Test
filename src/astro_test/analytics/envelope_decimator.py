@@ -80,18 +80,40 @@ class MinMaxEnvelopeDecimator:
         b_ends = (np.arange(1, n_buckets + 1) * bucket_size + 1).astype(np.int64)
         b_ends[-1] = n_samples - 1
 
-        # Precompute next bucket centroids (bucket i uses centroid of bucket i+1)
+        # Vectorized next-bucket centroids using prefix sums (bucket i uses centroid of bucket i+1)
         next_avg_t = np.empty(n_buckets, dtype=np.float64)
         next_avg_y = np.empty(n_buckets, dtype=np.float64)
 
-        for i in range(n_buckets - 1):
-            ns, ne = b_starts[i + 1], b_ends[i + 1]
-            if ns < ne:
-                next_avg_t[i] = np.nanmean(time_arr[ns:ne])
-                next_avg_y[i] = np.nanmean(val_arr[ns:ne])
-            else:
-                next_avg_t[i] = time_arr[ns]
-                next_avg_y[i] = val_arr[ns]
+        if n_buckets > 1:
+            t_f = np.asarray(time_arr, dtype=np.float64)
+            y_f = np.asarray(val_arr, dtype=np.float64)
+            t_valid = ~np.isnan(t_f)
+            y_valid = ~np.isnan(y_f)
+
+            cs_t = np.concatenate(([0.0], np.cumsum(np.where(t_valid, t_f, 0.0))))
+            cs_tc = np.concatenate(([0], np.cumsum(t_valid, dtype=np.int64)))
+            cs_y = np.concatenate(([0.0], np.cumsum(np.where(y_valid, y_f, 0.0))))
+            cs_yc = np.concatenate(([0], np.cumsum(y_valid, dtype=np.int64)))
+
+            ns = b_starts[1:]
+            ne = b_ends[1:]
+            non_empty = ns < ne
+
+            t_cnt = np.where(non_empty, cs_tc[ne] - cs_tc[ns], 0)
+            y_cnt = np.where(non_empty, cs_yc[ne] - cs_yc[ns], 0)
+
+            avg_t = np.full(n_buckets - 1, np.nan, dtype=np.float64)
+            avg_y = np.full(n_buckets - 1, np.nan, dtype=np.float64)
+            np.divide(cs_t[ne] - cs_t[ns], t_cnt, out=avg_t, where=t_cnt > 0)
+            np.divide(cs_y[ne] - cs_y[ns], y_cnt, out=avg_y, where=y_cnt > 0)
+
+            empty_mask = ~non_empty
+            if empty_mask.any():
+                avg_t[empty_mask] = t_f[ns[empty_mask]]
+                avg_y[empty_mask] = y_f[ns[empty_mask]]
+
+            next_avg_t[:-1] = avg_t
+            next_avg_y[:-1] = avg_y
 
         next_avg_t[-1] = float(time_arr[-1])
         next_avg_y[-1] = float(val_arr[-1])

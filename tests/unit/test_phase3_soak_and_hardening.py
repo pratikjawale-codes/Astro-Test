@@ -133,9 +133,9 @@ def test_ui_signals_thread_safety_queued_connection():
     code = source_path.read_text(encoding="utf-8")
 
     assert "Qt.ConnectionType.QueuedConnection" in code
-    assert "sample_received[str, float, float, float].connect" in code
-    assert "self.coordinator.sample_received[str, float, float, float].connect(" in code
-    assert "Qt.ConnectionType.QueuedConnection" in code
+    assert "samples_batch_received.connect" in code
+    assert "self.coordinator.samples_batch_received.connect(" in code
+    assert "records_batch_received.connect" in code
 
 
 def test_power_cut_crash_resilience_and_journal(tmp_path: Path):

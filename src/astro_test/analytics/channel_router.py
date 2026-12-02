@@ -41,7 +41,7 @@ class ChannelRouter:
     PRIMARY_COLORS = ["#00c0f0", "#ffb829", "#10b981", "#e5bca3"]
     AUXILIARY_COLORS = ["#a855f7", "#ec4899", "#3b82f6", "#14b8a6", "#f97316", "#84cc16"]
 
-    PRESSURE_KEYWORDS = {"pressure", "press", "chamber", "pt", "pc", "p1", "p2", "bar", "kpa", "mpa", "psi", "manifold", "dome", "injector"}
+    PRESSURE_KEYWORDS = {"pressure", "press", "chamber", "pt", "pc", "p1", "p2", "cc", "pb", "oxpb", "fpb", "bar", "kpa", "mpa", "psi", "manifold", "dome", "injector"}
     TEMPERATURE_KEYWORDS = {"temp", "tc", "rtd", "temperature", "degc", "thermocouple", "feedline", "cryo", "lox", "lch4", "skin", "wall"}
     VIBRATION_KEYWORDS = {"vib", "vibe", "vibration", "accel", "accelerometer", "acc", "turbopump", "bearing", "acoustic", "g", "shock"}
     FLOW_THRUST_KEYWORDS = {"thrust", "flow", "mass_flow", "lpm", "gpm", "kg/s", "kn", "lbf", "force", "axial"}
@@ -84,18 +84,75 @@ class ChannelRouter:
 
         return ChannelRole.GENERIC
 
+    AEROSPACE_GLOSSARY: dict[str, str] = {
+        "pt": "",
+        "tc": "",
+        "rtd": "RTD",
+        "cc": "Main Chamber",
+        "oxpb": "Ox-Rich Preburner",
+        "fpb": "Fuel-Rich Preburner",
+        "pb": "Preburner",
+        "lox": "LOX",
+        "lch4": "LCH4",
+        "ch4": "LCH4",
+        "lng": "LNG",
+        "rp1": "RP-1",
+        "gn2": "GN2",
+        "gh2": "GH2",
+        "n2o": "N2O",
+        "ox": "Oxidizer",
+        "oxy": "Oxidizer",
+        "tp": "Turbopump",
+        "inj": "Injector",
+        "mfv": "Main Fuel Valve",
+        "mov": "Main Oxidizer Valve",
+        "vib": "Vibration",
+        "vibe": "Vibration",
+        "acc": "Accelerometer",
+        "accel": "Accelerometer",
+        "temp": "Temperature",
+        "press": "Pressure",
+        "rpm": "RPM",
+        "ai": "AI",
+        "ao": "AO",
+        "daq": "DAQ",
+        "pxi": "PXI",
+        "ffsc": "FFSC",
+    }
+
     @classmethod
     def format_display_title(cls, channel_id: str, role: ChannelRole) -> str:
-        """Generates a polished aerospace engineering display title for the channel."""
-        clean = channel_id.replace("_", " ").replace("-", " ").title()
+        """Generates a clear aerospace engineering display title using domain glossary & acronym rules."""
+        # Split camelCase, underscores, and hyphens into clean tokens
+        spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", channel_id)
+        spaced = spaced.replace("_", " ").replace("-", " ")
+        raw_tokens = [t for t in spaced.split() if t]
 
-        if role == ChannelRole.PRESSURE and "Pressure" not in clean:
+        expanded: list[str] = []
+        for idx, tok in enumerate(raw_tokens):
+            low = tok.lower()
+            if low == "p" and idx == 0 and len(raw_tokens) > 1:
+                # Leading "P_" prefix denotes Pressure (handled by role/suffix)
+                continue
+            if low in cls.AEROSPACE_GLOSSARY:
+                mapped = cls.AEROSPACE_GLOSSARY[low]
+                if mapped:
+                    expanded.append(mapped)
+            elif tok.isupper() and len(tok) <= 4 and any(c.isalpha() for c in tok):
+                expanded.append(tok)
+            else:
+                expanded.append(tok.title())
+
+        clean = " ".join(expanded).strip() or channel_id
+        lower_clean = clean.lower()
+
+        if role == ChannelRole.PRESSURE and "pressure" not in lower_clean:
             return f"{clean} Pressure"
-        if role == ChannelRole.TEMPERATURE and "Temp" not in clean and "Temperature" not in clean:
-            return f"{clean} Temp"
-        if role == ChannelRole.VIBRATION and "Vib" not in clean and "Vibration" not in clean:
+        if role == ChannelRole.TEMPERATURE and "temp" not in lower_clean:
+            return f"{clean} Temperature"
+        if role == ChannelRole.VIBRATION and "vibration" not in lower_clean and "accel" not in lower_clean:
             return f"{clean} Vibration"
-        if role == ChannelRole.THRUST_FLOW and "Thrust" not in clean and "Flow" not in clean:
+        if role == ChannelRole.THRUST_FLOW and "thrust" not in lower_clean and "flow" not in lower_clean:
             return f"{clean} Thrust/Flow"
 
         return clean
@@ -132,7 +189,7 @@ class ChannelRouter:
                 from astro_test.analytics.channel_alias_manager import ChannelAliasManager
                 cid = ChannelAliasManager.resolve_channel(cid, alias_map)
 
-            unit = spec.get("unit", spec.get("engineering_unit", "V"))
+            unit = spec.get("unit", spec.get("engineering_unit", "unit unknown"))
             raw_unit = spec.get("raw_unit", "V")
             role = cls.classify_channel(cid, unit)
             title = spec.get("label") or cls.format_display_title(cid, role)

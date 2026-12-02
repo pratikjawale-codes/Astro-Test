@@ -515,14 +515,19 @@ class CsvReplaySource(BaseAcquisitionSource):
                     self._status = SourceStatus.COMPLETED
                 return
 
-            t_start_file = self._rows[0].source_timestamp
+            if self.override_run_id and hasattr(self._rows, "run_id"):
+                self._rows.run_id = self.override_run_id
+
+            curr_rec = self._rows[0]
+            t_start_file = curr_rec.source_timestamp
             wall_start = time.perf_counter()
             speed = max(0.01, self.playback_speed) if self.playback_speed > 0 else 0.0
 
-            for i, record in enumerate(self._rows):
+            for i in range(total_records):
                 if self._stop_event.is_set():
                     break
 
+                record = curr_rec
                 if self._callback:
                     emit_rec = record
                     if self.override_run_id and record.run_id != self.override_run_id:
@@ -530,9 +535,9 @@ class CsvReplaySource(BaseAcquisitionSource):
                     self._callback(emit_rec)
                     self._samples_emitted += 1
 
+                next_rec = self._rows[i + 1] if i < total_records - 1 else None
                 # High-precision time-accumulating pacing
-                if speed > 0 and i < total_records - 1:
-                    next_rec = self._rows[i + 1]
+                if speed > 0 and next_rec is not None:
                     delta_file = (next_rec.source_timestamp - t_start_file).total_seconds()
                     if delta_file < 0 or delta_file > 3600.0 * 24:
                         # Fallback for irregular timestamps
@@ -549,6 +554,9 @@ class CsvReplaySource(BaseAcquisitionSource):
                     # Unthrottled: yield cooperatively so Qt GUI thread and ingestion pipeline stay synchronized
                     if (i + 1) % 2500 == 0:
                         time.sleep(0.001)
+
+                if next_rec is not None:
+                    curr_rec = next_rec
 
             with self._lock:
                 if not self._stop_event.is_set():

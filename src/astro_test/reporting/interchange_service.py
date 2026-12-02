@@ -130,3 +130,48 @@ class FileInterchangeService:
 
         self.repository.save_report_manifest(manifest)
         return file_path, loss_report, manifest
+
+    def export_python_matlab_bundle(
+        self,
+        run_id: str,
+        output_dir: Path | str,
+        actor: str = "Engineer",
+    ) -> tuple[Path, Path]:
+        """
+        Exports a Python/MATLAB-ready post-test data reduction bundle:
+        1. <run_id>_telemetry.parquet (columnar telemetry for pandas.read_parquet / MATLAB parquetread)
+        2. <run_id>_metadata.json (run config, channel units/rates, SHA-256 checksum)
+        """
+        import json
+
+        out_dir = Path(output_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        parquet_path = out_dir / f"{run_id}_telemetry.parquet"
+        meta_path = out_dir / f"{run_id}_metadata.json"
+
+        pq_file, loss_report, manifest = self.export_run_to_parquet(
+            run_id=run_id,
+            output_path=parquet_path,
+            actor=actor,
+        )
+        run = self.repository.get_run(run_id)
+        channels = self.repository.get_channels(run_id)
+        metadata = {
+            "run_id": run_id,
+            "run_name": run.name if run else run_id,
+            "parquet_file": pq_file.name,
+            "parquet_sha256": manifest.artifacts[0].sha256 if manifest.artifacts else "",
+            "total_records": loss_report.total_records_processed,
+            "channels": [
+                {
+                    "channel_id": ch.channel_id,
+                    "label": ch.label,
+                    "engineering_unit": ch.engineering_unit,
+                    "expected_rate_hz": ch.expected_rate_hz,
+                    "sensor_id": ch.sensor_id,
+                }
+                for ch in channels
+            ],
+        }
+        meta_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        return pq_file, meta_path

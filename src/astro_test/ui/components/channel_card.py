@@ -150,6 +150,7 @@ class ChannelCard(QFrame):
 
         header_row.addStretch(1)
 
+        self._last_badge_state: tuple[str, str, str] | None = None
         self.lbl_quality = QLabel("IDLE")
         self.lbl_quality.setObjectName("qualityBadge")
         self._set_badge_style("IDLE", "#1a1a1a", "#888888")
@@ -381,6 +382,10 @@ class ChannelCard(QFrame):
         self._set_badge_style("IDLE", "#1a1a1a", "#888888")
 
     def _set_badge_style(self, text: str, bg_color: str, text_color: str) -> None:
+        state = (text, bg_color, text_color)
+        if getattr(self, "_last_badge_state", None) == state:
+            return
+        self._last_badge_state = state
         self.lbl_quality.setText(text)
         self.lbl_quality.setStyleSheet(
             f"background-color: {bg_color}; color: {text_color}; border: 1px solid {text_color}80; border-radius: 1px; padding: 2px 7px; font-family: 'Consolas', 'Segoe UI', monospace; font-weight: 700; font-size: 9.5px;"

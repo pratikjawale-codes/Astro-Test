@@ -207,3 +207,20 @@ def test_rocket_overview_synoptic_dynamic_routing(qapp):
     widget.handle_measurement(rec_tox)
     assert widget._state["tox"] == pytest.approx(90.15, abs=1e-2)
     assert "STEADY_READY" in widget.lbl_ox_temp.text()
+
+
+def test_aerospace_glossary_titles_and_unknown_unit_fallback(qapp):
+    """Verify aerospace glossary formatting preserves acronyms and dynamic plots never guess units."""
+    from astro_test.analytics.channel_router import ChannelRole, ChannelRouter
+
+    assert ChannelRouter.format_display_title("P_CC", ChannelRole.PRESSURE) == "Main Chamber Pressure"
+    assert ChannelRouter.format_display_title("PT_CHAMBER_101", ChannelRole.PRESSURE) == "Chamber 101 Pressure"
+    assert ChannelRouter.format_display_title("TC_LOX_FEEDLINE", ChannelRole.TEMPERATURE) == "LOX Feedline Temperature"
+    assert ChannelRouter.format_display_title("OxyMass", ChannelRole.GENERIC) == "Oxidizer Mass"
+    assert ChannelRouter.format_display_title("AI_01", ChannelRole.GENERIC) == "AI 01"
+
+    view = LiveMonitoringView()
+    view.add_sample("P_CC", 0.1, 75.0, 3.75)
+    plot = view.plot_widgets["P_CC"]
+    assert plot.unit == "unit unknown"
+    assert plot.lbl_title.text() == "Main Chamber Pressure [P_CC] (unit unknown)"

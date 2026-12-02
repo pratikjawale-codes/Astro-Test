@@ -293,3 +293,55 @@ def test_p2_4_shared_memory_ring_buffer_zero_copy_transfer():
     finally:
         ring.close()
         ring.unlink()
+
+
+def test_vectorized_100khz_ingest_chunk_and_incremental_spill(tmp_path: Path):
+    """Verify IngestionPipeline.ingest_chunk() + ValidationEngine.validate_chunk() + DirectStreamSink spill."""
+    from astro_test.acquisition.ingestion_pipeline import IngestionPipeline
+    from astro_test.acquisition.simulator_source import SimulatorSource
+    from astro_test.contracts.channel import ChannelConfig
+
+    ch_cfg = ChannelConfig(
+        channel_id="PT_OXPB",
+        label="Ox-Rich Preburner Pressure",
+        quantity="Pressure",
+        raw_unit="V",
+        engineering_unit="bar",
+        expected_rate_hz=100_000.0,
+        min_range=0.0,
+        max_range=400.0,
+        sensor_id="PT-OXPB-01",
+    )
+    sim = SimulatorSource(sample_rate_hz=1000.0)
+    pipeline = IngestionPipeline(source=sim, channels={"PT_OXPB": ch_cfg})
+
+    cfg = StreamSinkConfig(
+        run_id="RUN-100KHZ-TEST",
+        output_directory=tmp_path,
+        storage_format=StreamStorageFormat.PARQUET,
+        rate_threshold_hz=1000.0,
+        decimation_method=DecimationMethod.PEAK_PEAK,
+        decimation_target_rate_hz=30.0,
+    )
+    sink = DirectStreamSink(cfg)
+    sink._spill_threshold_samples = 5_000  # Force spill across chunks in unit test
+    pipeline.set_direct_stream_sink(sink)
+
+    # Inject 2 chunks of 6,000 samples @ 100 kHz with 1 NaN and 1 out-of-range sample
+    for blk in range(2):
+        ts_ns = np.arange(blk * 6_000, (blk + 1) * 6_000, dtype=np.int64) * 10_000 + int(1e18)
+        vals = np.full(6_000, 150.0, dtype=np.float64)
+        if blk == 0:
+            vals[10] = float("nan")
+            vals[20] = 999.0  # > max_range 400.0
+        handled = pipeline.ingest_chunk("PT_OXPB", ts_ns, vals, "bar", sample_rate_hz=100_000.0)
+        assert handled is True
+
+    assert pipeline.validator.total_ingested == 12_000
+    assert pipeline.validator.total_defective == 2
+    assert len(sink._spill_files.get("PT_OXPB", [])) >= 2
+
+    summary = sink.close()
+    assert summary.total_samples == 12_000
+    assert summary.file_path.exists()
+    assert not sink._spill_dir.exists()

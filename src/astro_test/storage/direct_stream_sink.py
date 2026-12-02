@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
+import math
 from pathlib import Path
 import threading
 import time
@@ -103,6 +104,12 @@ class DirectStreamSink:
         self._scalar_t_buf: dict[str, list[int]] = {}
         self._scalar_v_buf: dict[str, list[float]] = {}
         self._scalar_unit: dict[str, str] = {}
+
+        # Incremental disk spill for bounded live RAM at 10-100 kHz
+        self._spill_threshold_samples: int = 250_000
+        self._channel_buffered_samples: dict[str, int] = {}
+        self._spill_files: dict[str, list[Path]] = {}
+        self._spill_dir: Path = config.output_directory / f".spill_{self.session_id}"
 
         # Destination file path
         ext = ".mf4" if config.storage_format == StreamStorageFormat.MDF4 else (
@@ -273,7 +280,42 @@ class DirectStreamSink:
         self._channel_timestamps[channel_id].append(ts_arr)
         self._channel_values[channel_id].append(val_arr)
         self._channel_sample_counts[channel_id] += len(val_arr)
+        self._channel_buffered_samples[channel_id] = self._channel_buffered_samples.get(channel_id, 0) + len(val_arr)
         self._process_decimation(channel_id, ts_arr, val_arr, unit, eff_rate)
+        if self._channel_buffered_samples[channel_id] >= self._spill_threshold_samples:
+            self._spill_channel_to_disk(channel_id)
+
+    def _spill_channel_to_disk(self, channel_id: str) -> None:
+        """Flushes accumulated in-memory blocks for one channel to a temporary .npz spill file."""
+        t_blocks = self._channel_timestamps.get(channel_id)
+        v_blocks = self._channel_values.get(channel_id)
+        if not t_blocks or not v_blocks:
+            return
+        self._spill_dir.mkdir(parents=True, exist_ok=True)
+        part_idx = len(self._spill_files.get(channel_id, []))
+        safe_ch = "".join(c if c.isalnum() or c in "-_" else "_" for c in channel_id)
+        spill_path = self._spill_dir / f"{safe_ch}_part{part_idx:04d}.npz"
+        np.savez(spill_path, t=np.concatenate(t_blocks), v=np.concatenate(v_blocks))
+        self._spill_files.setdefault(channel_id, []).append(spill_path)
+        self._channel_timestamps[channel_id] = []
+        self._channel_values[channel_id] = []
+        self._channel_buffered_samples[channel_id] = 0
+
+    def _load_channel_arrays(self, channel_id: str) -> tuple[np.ndarray, np.ndarray]:
+        """Reassembles spilled + in-memory blocks for a channel."""
+        t_parts: list[np.ndarray] = []
+        v_parts: list[np.ndarray] = []
+        for sp in self._spill_files.get(channel_id, []):
+            with np.load(sp) as npz:
+                t_parts.append(npz["t"])
+                v_parts.append(npz["v"])
+        t_parts.extend(self._channel_timestamps.get(channel_id, []))
+        v_parts.extend(self._channel_values.get(channel_id, []))
+        if not t_parts:
+            return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float64)
+        if len(t_parts) == 1:
+            return t_parts[0], v_parts[0]
+        return np.concatenate(t_parts), np.concatenate(v_parts)
 
     def _flush_channel_scalar_buffer(self, channel_id: str) -> None:
         """Commits staged scalar samples for one channel into raw buffers and decimation."""
@@ -469,7 +511,7 @@ class DirectStreamSink:
                         engineering_unit=unit,
                         canonical_value=max_i,
                         canonical_unit=unit,
-                        quality_status=QualityStatus.GOOD,
+                        quality_status=QualityStatus.GOOD if math.isfinite(max_i) else QualityStatus.NON_FINITE,
                         acquisition_source="STREAM_DECIMATOR_MAX",
                     )
                     try:
@@ -501,7 +543,7 @@ class DirectStreamSink:
                         engineering_unit=unit,
                         canonical_value=rep_val,
                         canonical_unit=unit,
-                        quality_status=QualityStatus.GOOD,
+                        quality_status=QualityStatus.GOOD if math.isfinite(rep_val) else QualityStatus.NON_FINITE,
                         acquisition_source="STREAM_DECIMATOR",
                     )
                     try:
@@ -547,12 +589,17 @@ class DirectStreamSink:
         channels = self.recorded_channels
 
         # Write output file
-        if self.config.storage_format == StreamStorageFormat.MDF4:
-            self._write_mdf4()
-        elif self.config.storage_format == StreamStorageFormat.PARQUET:
-            self._write_parquet()
-        else:
-            self._write_raw_binary()
+        try:
+            if self.config.storage_format == StreamStorageFormat.MDF4:
+                self._write_mdf4()
+            elif self.config.storage_format == StreamStorageFormat.PARQUET:
+                self._write_parquet()
+            else:
+                self._write_raw_binary()
+        finally:
+            if self._spill_dir.exists():
+                import shutil
+                shutil.rmtree(self._spill_dir, ignore_errors=True)
 
         # Compute SHA-256
         hasher = hashlib.sha256()
@@ -649,13 +696,7 @@ class DirectStreamSink:
         global_t0: Optional[int] = None
 
         for ch in self.recorded_channels:
-            t_blocks = self._channel_timestamps.get(ch, [])
-            v_blocks = self._channel_values.get(ch, [])
-            if not t_blocks or not v_blocks:
-                continue
-
-            concat_t = np.concatenate(t_blocks)
-            concat_v = np.concatenate(v_blocks)
+            concat_t, concat_v = self._load_channel_arrays(ch)
             if len(concat_t) == 0:
                 continue
 
@@ -701,11 +742,8 @@ class DirectStreamSink:
         ref_t = None
 
         for ch in self.recorded_channels:
-            t_blocks = self._channel_timestamps.get(ch, [])
-            v_blocks = self._channel_values.get(ch, [])
-            if t_blocks and v_blocks:
-                c_t = np.concatenate(t_blocks)
-                c_v = np.concatenate(v_blocks)
+            c_t, c_v = self._load_channel_arrays(ch)
+            if len(c_t) > 0:
                 arrays[f"{ch}"] = c_v
                 if ref_t is None or len(c_t) > max_len:
                     ref_t = c_t

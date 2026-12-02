@@ -473,3 +473,39 @@ class PostFireDiagnosticEngine:
         doc.build(story)
         logger.info("Hot-fire scorecard PDF written successfully: %s (%d bytes)", out_p.name, out_p.stat().st_size)
         return out_p
+
+
+def compute_everest_ffsc_metrics(
+    pc_bar: float,
+    mdot_ox_kg_s: float,
+    mdot_fuel_kg_s: float,
+    thrust_kn: float,
+    throat_area_m2: float = 0.045,
+    lox_temps_k: np.ndarray | None = None,
+    time_s: np.ndarray | None = None,
+) -> dict[str, float]:
+    """
+    Computes AstroBase EVEREST FFSC (800 kN LOX/LCH4) propulsion & chilldown quick-look metrics:
+    - o_f_ratio: Oxidizer-to-Fuel mixture ratio
+    - throttle_pct: Thrust percentage relative to 800 kN nominal rating
+    - c_star_m_s: Characteristic velocity c* = (Pc_Pa * At) / mdot_total
+    - chilldown_slope_k_s: Linear cryogenic temperature slope dT/dt (K/s) if provided
+    """
+    mdot_total = mdot_ox_kg_s + mdot_fuel_kg_s
+    o_f_ratio = (mdot_ox_kg_s / mdot_fuel_kg_s) if mdot_fuel_kg_s > 0.0 else 0.0
+    throttle_pct = (thrust_kn / 800.0) * 100.0
+    pc_pa = pc_bar * 100_000.0
+    c_star_m_s = (pc_pa * throat_area_m2 / mdot_total) if mdot_total > 0.0 else 0.0
+
+    chilldown_slope_k_s = 0.0
+    if lox_temps_k is not None and time_s is not None and len(lox_temps_k) >= 2 and len(time_s) == len(lox_temps_k):
+        dt = float(time_s[-1] - time_s[0])
+        if dt > 0.0:
+            chilldown_slope_k_s = float((lox_temps_k[-1] - lox_temps_k[0]) / dt)
+
+    return {
+        "o_f_ratio": float(o_f_ratio),
+        "throttle_pct": float(throttle_pct),
+        "c_star_m_s": float(c_star_m_s),
+        "chilldown_slope_k_s": float(chilldown_slope_k_s),
+    }

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from astro_test.analytics.channel_router import ChannelRole, ChannelRouter
+from astro_test.analytics.channel_router import ChannelRouter
 from astro_test.services.unit_service import unit_service
 from astro_test.ui.dialogs.unit_converter_dialog import EngineeringUnitConverterDialog
 from astro_test.ui.plots.live_plot_widget import LivePlotWidget
@@ -320,9 +320,13 @@ class LiveMonitoringView(QWidget):
 
     def _register_new_channel(self, channel_id: str) -> None:
         """Dynamically registers or rebinds a plot widget for an arbitrary custom channel ID."""
-        role = ChannelRouter.classify_channel(channel_id)
-        title = ChannelRouter.format_display_title(channel_id, role)
-        unit = "bar" if role == ChannelRole.PRESSURE else ("°C" if role == ChannelRole.TEMPERATURE else ("m/s²" if role == ChannelRole.VIBRATION else ("kN" if role == ChannelRole.THRUST_FLOW else "V")))
+        coord_ch = None
+        if self.coordinator and hasattr(self.coordinator, "channels") and isinstance(self.coordinator.channels, dict):
+            coord_ch = self.coordinator.channels.get(channel_id)
+        unit = (coord_ch.engineering_unit if coord_ch and coord_ch.engineering_unit else "unit unknown")
+        raw_unit = (coord_ch.raw_unit if coord_ch and coord_ch.raw_unit else "V")
+        role = ChannelRouter.classify_channel(channel_id, unit=unit)
+        title = (coord_ch.label if coord_ch and coord_ch.label else None) or ChannelRouter.format_display_title(channel_id, role)
 
         # Check if any default primary plot has received 0 samples
         unclaimed_primary = None
@@ -335,7 +339,7 @@ class LiveMonitoringView(QWidget):
             old_cid = unclaimed_primary.channel_id
             if old_cid in self.plot_widgets:
                 del self.plot_widgets[old_cid]
-            unclaimed_primary.set_channel_identity(channel_id, title, unit)
+            unclaimed_primary.set_channel_identity(channel_id, title, unit, raw_unit=raw_unit)
             self.plot_widgets[channel_id] = unclaimed_primary
         else:
             # Allocate auxiliary plot (hidden by default unless active in current layout)
@@ -344,7 +348,7 @@ class LiveMonitoringView(QWidget):
                 channel_id=channel_id,
                 title=title,
                 unit=unit,
-                raw_unit="V",
+                raw_unit=raw_unit,
                 curve_color=color,
                 parent=self,
             )
@@ -394,8 +398,8 @@ class LiveMonitoringView(QWidget):
             widget.set_display_mode(mode)
 
     def _redraw_plots(self) -> None:
-        """Periodic 30 Hz timer slot to update pyqtgraph curves. Only redraws viewport plots."""
-        if self._is_paused:
+        """Periodic 30 Hz timer slot to update pyqtgraph curves. Only redraws visible viewport plots."""
+        if self._is_paused or (self.parent() is not None and not self.isVisible()):
             return
 
         # Viewport optimization: only update plots that are currently active in the current layout
@@ -428,6 +432,13 @@ class LiveMonitoringView(QWidget):
         """Clears all curves in all plot widgets."""
         for widget in self.plot_widgets.values():
             widget.clear_plot()
+
+    def reset_for_new_source(self) -> None:
+        """Resets curves, sample counters, and auxiliary plot visibility when switching sources."""
+        self.clear_all_plots()
+        self._received_sample_counts.clear()
+        for aux_w in self.auxiliary_plots.values():
+            aux_w.setVisible(False)
 
     def set_coordinator(self, coordinator: Any) -> None:
         """Sets telemetry coordinator reference for interactive toolbar operations."""

@@ -226,3 +226,31 @@ def test_safety_boundary_compliance():
     attrs = [attr.lower() for attr in dir(engine)]
     for word in prohibited:
         assert not any(word in a for a in attrs), f"Prohibited actuation term '{word}' in PostFireDiagnosticEngine!"
+
+
+def test_everest_ffsc_channels_and_metrics():
+    """Verify EVEREST FFSC 800 kN channel preset and O/F, throttle %, c*, and chilldown metrics."""
+    from astro_test.contracts.channel import get_everest_ffsc_channels
+    from astro_test.analytics.post_fire_engine import compute_everest_ffsc_metrics
+
+    chans = get_everest_ffsc_channels()
+    assert "PT_CHAMBER_MAIN" in chans
+    assert "PT_OXPB" in chans
+    assert "PT_FPB" in chans
+    assert chans["PT_CHAMBER_MAIN"].expected_rate_hz == 10000.0
+
+    t = np.array([0.0, 10.0, 20.0], dtype=np.float64)
+    temps = np.array([290.0, 190.0, 90.0], dtype=np.float64)
+    metrics = compute_everest_ffsc_metrics(
+        pc_bar=180.0,
+        mdot_ox_kg_s=180.0,
+        mdot_fuel_kg_s=50.0,
+        thrust_kn=800.0,
+        throat_area_m2=0.045,
+        lox_temps_k=temps,
+        time_s=t,
+    )
+    assert metrics["o_f_ratio"] == pytest.approx(3.6)
+    assert metrics["throttle_pct"] == pytest.approx(100.0)
+    assert metrics["c_star_m_s"] == pytest.approx(180.0 * 100_000.0 * 0.045 / 230.0)
+    assert metrics["chilldown_slope_k_s"] == pytest.approx(-10.0)

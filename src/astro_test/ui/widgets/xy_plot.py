@@ -80,9 +80,13 @@ class XYPlotWidget(BaseWorkspaceWidget):
             self._y_buf.append(self._last_y)
             self._last_x = None
             self._last_y = None
+            self._dirty = True
 
     def _redraw(self) -> None:
+        if not self.isVisible() or not getattr(self, "_dirty", True):
+            return
         if self._x_buf and self._y_buf:
+            self._dirty = False
             self.curve.setData(list(self._x_buf), list(self._y_buf))
 
     def on_refresh(self) -> None:

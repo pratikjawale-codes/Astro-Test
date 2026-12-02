@@ -59,9 +59,14 @@ class NIDaqmxSource(BaseAcquisitionSource):
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._callback: Callable[[MeasurementRecord], None] | None = None
+        self._chunk_callback: Callable[..., bool] | None = None
         self._sequence_counters: dict[str, int] = {}
         self.channel_configs: dict[str, ChannelConfig] = {}
         self.override_run_id: str | None = None
+
+    def set_chunk_callback(self, callback: Callable[..., bool] | None) -> None:
+        """Registers an optional vectorized chunk callback for high-rate (>= 1 kHz) channels."""
+        self._chunk_callback = callback
 
     def connect(self) -> bool:
         """Connects adapter to target chassis and configures channels."""
@@ -208,12 +213,27 @@ class NIDaqmxSource(BaseAcquisitionSource):
                 max_seq = 0
 
                 # Process samples channel by channel with monotonic per-sample timestamps
+                import numpy as _np
                 for ch_cfg, eng_vals, t_recv in block_data:
                     cid = ch_cfg.channel_id
                     sid = ch_cfg.sensor_id
                     unit = ch_cfg.engineering_unit
                     cfg_entry = self.channel_configs.get(cid)
                     raw_unit = cfg_entry.raw_unit if cfg_entry else ("V" if "degC" not in unit and "strain" not in unit else unit)
+
+                    n_pts = len(eng_vals)
+                    if self._chunk_callback is not None and n_pts > 0:
+                        seq_start = self._sequence_counters.get(cid, 0)
+                        vals_arr = _np.asarray(eng_vals, dtype=_np.float64)
+                        ts_ns_arr = stream_start_mono_ns + _np.round(
+                            (seq_start + _np.arange(n_pts, dtype=_np.float64)) / fs * 1_000_000_000.0
+                        ).astype(_np.int64)
+                        if self._chunk_callback(cid, ts_ns_arr, vals_arr, unit, fs):
+                            self._sequence_counters[cid] = seq_start + n_pts
+                            self._samples_emitted += n_pts
+                            if seq_start + n_pts > max_seq:
+                                max_seq = seq_start + n_pts
+                            continue
 
                     for val in eng_vals:
                         if self._stop_event.is_set():

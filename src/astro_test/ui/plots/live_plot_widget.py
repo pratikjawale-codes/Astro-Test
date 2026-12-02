@@ -63,6 +63,7 @@ class LivePlotWidget(QFrame):
         self._time_buffer: deque[float] = deque(maxlen=max_buffer_points)
         self._val_buffer: deque[float] = deque(maxlen=max_buffer_points)
         self._raw_val_buffer: deque[float] = deque(maxlen=max_buffer_points)
+        self._dirty: bool = True
 
         self._build_ui()
 
@@ -211,7 +212,6 @@ class LivePlotWidget(QFrame):
         # pyqtgraph PlotWidget setup
         pg.setConfigOption("background", "#050505")
         pg.setConfigOption("foreground", "#898989")
-        pg.setConfigOptions(antialias=True)
 
         self.plot_item = pg.PlotWidget()
         self.plot_item.setMouseEnabled(x=True, y=True)
@@ -262,6 +262,7 @@ class LivePlotWidget(QFrame):
         """Handler for LOD downsampler dropdown change."""
         lod_modes = {0: "LTTB", 1: "MIN_MAX", 2: "OFF"}
         self.lod_mode = lod_modes.get(index, "LTTB")
+        self._dirty = True
         self.update_plot()
 
     def set_lod_mode(self, mode: str) -> None:
@@ -273,6 +274,7 @@ class LivePlotWidget(QFrame):
             self.combo_lod.blockSignals(True)
             self.combo_lod.setCurrentIndex(lod_idx_map[mode_upper])
             self.combo_lod.blockSignals(False)
+            self._dirty = True
             self.update_plot()
 
     def set_display_unit(self, unit_str: str) -> None:
@@ -293,6 +295,7 @@ class LivePlotWidget(QFrame):
         self._update_title_label()
         if self.display_mode == "ENGINEERING":
             self.plot_item.setLabel("left", self.title_text, units=self.display_unit)
+        self._dirty = True
         self.auto_range_y()
         self.update_plot()
 
@@ -325,11 +328,11 @@ class LivePlotWidget(QFrame):
         return self.display_unit if self.display_mode == "ENGINEERING" else self.raw_unit
 
     def _update_title_label(self) -> None:
-        """Refreshes the card header text with current channel ID, unit, and staleness."""
+        """Refreshes the card header text with clear engineering title, channel ID, unit, and staleness."""
         if self.display_mode == "ENGINEERING":
-            title = f"{self.channel_id} — {self.title_text} ({self.display_unit})"
+            title = f"{self.title_text} [{self.channel_id}] ({self.display_unit})"
         else:
-            title = f"{self.channel_id} — {self.title_text} [RAW ({self.raw_unit})]"
+            title = f"{self.title_text} [{self.channel_id}] [RAW ({self.raw_unit})]"
 
         if self._is_stale:
             title += " [OFFLINE / STALE]"
@@ -355,6 +358,7 @@ class LivePlotWidget(QFrame):
             self.plot_item.setLabel("left", f"{self.title_text} (Raw)", units=self.raw_unit)
             self.combo_unit.setEnabled(False)
 
+        self._dirty = True
         self.auto_range_y()
         self.update_plot()
 
@@ -405,6 +409,7 @@ class LivePlotWidget(QFrame):
         self._time_buffer.append(t_s)
         self._val_buffer.append(value)
         self._raw_val_buffer.append(raw_value if raw_value is not None else value)
+        self._dirty = True
 
     def add_points(self, points: list[tuple[float, float, float | None]]) -> None:
         """Batch appends [(timestamp, engineering_value, raw_value)] samples to rolling buffers."""
@@ -416,11 +421,13 @@ class LivePlotWidget(QFrame):
             self._time_buffer.append(t_s)
             self._val_buffer.append(value)
             self._raw_val_buffer.append(raw_value if raw_value is not None else value)
+        self._dirty = True
 
     def update_plot(self) -> None:
         """Redraws the plot curve with currently buffered samples according to display mode, active unit, and LOD decimation."""
-        if self.is_paused or len(self._time_buffer) < 2:
+        if self.is_paused or not self._dirty or len(self._time_buffer) < 2:
             return
+        self._dirty = False
 
         t_data = np.asarray(self._time_buffer, dtype=np.float64)
         if self.display_mode == "ENGINEERING":
@@ -461,9 +468,9 @@ class LivePlotWidget(QFrame):
 
         self._last_total_points = len(t_vis)
 
-        # Dynamic Level of Detail (LOD) downsampling
+        # Dynamic Level of Detail (LOD) downsampling (auto-select fast Min-Max above 20k points)
         if self.lod_mode != "OFF" and len(t_vis) > self.lod_target_points:
-            if self.lod_mode == "LTTB":
+            if self.lod_mode == "LTTB" and len(t_vis) <= 20_000:
                 t_render, v_render, _ = MinMaxEnvelopeDecimator.decimate_lttb(
                     t_vis, v_vis, target_points=self.lod_target_points
                 )
@@ -490,6 +497,7 @@ class LivePlotWidget(QFrame):
     def set_time_window(self, duration_s: float) -> None:
         """Changes the horizontal rolling time window length (e.g. 5s, 10s, 30s, 60s, or 0.0 for Full Run)."""
         self.window_duration_s = max(0.0, duration_s)
+        self._dirty = True
         if len(self._time_buffer) >= 2:
             latest_t = float(self._time_buffer[-1])
             first_t = float(self._time_buffer[0])

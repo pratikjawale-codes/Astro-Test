@@ -177,6 +177,8 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
 
         self._pending_samples: list[float] = []
         self._pending_timestamps: list[int] = []
+        self._dirty: bool = True
+        self._last_regime: str | None = None
 
     def _reinit_engine(self) -> None:
         """Instantiates or reconfigures the underlying SpectrogramEngine."""
@@ -211,6 +213,7 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
             ts_ns = record.receive_monotonic_ns or int(record.receive_timestamp.timestamp() * 1e9)
             self._pending_samples.append(record.engineering_value)
             self._pending_timestamps.append(ts_ns)
+            self._dirty = True
 
     def feed_channel_samples(
         self,
@@ -221,15 +224,23 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
         """High-throughput chunk ingestion bypassing single-record queues."""
         if channel_id == self.target_channel:
             self.engine.add_samples(samples, timestamps_ns)
+            self._dirty = True
 
     def _refresh_display(self) -> None:
         """Periodic 30 Hz GUI refresh rendering waterfall texture and slice curve."""
+        if not self.isVisible():
+            return
         if self._pending_samples:
             s_copy = list(self._pending_samples)
             t_copy = list(self._pending_timestamps)
             self._pending_samples.clear()
             self._pending_timestamps.clear()
             self.engine.add_samples(s_copy, t_copy)
+            self._dirty = True
+
+        if not self._dirty:
+            return
+        self._dirty = False
 
         matrix = self.engine.matrix
         # Coordinate mapping: X = Time (-history_seconds to 0 s), Y = Frequency (0 to freq_max kHz)
@@ -251,17 +262,19 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
             # Update KPI text
             self.lbl_peak_kpi.setText(f"Peak: {latest.peak_frequency_hz:.1f} Hz ({latest.peak_psd_db:.1f} dB)")
 
-            # Update Regime Badge
+            # Update Regime Badge (only re-apply stylesheet on state change)
             regime = latest.dominant_regime
-            self.lbl_regime_badge.setText(regime)
-            if regime == "CHUGGING":
-                self.lbl_regime_badge.setStyleSheet("background-color: rgba(255, 184, 41, 0.12); color: #ffb829; border: 1px solid rgba(255, 184, 41, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
-            elif regime == "BUZZING":
-                self.lbl_regime_badge.setStyleSheet("background-color: rgba(249, 115, 22, 0.12); color: #f97316; border: 1px solid rgba(249, 115, 22, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
-            elif regime == "SCREECH":
-                self.lbl_regime_badge.setStyleSheet("background-color: rgba(239, 68, 68, 0.12); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
-            else:
-                self.lbl_regime_badge.setStyleSheet("background-color: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
+            if regime != self._last_regime:
+                self._last_regime = regime
+                self.lbl_regime_badge.setText(regime)
+                if regime == "CHUGGING":
+                    self.lbl_regime_badge.setStyleSheet("background-color: rgba(255, 184, 41, 0.12); color: #ffb829; border: 1px solid rgba(255, 184, 41, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
+                elif regime == "BUZZING":
+                    self.lbl_regime_badge.setStyleSheet("background-color: rgba(249, 115, 22, 0.12); color: #f97316; border: 1px solid rgba(249, 115, 22, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
+                elif regime == "SCREECH":
+                    self.lbl_regime_badge.setStyleSheet("background-color: rgba(239, 68, 68, 0.12); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
+                else:
+                    self.lbl_regime_badge.setStyleSheet("background-color: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.35); font-weight: 800; font-size: 9px; padding: 2px 6px; border-radius: 1px; font-family: 'Geist Mono', monospace;")
 
     def _on_channel_changed(self, new_channel: str) -> None:
         if new_channel and new_channel != self.target_channel:

@@ -458,3 +458,175 @@ class ModelEvaluator:
             hyperparameters=hyperparameters or {},
             disclaimer=MANDATORY_ML_DISCLAIMER,
         )
+
+
+class PhysicsInformedFFSCAnomalyEngine:
+    """
+    Live Multi-Channel Physics-Informed Anomaly Engine for FFSC Rocket Propulsion.
+
+    Detects cross-sensor physical decoupling and combustion instability onset
+    that single-channel static redlines miss:
+      1. Chamber Pressure vs. Propellant Mass Flow residual (injector/c* loss)
+      2. Axial Thrust vs. Chamber Pressure residual (nozzle/thrust decoupling)
+      3. Ox-Rich vs. Fuel-Rich Preburner pressure balance residual
+      4. Dynamic AC oscillation RMS energy (chugging / buzzing / screech onset)
+
+    ADVISORY EXPLORATORY DETECTION ONLY — zero actuator/abort authority.
+    """
+
+    def __init__(self, z_threshold: float = 4.0, ac_window: int = 16) -> None:
+        self.z_threshold = float(z_threshold)
+        self.ac_window = max(4, int(ac_window))
+        self.is_fitted = False
+        self._pc_coef: np.ndarray | None = None
+        self._pc_intercept: float = 0.0
+        self._thrust_coef: np.ndarray | None = None
+        self._thrust_intercept: float = 0.0
+        self._pb_coef: np.ndarray | None = None
+        self._pb_intercept: float = 0.0
+        self._res_scales: dict[str, tuple[float, float]] = {}  # key -> (median, mad_scale)
+        self._ac_history: list[float] = []
+
+    @staticmethod
+    def _fit_ridge(X: np.ndarray, y: np.ndarray, alpha: float = 1e-3) -> tuple[np.ndarray, float]:
+        from sklearn.linear_model import Ridge
+
+        model = Ridge(alpha=alpha)
+        model.fit(X, y)
+        return np.asarray(model.coef_, dtype=np.float64), float(model.intercept_)
+
+    @staticmethod
+    def _robust_stats(arr: np.ndarray) -> tuple[float, float]:
+        med = float(np.median(arr))
+        mad = float(np.median(np.abs(arr - med))) * 1.4826
+        std = float(np.std(arr))
+        scale = max(mad, std * 0.5, 1e-3)
+        return med, scale
+
+    def fit(self, nominal: dict[str, np.ndarray]) -> None:
+        """Fits cross-channel FFSC physics models on nominal baseline telemetry."""
+        pc = np.asarray(nominal["pc_bar"], dtype=np.float64)
+        ox = np.asarray(nominal["mdot_ox_kg_s"], dtype=np.float64)
+        fuel = np.asarray(nominal["mdot_fuel_kg_s"], dtype=np.float64)
+        thrust = np.asarray(nominal["thrust_kn"], dtype=np.float64)
+        oxpb = np.asarray(nominal["oxpb_bar"], dtype=np.float64)
+        fpb = np.asarray(nominal["fpb_bar"], dtype=np.float64)
+
+        X_flow = np.column_stack([ox, fuel])
+        self._pc_coef, self._pc_intercept = self._fit_ridge(X_flow, pc)
+        pc_res = pc - (X_flow @ self._pc_coef + self._pc_intercept)
+
+        X_pc = pc.reshape(-1, 1)
+        self._thrust_coef, self._thrust_intercept = self._fit_ridge(X_pc, thrust)
+        thrust_res = thrust - (X_pc @ self._thrust_coef + self._thrust_intercept)
+
+        X_fpb = fpb.reshape(-1, 1)
+        self._pb_coef, self._pb_intercept = self._fit_ridge(X_fpb, oxpb)
+        pb_res = oxpb - (X_fpb @ self._pb_coef + self._pb_intercept)
+
+        pc_diff = np.diff(pc, prepend=pc[0])
+        ac_rms = pd.Series(pc_diff).rolling(window=min(3, self.ac_window), min_periods=2).std(ddof=0).fillna(0.0).to_numpy()
+
+        self._res_scales = {
+            "pc_flow_residual": self._robust_stats(pc_res),
+            "thrust_pc_residual": self._robust_stats(thrust_res),
+            "preburner_balance_residual": self._robust_stats(pb_res),
+            "combustion_ac_rms": self._robust_stats(ac_rms),
+        }
+        self._ac_history.clear()
+        self.is_fitted = True
+
+    def score_batch(self, signals: dict[str, np.ndarray]) -> dict[str, Any]:
+        """Vectorized scoring of multi-channel FFSC arrays with fault-mechanism attribution."""
+        if not self.is_fitted:
+            raise RuntimeError("PhysicsInformedFFSCAnomalyEngine must be fitted before scoring.")
+
+        pc = np.asarray(signals["pc_bar"], dtype=np.float64)
+        ox = np.asarray(signals["mdot_ox_kg_s"], dtype=np.float64)
+        fuel = np.asarray(signals["mdot_fuel_kg_s"], dtype=np.float64)
+        thrust = np.asarray(signals["thrust_kn"], dtype=np.float64)
+        oxpb = np.asarray(signals["oxpb_bar"], dtype=np.float64)
+        fpb = np.asarray(signals["fpb_bar"], dtype=np.float64)
+
+        X_flow = np.column_stack([ox, fuel])
+        pc_res = pc - (X_flow @ self._pc_coef + self._pc_intercept)
+        thrust_res = thrust - (pc.reshape(-1, 1) @ self._thrust_coef + self._thrust_intercept)
+        pb_res = oxpb - (fpb.reshape(-1, 1) @ self._pb_coef + self._pb_intercept)
+        pc_diff = np.diff(pc, prepend=pc[0])
+        ac_rms = pd.Series(pc_diff).rolling(window=min(3, self.ac_window), min_periods=2).std(ddof=0).fillna(0.0).to_numpy()
+
+        raw_map = {
+            "pc_flow_residual": pc_res,
+            "thrust_pc_residual": thrust_res,
+            "preburner_balance_residual": pb_res,
+            "combustion_ac_rms": ac_rms,
+        }
+        z_cols = []
+        names = list(raw_map.keys())
+        for name in names:
+            med, scale = self._res_scales[name]
+            z_cols.append(np.abs(raw_map[name] - med) / scale)
+
+        z_mat = np.column_stack(z_cols)
+        max_z = np.max(z_mat, axis=1)
+        dom_idx = np.argmax(z_mat, axis=1)
+        is_anom = max_z > self.z_threshold
+        mechanisms = [names[i] if is_anom[k] else "NOMINAL" for k, i in enumerate(dom_idx)]
+        return {
+            "is_anomaly": is_anom,
+            "max_z_score": max_z,
+            "dominant_mechanism": mechanisms,
+            "disclaimer": MANDATORY_ML_DISCLAIMER,
+        }
+
+    def score_sample(self, sample: dict[str, float]) -> dict[str, Any]:
+        """Low-latency (<0.1 ms) live streaming inference for a single multi-channel snapshot."""
+        if not self.is_fitted:
+            return {"is_anomaly": False, "max_z_score": 0.0, "mechanism": "UNFITTED", "disclaimer": MANDATORY_ML_DISCLAIMER}
+
+        pc = float(sample["pc_bar"])
+        ox = float(sample["mdot_ox_kg_s"])
+        fuel = float(sample["mdot_fuel_kg_s"])
+        thrust = float(sample["thrust_kn"])
+        oxpb = float(sample["oxpb_bar"])
+        fpb = float(sample["fpb_bar"])
+
+        self._ac_history.append(pc)
+        if len(self._ac_history) > min(3, self.ac_window) + 1:
+            self._ac_history.pop(0)
+        ac_rms = float(np.std(np.diff(self._ac_history))) if len(self._ac_history) >= 3 else 0.0
+
+        residuals = {
+            "pc_flow_residual": pc - (ox * float(self._pc_coef[0]) + fuel * float(self._pc_coef[1]) + self._pc_intercept),
+            "thrust_pc_residual": thrust - (pc * float(self._thrust_coef[0]) + self._thrust_intercept),
+            "preburner_balance_residual": oxpb - (fpb * float(self._pb_coef[0]) + self._pb_intercept),
+            "combustion_ac_rms": ac_rms,
+        }
+        best_name = "NOMINAL"
+        best_z = 0.0
+        for name, val in residuals.items():
+            med, scale = self._res_scales[name]
+            z = abs(val - med) / scale
+            if z > best_z:
+                best_z = z
+                best_name = name
+        is_anom = best_z > self.z_threshold
+        return {
+            "is_anomaly": is_anom,
+            "max_z_score": best_z,
+            "mechanism": best_name if is_anom else "NOMINAL",
+            "disclaimer": MANDATORY_ML_DISCLAIMER,
+        }
+
+    @staticmethod
+    def evaluate_detection(predicted: np.ndarray, truth: np.ndarray) -> tuple[float, float, float]:
+        """Computes (precision, recall, f1) against boolean ground-truth fault mask."""
+        pred_b = np.asarray(predicted, dtype=bool)
+        true_b = np.asarray(truth, dtype=bool)
+        tp = int(np.count_nonzero(pred_b & true_b))
+        fp = int(np.count_nonzero(pred_b & ~true_b))
+        fn = int(np.count_nonzero(~pred_b & true_b))
+        precision = tp / max(1, tp + fp)
+        recall = tp / max(1, tp + fn)
+        f1 = (2.0 * precision * recall) / max(1e-9, precision + recall)
+        return precision, recall, f1

@@ -334,7 +334,7 @@ class MainWindow(QMainWindow):
         banner_layout.setContentsMargins(16, 6, 16, 6)
 
         banner_text = QLabel(
-            "[ + ] ASTRO-TEST PROTOTYPE // SIMULATOR & FILE REPLAY // REQ-SAFE-001 PASSIVE ADVISORY [ + ]"
+            "[ + ] ASTRO-TEST // EVEREST FFSC PROPULSION TELEMETRY — PASSIVE ADVISORY MONITOR [ + ]"
         )
         banner_text.setObjectName("safetyBannerText")
         banner_layout.addWidget(banner_text)
@@ -428,18 +428,35 @@ class MainWindow(QMainWindow):
         self.view_admin = AdminAuditView(repository=self.coordinator.repository, coordinator=self.coordinator, parent=self)
 
         nav_items = [
-            ("01. OPERATIONS DASHBOARD +", self.view_home),
-            ("02. SOURCES & ACQUISITION +", self.view_acq_setup),
-            ("03. EVENT & DIAGNOSTICS +", self.view_alarm_centre),
-            ("04. REPORT BUILDER & EXPORT +", self.view_reports),
-            ("05. SIGNAL ANALYSIS WORKSPACE +", self.view_run_analysis),
+            ("01. LIVE MISSION VIEW +", self.view_home),
+            ("02. DATA SOURCES & REPLAY +", self.view_acq_setup),
+            ("03. ALARMS & EVENTS +", self.view_alarm_centre),
+            ("04. REPORTS & EXPORT +", self.view_reports),
+            ("05. SIGNAL ANALYSIS +", self.view_run_analysis),
             ("06. RUN COMPARISON +", self.view_run_comparison),
-            ("07. RUN MANAGER & HISTORY +", self.view_test_runs),
+            ("07. RUN HISTORY +", self.view_test_runs),
             ("08. SENSOR REGISTRY +", self.view_sensor_registry),
-            ("09. MATERIAL & THERMAL +", self.view_materials),
-            ("10. ML ADVISORY & DIAGNOSTICS +", self.view_ml_advisory),
-            ("11. SETTINGS & SYSTEM AUDIT +", self.view_admin),
+            ("09. MATERIALS & THERMAL +", self.view_materials),
+            ("10. LIVE ML ANOMALY +", self.view_ml_advisory),
+            ("11. SYSTEM & AUDIT +", self.view_admin),
         ]
+
+        self.engineering_nav_container = QWidget()
+        eng_nav_layout = QVBoxLayout(self.engineering_nav_container)
+        eng_nav_layout.setContentsMargins(0, 0, 0, 0)
+        eng_nav_layout.setSpacing(0)
+        self.engineering_nav_container.setVisible(False)
+
+        self.btn_toggle_engineering = QPushButton("⚙ ENGINEERING & SYSTEM ▸")
+        self.btn_toggle_engineering.setProperty("class", "navButton")
+        self.btn_toggle_engineering.setCheckable(True)
+        self.btn_toggle_engineering.setToolTip("Expand secondary Engineering, Registry, ML, and System Audit views")
+
+        def _toggle_eng_nav(checked: bool) -> None:
+            self.engineering_nav_container.setVisible(checked)
+            self.btn_toggle_engineering.setText("⚙ ENGINEERING & SYSTEM ▾" if checked else "⚙ ENGINEERING & SYSTEM ▸")
+
+        self.btn_toggle_engineering.toggled.connect(_toggle_eng_nav)
 
         for index, (label_text, view_widget) in enumerate(nav_items):
             btn = QPushButton(label_text)
@@ -447,7 +464,13 @@ class MainWindow(QMainWindow):
             btn.setProperty("class", "navButton")
             btn.setCheckable(True)
             self.nav_button_group.addButton(btn, index)
-            sidebar_layout.addWidget(btn)
+            if index < 5:
+                sidebar_layout.addWidget(btn)
+            else:
+                if index == 5:
+                    sidebar_layout.addWidget(self.btn_toggle_engineering)
+                    sidebar_layout.addWidget(self.engineering_nav_container)
+                eng_nav_layout.addWidget(btn)
             self.views_stack.addWidget(view_widget)
 
         sidebar_layout.addStretch(1)
@@ -572,15 +595,9 @@ class MainWindow(QMainWindow):
         self.coordinator.samples_batch_received.connect(
             self.view_live_monitoring.add_samples_batch, Qt.ConnectionType.QueuedConnection
         )
-        self.coordinator.sample_received[str, float, float, float].connect(
-            self.view_live_monitoring.add_sample, Qt.ConnectionType.QueuedConnection
-        )
         self.view_home.set_coordinator(self.coordinator)
         self.coordinator.records_batch_received.connect(
             self.view_home.view_workspace.handle_measurements_batch, Qt.ConnectionType.QueuedConnection
-        )
-        self.coordinator.record_received.connect(
-            self.view_home.view_workspace.handle_measurement, Qt.ConnectionType.QueuedConnection
         )
 
         # 2. Telemetry card updates to Operations Overview
@@ -593,9 +610,15 @@ class MainWindow(QMainWindow):
             self._on_counters_updated, Qt.ConnectionType.QueuedConnection
         )
 
-        # 4. Run State changes
+        # 4. Run State & Source changes
         self.coordinator.run_state_changed.connect(
             self._on_run_state_changed, Qt.ConnectionType.QueuedConnection
+        )
+        self.coordinator.source_changed.connect(
+            self.view_live_monitoring.reset_for_new_source, Qt.ConnectionType.QueuedConnection
+        )
+        self.coordinator.source_changed.connect(
+            self.view_operations.reset_peaks, Qt.ConnectionType.QueuedConnection
         )
 
         # 5. Stale channels watchdog
@@ -655,6 +678,8 @@ class MainWindow(QMainWindow):
         for idx in range(self.views_stack.count()):
             w = self.views_stack.widget(idx)
             if w == target_widget:
+                if idx >= 5 and hasattr(self, "btn_toggle_engineering") and not self.btn_toggle_engineering.isChecked():
+                    self.btn_toggle_engineering.setChecked(True)
                 btn = self.nav_button_group.button(idx)
                 if btn:
                     btn.setChecked(True)

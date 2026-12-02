@@ -1532,5 +1532,66 @@ def test_default_contamination_and_missed_fault_event_reporting():
     assert metrics.detection_delay_seconds == pytest.approx(2.0, abs=1e-6)
 
 
+def test_physics_informed_ffsc_anomaly_engine_above_95_pct_f1():
+    """Verify PhysicsInformedFFSCAnomalyEngine catches coupled rocket faults (>=95% P/R/F1) missed by static limits."""
+    from astro_test.analytics.anomaly_detector import PhysicsInformedFFSCAnomalyEngine
+
+    rng = np.random.default_rng(42)
+
+    def _gen_nominal(n: int) -> dict[str, np.ndarray]:
+        throttle = 0.6 + 0.4 * (0.5 + 0.5 * np.sin(np.linspace(0, 4 * np.pi, n)))
+        mdot_ox = 180.0 * throttle + rng.normal(0.0, 0.2, n)
+        mdot_fuel = 50.0 * throttle + rng.normal(0.0, 0.08, n)
+        pc = 0.78 * (mdot_ox + mdot_fuel) + rng.normal(0.0, 0.15, n)
+        thrust = 4.44 * pc + rng.normal(0.0, 0.5, n)
+        fpb = 1.35 * pc + rng.normal(0.0, 0.2, n)
+        oxpb = 1.02 * fpb + rng.normal(0.0, 0.15, n)
+        return {
+            "pc_bar": pc,
+            "mdot_ox_kg_s": mdot_ox,
+            "mdot_fuel_kg_s": mdot_fuel,
+            "thrust_kn": thrust,
+            "oxpb_bar": oxpb,
+            "fpb_bar": fpb,
+        }
+
+    train_data = _gen_nominal(1000)
+    engine = PhysicsInformedFFSCAnomalyEngine(z_threshold=4.5, ac_window=16)
+    engine.fit(train_data)
+
+    test_data = _gen_nominal(1000)
+    truth = np.zeros(1000, dtype=bool)
+
+    # Fault 1 (200..260): Pc sensor drift / injector c* loss (-20% Pc at nominal mass flow; still inside 0-300 bar!)
+    test_data["pc_bar"][200:260] *= 0.80
+    truth[200:260] = True
+
+    # Fault 2 (450..510): Ox-Rich preburner imbalance (+25 bar offset)
+    test_data["oxpb_bar"][450:510] += 25.0
+    truth[450:510] = True
+
+    # Fault 3 (700..760): High-frequency combustion chugging instability (+/- 12 bar oscillation)
+    test_data["pc_bar"][700:760] += 12.0 * np.sin(np.arange(60) * 1.7)
+    truth[700:760] = True
+
+    res = engine.score_batch(test_data)
+    precision, recall, f1 = engine.evaluate_detection(res["is_anomaly"], truth)
+    assert precision >= 0.95
+    assert recall >= 0.95
+    assert f1 >= 0.95
+
+    # Verify live single-sample scoring path
+    live_anom = engine.score_sample({
+        "pc_bar": float(test_data["pc_bar"][220]),
+        "mdot_ox_kg_s": float(test_data["mdot_ox_kg_s"][220]),
+        "mdot_fuel_kg_s": float(test_data["mdot_fuel_kg_s"][220]),
+        "thrust_kn": float(test_data["thrust_kn"][220]),
+        "oxpb_bar": float(test_data["oxpb_bar"][220]),
+        "fpb_bar": float(test_data["fpb_bar"][220]),
+    })
+    assert live_anom["is_anomaly"] is True
+    assert live_anom["mechanism"] in ("pc_flow_residual", "thrust_pc_residual", "combustion_ac_rms")
+
+
 
 

@@ -336,6 +336,19 @@ class ReportsView(QWidget):
         self.btn_export_parquet.clicked.connect(self._on_export_parquet_clicked)
         hero_row.addWidget(self.btn_export_parquet)
 
+        self.btn_export_bundle = QPushButton("🐍 PYTHON / MATLAB BUNDLE +")
+        self.btn_export_bundle.setToolTip("Export Parquet + Metadata JSON bundle for Python/MATLAB post-test reduction")
+        self.btn_export_bundle.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(0, 192, 240, 0.08); color: #00c0f0; border: 1px solid rgba(0, 192, 240, 0.45); border-radius: 1px;
+                padding: 7px 12px; font-weight: 600; font-size: 11px; text-transform: uppercase;
+            }
+            QPushButton:hover { background-color: #00c0f0; color: #000000; }
+            QPushButton:disabled { background-color: rgba(255, 255, 255, 0.02); color: #5e5e5e; }
+        """)
+        self.btn_export_bundle.clicked.connect(self._on_export_bundle_clicked)
+        hero_row.addWidget(self.btn_export_bundle)
+
         hero_row.addStretch(1)
         config_layout.addLayout(hero_row)
 
@@ -576,6 +589,27 @@ class ReportsView(QWidget):
     def _on_export_parquet_clicked(self) -> None:
         """Triggered when Export Parquet is clicked."""
         self._start_export_task(task_type="PARQUET")
+
+    def _on_export_bundle_clicked(self) -> None:
+        """Exports a Python/MATLAB-ready Parquet + metadata JSON bundle."""
+        if not self.coordinator or not self.coordinator.repository:
+            QMessageBox.warning(self, "No Database Connection", "Telemetry coordinator / repository is not connected.")
+            return
+        run_id = self.cb_run.currentData()
+        if not run_id:
+            QMessageBox.warning(self, "No Run Selected", "Select a completed test run first.")
+            return
+        out_dir = self.reports_dir / "analysis_bundles"
+        pq_file, meta_path = self.coordinator.interchange_service.export_python_matlab_bundle(
+            run_id=run_id,
+            output_dir=out_dir,
+            actor=self.txt_operator.text().strip() or "Engineer",
+        )
+        QMessageBox.information(
+            self,
+            "Analysis Bundle Exported",
+            f"Exported Python/MATLAB reduction bundle:\n• {pq_file}\n• {meta_path}",
+        )
 
     def _start_export_task(self, task_type: str) -> None:
         if not self.coordinator or not self.coordinator.repository:

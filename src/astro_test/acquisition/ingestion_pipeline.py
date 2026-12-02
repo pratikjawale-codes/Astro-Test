@@ -101,8 +101,44 @@ class IngestionPipeline:
             for ch_cfg in iter_cfgs:
                 self.channels.setdefault(ch_cfg.channel_id, ch_cfg)
 
+        if hasattr(self.source, "set_chunk_callback"):
+            self.source.set_chunk_callback(self.ingest_chunk)
         self.source.start_stream(self._on_raw_record_received)
         logger.info("IngestionPipeline started for source '%s'.", self.source.source_id)
+        return True
+
+    def ingest_chunk(
+        self,
+        channel_id: str,
+        timestamps_ns: Any,
+        values: Any,
+        unit: str,
+        sample_rate_hz: float | None = None,
+    ) -> bool:
+        """
+        High-rate vectorized chunk ingestion path (10 kHz - 100 kHz+).
+        Routes high-rate NumPy chunks directly into DirectStreamSink after vectorized
+        validation, bypassing per-sample Pydantic MeasurementRecord overhead.
+        Returns True if handled by DirectStreamSink, False to fall back to per-record path.
+        """
+        if not (self._direct_stream_sink and getattr(self._direct_stream_sink, "is_active", False)):
+            return False
+
+        chan_cfg = self.channels.get(channel_id)
+        chan_rate = chan_cfg.expected_rate_hz if chan_cfg else None
+        src_rate = getattr(self.source, "sample_rate_hz", None)
+        eff_rate = max(float(sample_rate_hz or 0.0), float(chan_rate or 0.0), float(src_rate or 0.0)) or None
+        if not self._direct_stream_sink.is_high_rate(channel_id, eff_rate):
+            return False
+
+        self.validator.validate_chunk(channel_id, values, timestamps_ns, chan_cfg)
+        self._direct_stream_sink.append_channel_data(
+            channel_id=channel_id,
+            timestamps_ns=timestamps_ns,
+            values=values,
+            unit=unit,
+            sample_rate_hz=eff_rate,
+        )
         return True
 
     def stop(self) -> None:

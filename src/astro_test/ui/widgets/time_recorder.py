@@ -110,9 +110,12 @@ class TimeRecorderWidget(BaseWorkspaceWidget):
         t_buf.append(rel_t)
         y_buf.append(record.engineering_value)
 
+        self._dirty = True
+
     def _redraw(self) -> None:
-        if not self._buffers:
+        if not self.isVisible() or not getattr(self, "_dirty", True) or not self._buffers:
             return
+        self._dirty = False
 
         latest_t = 0.0
         for cid, (t_buf, y_buf) in self._buffers.items():

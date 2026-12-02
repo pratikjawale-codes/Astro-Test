@@ -635,3 +635,60 @@ def test_relative_time_csv_surfaces_today_clock_anchor_notice_on_screen(temp_csv
     view._on_inspect_csv()
     assert "Anchored to Today's UTC Clock" in view.lbl_tz.text()
     assert "anchored to today's current UTC clock" in view.lbl_csv_warnings.text()
+
+
+def test_smooth_file_switching_resets_state_and_skips_duplicate_inspect(temp_csv_dir: Path, monkeypatch):
+    """Verify File A -> stop -> File B disconnects prior source, resets plots/anchors, and avoids double inspect."""
+    import os
+    from PySide6.QtWidgets import QApplication
+    from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+    from astro_test.ui.views.acquisition_setup_view import AcquisitionSetupView
+    from astro_test.ui.views.live_monitoring_view import LiveMonitoringView
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QApplication.instance() or QApplication([])
+
+    csv_a = temp_csv_dir / "file_a.csv"
+    csv_a.write_text("time_s,PT_A [bar]\n0.0,10.0\n0.1,11.0\n", encoding="utf-8")
+    csv_b = temp_csv_dir / "file_b.csv"
+    csv_b.write_text("time_s,PT_B [bar]\n0.0,20.0\n0.1,21.0\n", encoding="utf-8")
+
+    coord = TelemetryCoordinator(db_path=temp_csv_dir / "switch_test.db")
+    try:
+        live = LiveMonitoringView()
+        coord.source_changed.connect(live.reset_for_new_source)
+
+        view = AcquisitionSetupView()
+        view.set_coordinator(coord)
+
+        # Inspect + Activate File A (inspect_csv should only be called once, not twice!)
+        inspect_calls = []
+        orig_inspect = CsvReplaySource.inspect_csv
+
+        def _tracked_inspect(*args, **kwargs):
+            inspect_calls.append(args[0])
+            return orig_inspect(*args, **kwargs)
+
+        monkeypatch.setattr(CsvReplaySource, "inspect_csv", _tracked_inspect)
+
+        view.csv_path_input.setText(str(csv_a))
+        view._on_inspect_csv()
+        view._on_activate_csv_source()
+        assert len(inspect_calls) == 1
+        src_a = coord.source
+        live.add_sample("PT_A", 0.0, 10.0, 1.0)
+        assert len(live.plot_widgets["PT_A"]._val_buffer) == 1
+
+        # Start and stop run on File A, then switch to File B
+        coord.start_new_run(run_name="File A Run", operator="Engineer")
+        assert coord.stop_run() is True
+
+        view.csv_path_input.setText(str(csv_b))
+        view._on_activate_csv_source()
+
+        assert coord.source is not src_a
+        assert len(src_a._rows) == 0  # Prior source disconnected & freed
+        assert coord._stream_timeline_anchor is None
+        assert len(live.plot_widgets["PT_A"]._val_buffer) == 0
+    finally:
+        coord.close()
