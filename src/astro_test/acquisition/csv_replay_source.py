@@ -14,7 +14,6 @@ from astro_test.acquisition.base_source import BaseAcquisitionSource, SourceStat
 from astro_test.contracts.channel import ChannelConfig
 from astro_test.contracts.hardware import AcquisitionState, AdapterDiagnostics
 from astro_test.contracts.measurement import MeasurementRecord
-from astro_test.contracts.quality_status import QualityFlag
 from astro_test.interchange.csv_importer import CsvFormatProfile, CsvImporter, InterchangeLossReport
 
 logger = logging.getLogger("astro_test.acquisition.csv_replay")
