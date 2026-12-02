@@ -25,6 +25,9 @@ from astro_test.ui.widgets.base_widget import BaseWorkspaceWidget
 class FFTSpectrumWidget(BaseWorkspaceWidget):
     """Real-time / sliding buffer spectral power & amplitude spectrum widget."""
 
+    AUTO_REBIND_MAX_CHANNELS = 1
+    PREFER_DYNAMIC_CHANNELS = True
+
     def setup_ui(self, layout: QVBoxLayout) -> None:
         self.target_channel = self.channel_ids[0] if self.channel_ids else "CH-001"
         self._buf = deque(maxlen=1024)
@@ -80,13 +83,33 @@ class FFTSpectrumWidget(BaseWorkspaceWidget):
             self._times.append(record.source_timestamp.timestamp())
 
     def _recalculate_spectrum(self) -> None:
-        if len(self._buf) < 64:
-            return
+        is_cycle = bool(getattr(self.coordinator, "is_cycle_indexed", False))
+        freq_unit = "cycles⁻¹" if is_cycle else "Hz"
+        self.plot_widget.setLabel("bottom", "Frequency", units=freq_unit)
 
-        y = np.array(self._buf, dtype=np.float64)
-        t = np.array(self._times, dtype=np.float64)
+        y = None
+        t = None
+        eff_rate = None
+        sink = getattr(self.coordinator, "_active_stream_sink", None) or (
+            getattr(getattr(self.coordinator, "pipeline", None), "direct_stream_sink", None)
+        )
+        if sink is not None and hasattr(sink, "get_recent_samples"):
+            t_sink, y_sink, eff_rate = sink.get_recent_samples(self.target_channel, 1024)
+            if len(y_sink) >= 16:
+                t = t_sink
+                y = y_sink
+
+        if y is None:
+            if len(self._buf) < 16:
+                return
+            y = np.array(self._buf, dtype=np.float64)
+            t = np.array(self._times, dtype=np.float64)
+
         dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.01
-        fs = 1.0 / max(dt, 1e-6)
+        if dt <= 0 and eff_rate and eff_rate > 0:
+            fs = float(eff_rate)
+        else:
+            fs = 1.0 / max(dt, 1e-6)
 
         window = self.cb_win.currentText()
         is_psd = self.cb_mode.currentIndex() == 1
@@ -98,7 +121,7 @@ class FFTSpectrumWidget(BaseWorkspaceWidget):
                 self.curve.setData(freqs, psd)
                 peak_idx = int(np.argmax(psd))
                 peak_freq = freqs[peak_idx]
-                self.lbl_peak.setText(f"Peak: {peak_freq:.1f} Hz (PSD)")
+                self.lbl_peak.setText(f"Peak: {peak_freq:.1f} {freq_unit} (PSD)")
             else:
                 n = len(y)
                 win = sp_signal.get_window(window, n)
@@ -109,11 +132,19 @@ class FFTSpectrumWidget(BaseWorkspaceWidget):
                 self.curve.setData(freqs, amps)
                 peak_idx = int(np.argmax(amps[1:])) + 1 if len(amps) > 1 else 0
                 peak_freq = freqs[peak_idx]
-                self.lbl_peak.setText(f"Peak: {peak_freq:.1f} Hz ({amps[peak_idx]:.2f})")
+                self.lbl_peak.setText(f"Peak: {peak_freq:.1f} {freq_unit} ({amps[peak_idx]:.2f})")
         except Exception:
             pass
 
+    def _on_channels_rebound(self, channel_ids: list[str]) -> None:
+        if channel_ids:
+            self.target_channel = channel_ids[0]
+            self._buf.clear()
+            self._times.clear()
+
     def on_refresh(self) -> None:
+        self._reset_channel_binding()
+        self.target_channel = self.channel_ids[0] if self.channel_ids else "CH-001"
         self._buf.clear()
         self._times.clear()
         self.curve.clear()

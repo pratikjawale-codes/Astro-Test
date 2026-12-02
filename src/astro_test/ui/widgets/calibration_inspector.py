@@ -20,6 +20,8 @@ from astro_test.ui.widgets.base_widget import BaseWorkspaceWidget
 class CalibrationInspectorWidget(BaseWorkspaceWidget):
     """Transducer calibration polynomial inspector with curve viewer."""
 
+    AUTO_REBIND_MAX_CHANNELS = 1
+
     def setup_ui(self, layout: QVBoxLayout) -> None:
         self.target_channel = self.channel_ids[0] if self.channel_ids else "CH-001"
 
@@ -60,17 +62,36 @@ class CalibrationInspectorWidget(BaseWorkspaceWidget):
 
         self._load_calibration()
 
+    def _on_channels_rebound(self, channel_ids: list[str]) -> None:
+        if channel_ids:
+            self.target_channel = channel_ids[0]
+            self._load_calibration()
+
     def _load_calibration(self) -> None:
-        # Default nominal linear calibration y = 1000.0 * x
+        coord_channels = getattr(self.coordinator, "channels", {}) if self.coordinator else {}
+        ch_cfg = coord_channels.get(self.target_channel)
+        is_csv = bool(self.coordinator and hasattr(getattr(self.coordinator, "source", None), "csv_path"))
+        unit = getattr(ch_cfg, "engineering_unit", "kPa") if ch_cfg else "kPa"
+        scale = float(getattr(ch_cfg, "scale_factor", 1.0 if is_csv else 1000.0)) if ch_cfg else (1.0 if is_csv else 1000.0)
+        offset = float(getattr(ch_cfg, "offset", 0.0)) if ch_cfg else 0.0
+
+        self.plot_widget.setTitle(
+            "Uncertified CSV Channel (Nominal Scale — No Lab Cert)" if is_csv else "",
+            color="#ffb829",
+            size="9pt",
+        )
+        self.plot_widget.setLabel("left", "Engineering Output", units=unit)
         x_pts = np.linspace(0.0, 10.0, 50)
-        a0, a1 = 0.0, 1000.0
-        y_pts = a0 + a1 * x_pts
+        y_pts = offset + scale * x_pts
         self.curve.setData(x_pts, y_pts)
 
-        self.table.setItem(0, 0, QTableWidgetItem("CAL-2026-PT01"))
-        self.table.setItem(0, 1, QTableWidgetItem("a0=0.0, a1=1000.0"))
-        self.table.setItem(0, 2, QTableWidgetItem("±0.15% FS"))
-        self.table.setItem(0, 3, QTableWidgetItem("2027-11-20 (VALID)"))
+        cert_id = f"CAL-{self.target_channel}" if ch_cfg else "CAL-2026-PT01"
+        self.table.setItem(0, 0, QTableWidgetItem(cert_id))
+        self.table.setItem(0, 1, QTableWidgetItem(f"a0={offset:.2f}, a1={scale:.2f}"))
+        self.table.setItem(0, 2, QTableWidgetItem("N/A (CSV)" if is_csv else "±0.15% FS"))
+        self.table.setItem(0, 3, QTableWidgetItem("CSV / UNCERTIFIED" if (is_csv or ch_cfg) else "2027-11-20 (VALID)"))
 
     def on_refresh(self) -> None:
+        self._reset_channel_binding()
+        self.target_channel = self.channel_ids[0] if self.channel_ids else "CH-001"
         self._load_calibration()

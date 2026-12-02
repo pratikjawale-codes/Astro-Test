@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -117,6 +118,7 @@ class LiveMonitoringView(QWidget):
         self.combo_layout.addItems([
             "2x2 Quad Grid",
             "Stacked Stripcharts (Wide)",
+            "All Channels Grid (Scrollable)",
             "Focus: CH-001 Chamber Pressure",
             "Focus: CH-002 Feedline Temp",
             "Focus: CH-003 Turbopump Vibe",
@@ -239,8 +241,14 @@ class LiveMonitoringView(QWidget):
 
         layout.addLayout(toolbar)
 
-        # Grid of Live Plots
-        self.grid = QGridLayout()
+        # Scrollable Grid of Live Plots (supports 4-channel quad up to 80+ channel stripcharts)
+        self.plot_scroll_area = QScrollArea()
+        self.plot_scroll_area.setWidgetResizable(True)
+        self.plot_scroll_area.setStyleSheet("QScrollArea { background-color: #020203; border: none; }")
+        self.plot_container = QWidget()
+        self.plot_container.setStyleSheet("background-color: #020203;")
+        self.grid = QGridLayout(self.plot_container)
+        self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(10)
 
         channels_info = [
@@ -263,7 +271,8 @@ class LiveMonitoringView(QWidget):
             self.primary_plots.append(plot_w)
             self.grid.addWidget(plot_w, row, col)
 
-        layout.addLayout(self.grid, 1)
+        self.plot_scroll_area.setWidget(self.plot_container)
+        layout.addWidget(self.plot_scroll_area, 1)
 
     def _on_layout_changed(self, index: int) -> None:
         """Dynamically arranges plots based on selected layout mode."""
@@ -274,6 +283,7 @@ class LiveMonitoringView(QWidget):
         if index == 0:  # 2x2 Quad Grid
             active_list = list(self.plot_widgets.values())
             for i, pw in enumerate(active_list[:4]):
+                pw.setMinimumHeight(0)
                 row = i // 2
                 col = i % 2
                 self.grid.addWidget(pw, row, col)
@@ -281,15 +291,24 @@ class LiveMonitoringView(QWidget):
             for pw in active_list[4:]:
                 pw.setVisible(False)
 
-        elif index == 1:  # Stacked Stripcharts (Wide)
+        elif index == 1:  # Stacked Stripcharts (Wide, Scrollable)
             active_list = list(self.plot_widgets.values())
             for r_idx, pw in enumerate(active_list):
+                pw.setMinimumHeight(240)
                 self.grid.addWidget(pw, r_idx, 0)
+                pw.setVisible(True)
+
+        elif index == 2:  # All Channels Grid (2-Column Scrollable)
+            active_list = list(self.plot_widgets.values())
+            for i, pw in enumerate(active_list):
+                pw.setMinimumHeight(250)
+                self.grid.addWidget(pw, i // 2, i % 2)
                 pw.setVisible(True)
 
         else:  # Single Channel Focus
             target_cid = self.combo_layout.itemData(index)
             for cid, widget in self.plot_widgets.items():
+                widget.setMinimumHeight(0)
                 if cid == target_cid:
                     self.grid.addWidget(widget, 0, 0)
                     widget.setVisible(True)
@@ -365,6 +384,7 @@ class LiveMonitoringView(QWidget):
         self.combo_layout.clear()
         self.combo_layout.addItem("2x2 Quad Grid")
         self.combo_layout.addItem("Stacked Stripcharts (Wide)")
+        self.combo_layout.addItem("All Channels Grid (Scrollable)")
         for cid, pw in self.plot_widgets.items():
             self.combo_layout.addItem(f"Focus: {cid} — {pw.title_text}", cid)
         if 0 <= curr_idx < self.combo_layout.count():
@@ -406,11 +426,11 @@ class LiveMonitoringView(QWidget):
         layout_idx = self.combo_layout.currentIndex()
         if layout_idx == 0:  # 2x2 Quad Grid (standard view: 4 primary plots only)
             active_widgets = [p for p in self.primary_plots[:4] if not p.isHidden()]
-        elif layout_idx > 1:  # Focused single channel
+        elif layout_idx > 2:  # Focused single channel
             target_cid = self.combo_layout.itemData(layout_idx)
             target_w = self.plot_widgets.get(target_cid)
             active_widgets = [target_w] if target_w and not target_w.isHidden() else []
-        else:  # Stacked Stripcharts (Wide)
+        else:  # Stacked Stripcharts or All Channels Scrollable Grid
             active_widgets = [w for w in self.plot_widgets.values() if not w.isHidden()]
 
         for widget in active_widgets:

@@ -103,6 +103,9 @@ class IngestionPipeline:
 
         if hasattr(self.source, "set_chunk_callback"):
             self.source.set_chunk_callback(self.ingest_chunk)
+        if hasattr(self.source, "set_backpressure_check") and self._max_queue_size > 0:
+            high_water = int(self._max_queue_size * 0.85)
+            self.source.set_backpressure_check(lambda: self.queue.qsize() >= high_water)
         self.source.start_stream(self._on_raw_record_received)
         logger.info("IngestionPipeline started for source '%s'.", self.source.source_id)
         return True

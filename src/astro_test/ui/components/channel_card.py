@@ -282,8 +282,8 @@ class ChannelCard(QFrame):
         self.current_display_unit = engineering_unit
         self.raw_unit = raw_unit
         self.lbl_id.setText(channel_id)
+        self.lbl_name.setText(label or "")
         if label and channel_id and channel_id.upper() != label.upper() and channel_id.upper() != label.replace(" ", "_").upper():
-            self.lbl_name.setText(label)
             self.lbl_name.setVisible(True)
         else:
             self.lbl_name.setVisible(False)
@@ -298,6 +298,7 @@ class ChannelCard(QFrame):
         raw_value: float,
         quality_status: int,
         rate_hz: float = 0.0,
+        is_replay: bool = False,
     ) -> None:
         """Updates the card with new incoming sample values, converted to active display unit."""
         self._last_raw_engineering_val = engineering_value
@@ -320,7 +321,8 @@ class ChannelCard(QFrame):
         self.lbl_value.setText(f"{disp_val:,.2f}")
         self.lbl_raw.setText(f"Raw: {raw_value:.4f} {self.raw_unit}")
         if rate_hz > 0:
-            self.lbl_rate.setText(f"Rate: {rate_hz:.1f} Hz")
+            rate_suffix = " (File)" if is_replay else ""
+            self.lbl_rate.setText(f"Rate: {rate_hz:.1f} Hz{rate_suffix}")
 
         if math.isfinite(engineering_value):
             if engineering_value > self._max_val:

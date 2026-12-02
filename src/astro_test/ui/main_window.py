@@ -620,6 +620,9 @@ class MainWindow(QMainWindow):
         self.coordinator.source_changed.connect(
             self.view_operations.reset_peaks, Qt.ConnectionType.QueuedConnection
         )
+        self.coordinator.source_changed.connect(
+            self.view_home.view_workspace.reset_active_widgets, Qt.ConnectionType.QueuedConnection
+        )
 
         # 5. Stale channels watchdog
         self.coordinator.channels_stale.connect(
@@ -786,6 +789,8 @@ class MainWindow(QMainWindow):
             logger.debug("Suppressed UI refresh during state transition: %s", exc)
         if state_str == "RUNNING":
             self.lbl_acq_status.setText("SOURCE: STREAMING (50 Hz)")
+            if not getattr(self.coordinator, "_channel_sample_counts", None):
+                self.view_home.view_workspace.reset_active_widgets()
         elif state_str == "COMPLETED":
             self.lbl_acq_status.setText("SOURCE: CONNECTED (IDLE)")
 

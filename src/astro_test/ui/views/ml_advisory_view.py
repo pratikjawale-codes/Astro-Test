@@ -97,6 +97,7 @@ class MLAdvisoryView(QWidget):
 
         self.cb_eval_run.blockSignals(False)
         self.cb_baseline_run.blockSignals(False)
+        self._on_eval_run_changed()
 
     def _build_ui(self) -> None:
         main_layout = QVBoxLayout(self)
@@ -560,9 +561,13 @@ class MLAdvisoryView(QWidget):
             try:
                 channels = repo.get_channels(eval_run_id)
                 if channels:
+                    from astro_test.ui.widgets.base_widget import BaseWorkspaceWidget
+
+                    ordered = [c for c in channels if not BaseWorkspaceWidget._is_metadata_channel(c.channel_id)]
+                    ordered.extend(c for c in channels if BaseWorkspaceWidget._is_metadata_channel(c.channel_id))
                     self.cb_channel.blockSignals(True)
                     self.cb_channel.clear()
-                    for c in channels:
+                    for c in ordered:
                         label = c.label or c.channel_id
                         self.cb_channel.addItem(f"{c.channel_id} ({label})", c.channel_id)
                     self.cb_channel.setCurrentIndex(0)
@@ -580,7 +585,9 @@ class MLAdvisoryView(QWidget):
 
         eval_run_id = self.cb_eval_run.currentData()
         base_run_id = self.cb_baseline_run.currentData()
-        ch = self.cb_channel.currentText().split()[0]
+        ch = self.cb_channel.currentData() or (
+            self.cb_channel.currentText().split()[0] if self.cb_channel.currentText() else ""
+        )
 
         if not eval_run_id:
             self.lbl_gate_status.setText("EVALUATION BLOCKED: Please select an evaluation run.")
@@ -908,7 +915,9 @@ class MLAdvisoryView(QWidget):
     def _test_rul_invocation(self) -> None:
         """Executes test invocation of Prognostics Gate to verify runtime rejection."""
         eval_run_id = self.cb_eval_run.currentData() or "RUN-TEST-001"
-        ch = self.cb_channel.currentText().split()[0]
+        ch = self.cb_channel.currentData() or (
+            self.cb_channel.currentText().split()[0] if self.cb_channel.currentText() else ""
+        )
         now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
         historian = getattr(self.coordinator, "historian_service", None) if self.coordinator else None

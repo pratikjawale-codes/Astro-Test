@@ -613,40 +613,55 @@ class OperationsOverviewView(QWidget):
                     raw_value=data["raw_value"],
                     quality_status=data["quality_status"],
                     rate_hz=data.get("rate_hz", 0.0),
+                    is_replay=bool(data.get("is_replay", False)),
                 )
 
                 # Update live executive KPIs dynamically based on routed role
                 role = self._channel_roles.get(cid)
                 unit = data.get("unit", data.get("engineering_unit", ""))
+                disp_unit = "" if (not unit or unit == "unit unknown") else f" {unit}"
                 if role == ChannelRole.PRESSURE:
                     if eng_val > self._peak_pressure:
                         self._peak_pressure = eng_val
-                        self.kpi_pmax._lbl_val.setText(f"{self._peak_pressure:,.1f} {unit or 'kPa'}")
+                        self.kpi_pmax._lbl_val.setText(f"{self._peak_pressure:,.1f}{disp_unit}")
                 elif role == ChannelRole.TEMPERATURE:
                     if eng_val > self._max_temp:
                         self._max_temp = eng_val
-                        self.kpi_tmax._lbl_val.setText(f"{self._max_temp:,.1f} {unit or '°C'}")
+                        self.kpi_tmax._lbl_val.setText(f"{self._max_temp:,.1f}{disp_unit}")
                 elif role == ChannelRole.VIBRATION:
                     if abs(eng_val) > self._peak_vibe:
                         self._peak_vibe = abs(eng_val)
-                        self.kpi_vibe._lbl_val.setText(f"{self._peak_vibe:,.1f} {unit or 'm/s²'}")
+                        self.kpi_vibe._lbl_val.setText(f"{self._peak_vibe:,.1f}{disp_unit}")
                 elif role == ChannelRole.THRUST_FLOW:
-                    self.kpi_flow._lbl_val.setText(f"{eng_val:,.1f} {unit or 'L/min'}")
+                    self.kpi_flow._lbl_val.setText(f"{eng_val:,.1f}{disp_unit}")
 
     def _reconfigure_channel_routing(self, summary_data: dict) -> None:
         """Dynamically reconfigures primary cards and auxiliary channels based on incoming telemetry."""
         specs = []
         for cid, d in summary_data.items():
+            raw_lbl = d.get("label")
+            if raw_lbl and (raw_lbl.upper() == cid.upper() or raw_lbl.replace(" ", "_").upper() == cid.upper()):
+                raw_lbl = None  # Let ChannelRouter aerospace glossary format raw IDs cleanly
             specs.append({
                 "channel_id": cid,
-                "unit": d.get("unit", d.get("engineering_unit", "V")),
+                "unit": d.get("unit", d.get("engineering_unit", "unit unknown")),
                 "raw_unit": d.get("raw_unit", "V"),
-                "label": d.get("label"),
+                "label": raw_lbl,
             })
 
         routed = ChannelRouter.route_channels(specs)
         self.channel_cards.clear()
         self._channel_roles.clear()
+
+        # Reset any unused primary card slots so fewer-than-4-channel files never leave stale labels
+        for slot_idx, card in enumerate(self.primary_cards):
+            if slot_idx not in routed["primary"]:
+                card.set_channel_identity(
+                    channel_id=f"CH-{slot_idx + 1:03d}",
+                    label="Unassigned Slot",
+                    engineering_unit="unit unknown",
+                    raw_unit="V",
+                )
 
         # 1. Bind Primary Slots
         for slot_idx, binding in routed["primary"].items():

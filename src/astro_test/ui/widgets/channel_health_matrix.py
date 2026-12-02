@@ -79,16 +79,19 @@ class ChannelHealthMatrixWidget(BaseWorkspaceWidget):
         self._last_times[cid] = t_now
 
     def _render_matrix(self) -> None:
-        channel_list = self.channel_ids or list(self._counts.keys()) or ["CH-001", "CH-002", "CH-003", "CH-004"]
+        channel_list = list(self._counts.keys()) or self.channel_ids or ["CH-001", "CH-002", "CH-003", "CH-004"]
         self.table.setRowCount(len(channel_list))
 
+        coord_channels = getattr(self.coordinator, "channels", {}) if self.coordinator else {}
         for row_idx, cid in enumerate(channel_list):
             cnt = self._counts[cid]
             defects = self._defects[cid]
             rate = self._rates[cid]
+            ch_cfg = coord_channels.get(cid)
+            nom_hz = f"{getattr(ch_cfg, 'nominal_sample_rate_hz', 100.0):.1f}" if ch_cfg else "100.0"
 
             self.table.setItem(row_idx, 0, QTableWidgetItem(cid))
-            self.table.setItem(row_idx, 1, QTableWidgetItem("100.0"))
+            self.table.setItem(row_idx, 1, QTableWidgetItem(nom_hz))
             self.table.setItem(row_idx, 2, QTableWidgetItem(f"{rate:.1f}" if rate > 0 else "---"))
             self.table.setItem(row_idx, 3, QTableWidgetItem(str(cnt)))
 
@@ -101,7 +104,14 @@ class ChannelHealthMatrixWidget(BaseWorkspaceWidget):
             status_item.setTextAlignment(Qt.AlignCenter)
             self.table.setItem(row_idx, 5, status_item)
 
+    def _on_channels_rebound(self, channel_ids: list[str]) -> None:
+        self._counts.clear()
+        self._defects.clear()
+        self._rates.clear()
+        self._last_times.clear()
+
     def on_refresh(self) -> None:
+        self._reset_channel_binding()
         self._counts.clear()
         self._defects.clear()
         self._rates.clear()

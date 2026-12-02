@@ -78,7 +78,7 @@ class RunAnalysisView(QWidget):
 
     def refresh_runs_list(self) -> None:
         """Refreshes test runs dropdown from SQLite repository."""
-        current = self.cb_run.currentText()
+        current = self.cb_run.currentData()
         self.cb_run.blockSignals(True)
         self.cb_run.clear()
 
@@ -103,10 +103,38 @@ class RunAnalysisView(QWidget):
             self.cb_run.setCurrentIndex(0)
         self.cb_run.blockSignals(False)
         self.cb_ml_baseline.blockSignals(False)
+        self._refresh_channels_for_selected_run()
         self._on_ml_baseline_changed()
 
         # Refresh ML evaluations table for selected run
         self.refresh_ml_evaluations()
+
+    def _refresh_channels_for_selected_run(self) -> None:
+        """Populates cb_channel with the actual channels registered for the selected run."""
+        run_id = self.cb_run.currentData()
+        if not run_id or not self.coordinator or not hasattr(self.coordinator, "repository"):
+            return
+        try:
+            channels = self.coordinator.repository.get_channels(run_id)
+        except Exception as exc:
+            logger.debug("Could not query channels for %s: %s", run_id, exc)
+            return
+        if not channels:
+            return
+        from astro_test.ui.widgets.base_widget import BaseWorkspaceWidget
+
+        curr = self.cb_channel.currentText()
+        ordered = [c.channel_id for c in channels if not BaseWorkspaceWidget._is_metadata_channel(c.channel_id)]
+        ordered.extend(c.channel_id for c in channels if BaseWorkspaceWidget._is_metadata_channel(c.channel_id))
+        self.cb_channel.blockSignals(True)
+        self.cb_channel.clear()
+        self.cb_channel.addItems(ordered)
+        if curr in ordered:
+            self.cb_channel.setCurrentText(curr)
+        else:
+            self.cb_channel.setCurrentIndex(0)
+        self._selected_channel = self.cb_channel.currentText()
+        self.cb_channel.blockSignals(False)
 
     def select_run(self, run_id: str) -> None:
         """Programmatically select a run by its ID."""
@@ -1037,6 +1065,7 @@ class RunAnalysisView(QWidget):
         self.lbl_ts_cursor.setText(f"t={mouse_point.x():.2f}s, y={mouse_point.y():.2f}")
 
     def _on_run_selection_changed(self) -> None:
+        self._refresh_channels_for_selected_run()
         self._on_ml_baseline_changed()
         self.refresh_ml_evaluations()
 

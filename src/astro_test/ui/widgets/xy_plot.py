@@ -23,6 +23,9 @@ from astro_test.ui.widgets.base_widget import BaseWorkspaceWidget
 class XYPlotWidget(BaseWorkspaceWidget):
     """Cross-channel 2D parametric trajectory and phase portrait widget."""
 
+    AUTO_REBIND_MAX_CHANNELS = 2
+    PREFER_DYNAMIC_CHANNELS = True
+
     def setup_ui(self, layout: QVBoxLayout) -> None:
         self.ch_x = self.channel_ids[0] if len(self.channel_ids) > 0 else "CH-001"
         self.ch_y = self.channel_ids[1] if len(self.channel_ids) > 1 else "CH-002"
@@ -32,13 +35,14 @@ class XYPlotWidget(BaseWorkspaceWidget):
         self._y_buf: deque[float] = deque(maxlen=max_pts)
         self._last_x: float | None = None
         self._last_y: float | None = None
+        self._dirty = False
 
         # Mini header
         mini_bar = QHBoxLayout()
         mini_bar.setContentsMargins(0, 0, 0, 2)
-        lbl_mapping = QLabel(f"X: {self.ch_x}  ⟷  Y: {self.ch_y}")
-        lbl_mapping.setStyleSheet("color: #ffb829; font-size: 10px; font-weight: 700; font-family: 'Geist Mono', monospace;")
-        mini_bar.addWidget(lbl_mapping)
+        self.lbl_mapping = QLabel(f"X: {self.ch_x}  ⟷  Y: {self.ch_y}")
+        self.lbl_mapping.setStyleSheet("color: #ffb829; font-size: 10px; font-weight: 700; font-family: 'Geist Mono', monospace;")
+        mini_bar.addWidget(self.lbl_mapping)
         mini_bar.addStretch(1)
 
         btn_clear = QPushButton("CLEAR +")
@@ -89,7 +93,26 @@ class XYPlotWidget(BaseWorkspaceWidget):
             self._dirty = False
             self.curve.setData(list(self._x_buf), list(self._y_buf))
 
+    def _on_channels_rebound(self, channel_ids: list[str]) -> None:
+        if channel_ids:
+            self.ch_x = channel_ids[0]
+            self.ch_y = channel_ids[1] if len(channel_ids) > 1 else channel_ids[0]
+            self.lbl_mapping.setText(f"X: {self.ch_x}  ⟷  Y: {self.ch_y}")
+            self.plot_widget.setLabel("bottom", self.ch_x)
+            self.plot_widget.setLabel("left", self.ch_y)
+            self._last_x = None
+            self._last_y = None
+
     def on_refresh(self) -> None:
+        self._reset_channel_binding()
+        self.ch_x = self.channel_ids[0] if len(self.channel_ids) > 0 else "CH-001"
+        self.ch_y = self.channel_ids[1] if len(self.channel_ids) > 1 else "CH-002"
+        self.lbl_mapping.setText(f"X: {self.ch_x}  ⟷  Y: {self.ch_y}")
+        self.plot_widget.setLabel("bottom", self.ch_x)
+        self.plot_widget.setLabel("left", self.ch_y)
         self._x_buf.clear()
         self._y_buf.clear()
+        self._last_x = None
+        self._last_y = None
+        self._dirty = False
         self.curve.clear()

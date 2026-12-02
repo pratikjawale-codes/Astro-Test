@@ -50,9 +50,13 @@ class WorkspaceManager:
                 except Exception as exc:
                     logger.warning("Failed to load workspace file '%s': %s", f, exc)
 
-        # Ensure we always have at least one active workspace
+        # Ensure we always have a sensible active workspace (prefer Default Operational Dashboard)
         if self._workspaces:
-            self._active_workspace_id = next(iter(self._workspaces.keys()))
+            if "WS-DEFAULT-OPERATION" in self._workspaces:
+                self._active_workspace_id = "WS-DEFAULT-OPERATION"
+            else:
+                non_empty = next((ws.workspace_id for ws in self._workspaces.values() if ws.widgets), None)
+                self._active_workspace_id = non_empty or next(iter(self._workspaces.keys()))
 
     def list_workspaces(self) -> list[WorkspaceConfig]:
         """Returns all loaded workspace definitions."""

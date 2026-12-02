@@ -224,3 +224,74 @@ def test_aerospace_glossary_titles_and_unknown_unit_fallback(qapp):
     plot = view.plot_widgets["P_CC"]
     assert plot.unit == "unit unknown"
     assert plot.lbl_title.text() == "Main Chamber Pressure [P_CC] (unit unknown)"
+
+
+def test_operations_view_never_retains_stale_card_labels_on_channel_switch(qapp):
+    """Verify switching from default CH-001..004 to arbitrary/unitless CSV channels never leaks old card labels."""
+    view = OperationsOverviewView()
+    view.update_channel_data({
+        "CH-001": {"engineering_value": 5000.0, "raw_value": 2.5, "quality_status": 0, "unit": "kPa", "label": "Chamber Pressure"},
+        "CH-002": {"engineering_value": 80.0, "raw_value": 1.0, "quality_status": 0, "unit": "°C", "label": "Feedline Temperature"},
+        "CH-003": {"engineering_value": 12.0, "raw_value": 0.5, "quality_status": 0, "unit": "m/s²", "label": "Turbopump Vibration"},
+        "CH-004": {"engineering_value": 40.0, "raw_value": 1.2, "quality_status": 0, "unit": "L/min", "label": "Propellant Flow Rate"},
+    })
+    assert view.channel_cards["CH-002"].lbl_name.text() == "Feedline Temperature"
+
+    # Switch to Waterloo-like channels where raw label == channel_id
+    view.update_channel_data({
+        "P_CC": {"engineering_value": 145.16, "raw_value": 1.0, "quality_status": 0, "unit": "unit unknown", "label": "P Cc"},
+        "OxyMass": {"engineering_value": 0.0, "raw_value": 0.0, "quality_status": 0, "unit": "unit unknown", "label": "OxyMass"},
+        "Thrust": {"engineering_value": 2.89, "raw_value": 0.1, "quality_status": 0, "unit": "unit unknown", "label": "Thrust"},
+        "P_Tank": {"engineering_value": 102.69, "raw_value": 0.8, "quality_status": 0, "unit": "unit unknown", "label": "P Tank"},
+    })
+    assert view.channel_cards["OxyMass"].lbl_name.text() == "Oxidizer Mass"
+    assert view.channel_cards["P_CC"].lbl_name.text() == "Main Chamber Pressure"
+    assert view.channel_cards["P_Tank"].lbl_name.text() == "Tank Pressure"
+    assert view.channel_cards["Thrust"].lbl_name.text() == "Thrust"
+    assert "Feedline Temperature" not in view.channel_cards["OxyMass"].lbl_name.text()
+    assert "Turbopump Vibration" not in view.channel_cards["P_Tank"].lbl_name.text()
+
+
+def test_replay_card_displays_dataset_rate_not_wall_clock_speed(qapp, tmp_path):
+    """Verify CSV replay cards show the file's true dataset Hz (e.g. 20.0 Hz (File)), not 100x replay speed."""
+    from astro_test.acquisition.csv_replay_source import CsvReplaySource
+    from astro_test.ui.telemetry_coordinator import TelemetryCoordinator
+
+    csv_f = tmp_path / "waterloo_20hz.csv"
+    lines = ["Time,P_CC,OxyMass,Thrust,P_Tank"] + [
+        f"{i * 0.05:.2f},{100.0 + i},{1.0 + i * 0.01},{500.0 + i},{102.0}"
+        for i in range(20)
+    ]
+    csv_f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    coord = TelemetryCoordinator(db_path=tmp_path / "rate_test.db")
+    try:
+        src = CsvReplaySource(csv_f, playback_speed=100.0)
+        assert src.connect() is True
+        coord.set_acquisition_source(src)
+        coord.start_new_run(run_name="Rate Display Test", operator="QA")
+        import time
+        time.sleep(0.15)
+        coord._drain_telemetry_queue()
+
+        view = OperationsOverviewView()
+        view.update_channel_data(coord._latest_samples)
+        assert view.channel_cards["P_CC"].lbl_rate.text() == "Rate: 20.0 Hz (File)"
+        coord.stop_run()
+    finally:
+        coord.close()
+
+
+def test_live_monitoring_scrollable_all_channels_grid(qapp):
+    """Verify LiveMonitoringView All Channels Grid (Scrollable) shows all >4 plots cleanly."""
+    view = LiveMonitoringView()
+    for i in range(10):
+        view.add_sample(f"SENS_{i:02d}", 0.1, 10.0 + i, 1.0)
+        view.add_sample(f"SENS_{i:02d}", 0.2, 11.0 + i, 1.1)
+
+    assert len(view.plot_widgets) == 10
+    view.combo_layout.setCurrentIndex(2)  # All Channels Grid (Scrollable)
+    assert all(not pw.isHidden() for pw in view.plot_widgets.values())
+    assert all(pw.minimumHeight() >= 250 for pw in view.plot_widgets.values())
+    view._redraw_plots()
+    view.close()

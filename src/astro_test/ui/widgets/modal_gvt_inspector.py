@@ -46,7 +46,7 @@ class ModalGVTInspectorWidget(BaseWorkspaceWidget):
         top_bar.setContentsMargins(2, 0, 2, 4)
         top_bar.setSpacing(6)
 
-        self.lbl_status = QLabel("GVT MODAL METROLOGY // READY")
+        self.lbl_status = QLabel("SYNTHETIC SIMULATION PREVIEW // GVT MODAL")
         self.lbl_status.setStyleSheet("color: #ffb829; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; font-family: 'Geist Mono', monospace;")
         top_bar.addWidget(self.lbl_status)
         top_bar.addStretch(1)
@@ -252,7 +252,7 @@ class ModalGVTInspectorWidget(BaseWorkspaceWidget):
             self.lbl_status.setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: 800;")
 
         self.footer_strip.setText(
-            f"Article '{cfg.test_article_id}' ({cfg.structure_type}) | Gates Verified: {gates_passed}/{total_gates} | Coherence: {report.mean_coherence_at_poles:.3f}"
+            f"SYNTHETIC SIMULATION PREVIEW — Article '{cfg.test_article_id}' ({cfg.structure_type}) | Gates Verified: {gates_passed}/{total_gates} | Coherence: {report.mean_coherence_at_poles:.3f}"
         )
 
     def export_pdf_certificate(self, output_path: Optional[Path | str] = None) -> Optional[Path]:

@@ -7,6 +7,7 @@ Governing Specifications:
 - REQ-SAFE-001 / REQ-SAFE-002: Passive Read-Only Metrology & Telemetry
 """
 
+from collections import deque
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -99,6 +100,8 @@ class DirectStreamSink:
 
         # Per-channel rate cache, session clock mode, and scalar staging buffers
         self._channel_sample_rates: dict[str, float] = {}
+        self._recent_ring: dict[str, deque[tuple[int, float]]] = {}
+        self._recent_ring_maxlen: int = 4096
         self._session_ts_mode: Optional[str] = None
         self._channel_scalar_last_ts: dict[str, int] = {}
         self._scalar_t_buf: dict[str, list[int]] = {}
@@ -155,6 +158,21 @@ class DirectStreamSink:
         if sample_rate_hz is not None and sample_rate_hz >= self.config.rate_threshold_hz:
             return True
         return False
+
+    def get_recent_samples(
+        self, channel_id: str, max_points: int = 1024
+    ) -> tuple[np.ndarray, np.ndarray, Optional[float]]:
+        """Returns up to `max_points` most recent un-decimated (t_sec, values, eff_rate_hz) for live spectral analysis."""
+        with self._lock:
+            self._flush_channel_scalar_buffer(channel_id)
+            ring = self._recent_ring.get(channel_id)
+            eff_rate = self._channel_sample_rates.get(channel_id)
+            if not ring:
+                return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64), eff_rate
+            pts = list(ring)[-max_points:]
+        t_sec = np.array([p[0] * 1e-9 for p in pts], dtype=np.float64)
+        vals = np.array([p[1] for p in pts], dtype=np.float64)
+        return t_sec, vals, eff_rate
 
     def append_channel_data(
         self,
@@ -281,6 +299,13 @@ class DirectStreamSink:
         self._channel_values[channel_id].append(val_arr)
         self._channel_sample_counts[channel_id] += len(val_arr)
         self._channel_buffered_samples[channel_id] = self._channel_buffered_samples.get(channel_id, 0) + len(val_arr)
+        ring = self._recent_ring.get(channel_id)
+        if ring is None:
+            ring = deque(maxlen=self._recent_ring_maxlen)
+            self._recent_ring[channel_id] = ring
+        tail_t = ts_arr[-self._recent_ring_maxlen :]
+        tail_v = val_arr[-self._recent_ring_maxlen :]
+        ring.extend(zip(tail_t.tolist(), tail_v.tolist()))
         self._process_decimation(channel_id, ts_arr, val_arr, unit, eff_rate)
         if self._channel_buffered_samples[channel_id] >= self._spill_threshold_samples:
             self._spill_channel_to_disk(channel_id)

@@ -27,11 +27,21 @@ CHANNEL_PALETTE = ["#ffb829", "#00c0f0", "#10b981", "#e5bca3", "#ef4444", "#a855
 class TimeRecorderWidget(BaseWorkspaceWidget):
     """Multi-channel live scrolling strip chart widget."""
 
+    AUTO_REBIND_MAX_CHANNELS = 8
+    PREFER_DYNAMIC_CHANNELS = True
+
     def setup_ui(self, layout: QVBoxLayout) -> None:
         self._buffers: dict[str, tuple[deque[float], deque[float]]] = {}
         self._curves: dict[str, pg.PlotDataItem] = {}
         self._window_sec = float(self.parameters.get("time_window_sec", 10.0))
+        self._max_curves = max(1, int(self.parameters.get("max_curves", 8)))
+        self.AUTO_REBIND_MAX_CHANNELS = self._max_curves
         self._t0: float | None = None
+        self._last_raw_t: dict[str, float] = {}
+        self._mono_offset: dict[str, float] = {}
+        self._dirty: bool = False
+        self._has_received_bound_channel: bool = False
+        self._auto_rebound: bool = False
 
         # Mini toolbar
         mini_bar = QHBoxLayout()
@@ -87,13 +97,64 @@ class TimeRecorderWidget(BaseWorkspaceWidget):
     def _on_win_changed(self) -> None:
         mapping = {0: 5.0, 1: 10.0, 2: 30.0, 3: 60.0}
         self._window_sec = mapping.get(self.cb_win.currentIndex(), 10.0)
+        self._dirty = True
 
     def _auto_range(self) -> None:
         self.plot_widget.enableAutoRange(axis="y", enable=True)
 
+    def _update_axis_labels(self) -> None:
+        is_cycle = bool(getattr(self.coordinator, "is_cycle_indexed", False))
+        self.plot_widget.setLabel(
+            "bottom",
+            "Cycle" if is_cycle else "Elapsed Time",
+            units="cyc" if is_cycle else "s",
+        )
+
+    def _on_channels_rebound(self, channel_ids: list[str]) -> None:
+        self._update_axis_labels()
+        for old_curve in self._curves.values():
+            self.plot_widget.removeItem(old_curve)
+        self._curves.clear()
+        self._buffers.clear()
+        for cid in channel_ids[: self._max_curves]:
+            color = CHANNEL_PALETTE[len(self._curves) % len(CHANNEL_PALETTE)]
+            self._buffers[cid] = (deque(maxlen=2000), deque(maxlen=2000))
+            self._curves[cid] = self.plot_widget.plot(
+                pen=pg.mkPen(color=color, width=1.5),
+                name=cid,
+            )
+
+    def handle_measurements_batch(self, records: list[MeasurementRecord]) -> None:
+        """Dispatches batch measurements, using smart sensor-prioritized auto-rebind."""
+        self._maybe_rebind_channels(records)
+        for r in records:
+            if not self.channel_ids or r.channel_id in self.channel_ids:
+                self.handle_measurement(r)
+
     def handle_measurement(self, record: MeasurementRecord) -> None:
         cid = record.channel_id
+        if self.channel_ids and not self._auto_rebound and cid in self.channel_ids:
+            self._has_received_bound_channel = True
+
         if cid not in self._buffers:
+            if self.channel_ids and not self._auto_rebound and cid not in self.channel_ids:
+                if not self._has_received_bound_channel:
+                    # Single-record fallback: clear unused synthetic placeholder curves and rebind
+                    if self._is_metadata_channel(cid) and self.coordinator and hasattr(self.coordinator, "channels"):
+                        non_meta = [c for c in self.coordinator.channels if not self._is_metadata_channel(c)]
+                        if non_meta:
+                            return
+                    for old_curve in self._curves.values():
+                        self.plot_widget.removeItem(old_curve)
+                    self._curves.clear()
+                    self._buffers.clear()
+                    self.channel_ids = [cid]
+                    self._auto_rebound = True
+                    self._update_channel_badge()
+                else:
+                    return
+            if len(self._buffers) >= self._max_curves:
+                return
             color = CHANNEL_PALETTE[len(self._curves) % len(CHANNEL_PALETTE)]
             self._buffers[cid] = (deque(maxlen=2000), deque(maxlen=2000))
             self._curves[cid] = self.plot_widget.plot(
@@ -105,7 +166,14 @@ class TimeRecorderWidget(BaseWorkspaceWidget):
         if self._t0 is None:
             self._t0 = t_val
 
-        rel_t = t_val - self._t0
+        raw_rel_t = t_val - self._t0
+        prev_raw = self._last_raw_t.get(cid)
+        if prev_raw is not None and raw_rel_t < prev_raw:
+            # Keep stripchart monotonic when multi-unit/cycle datasets reset cycle_index
+            self._mono_offset[cid] = self._mono_offset.get(cid, 0.0) + (prev_raw - raw_rel_t) + 1.0
+        self._last_raw_t[cid] = raw_rel_t
+
+        rel_t = raw_rel_t + self._mono_offset.get(cid, 0.0)
         t_buf, y_buf = self._buffers[cid]
         t_buf.append(rel_t)
         y_buf.append(record.engineering_value)
@@ -113,23 +181,40 @@ class TimeRecorderWidget(BaseWorkspaceWidget):
         self._dirty = True
 
     def _redraw(self) -> None:
-        if not self.isVisible() or not getattr(self, "_dirty", True) or not self._buffers:
+        if (self.parent() is not None and not self.isVisible()) or not getattr(self, "_dirty", True) or not self._buffers:
             return
         self._dirty = False
 
-        latest_t = 0.0
+        latest_t: float | None = None
         for cid, (t_buf, y_buf) in self._buffers.items():
             if t_buf:
-                latest_t = max(latest_t, t_buf[-1])
+                latest_t = t_buf[-1] if latest_t is None else max(latest_t, t_buf[-1])
                 self._curves[cid].setData(list(t_buf), list(y_buf))
 
-        if latest_t > 0:
-            self.plot_widget.setXRange(max(0.0, latest_t - self._window_sec), latest_t, padding=0.02)
+        if latest_t is not None:
+            x_min = max(0.0, latest_t - self._window_sec)
+            x_max = max(x_min + 0.1, latest_t)
+            self.plot_widget.setXRange(x_min, x_max, padding=0.02)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._redraw()
 
     def on_refresh(self) -> None:
-        for t_buf, y_buf in self._buffers.values():
-            t_buf.clear()
-            y_buf.clear()
+        self._reset_channel_binding()
+        self._update_axis_labels()
+        for old_curve in self._curves.values():
+            self.plot_widget.removeItem(old_curve)
+        self._curves.clear()
+        self._buffers.clear()
+        for cid in self.channel_ids[: self._max_curves]:
+            color = CHANNEL_PALETTE[len(self._curves) % len(CHANNEL_PALETTE)]
+            self._buffers[cid] = (deque(maxlen=2000), deque(maxlen=2000))
+            self._curves[cid] = self.plot_widget.plot(
+                pen=pg.mkPen(color=color, width=1.5),
+                name=cid,
+            )
         self._t0 = None
-        for curve in self._curves.values():
-            curve.clear()
+        self._last_raw_t.clear()
+        self._mono_offset.clear()
+        self._dirty = False

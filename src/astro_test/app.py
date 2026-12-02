@@ -2,8 +2,9 @@
 
 import sys
 import traceback
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import QApplication, QMessageBox, QSplashScreen
 from astro_test.config.logging_config import setup_logging
 from astro_test.config.paths import resolve_resource_path
 
@@ -41,7 +42,22 @@ def main() -> int:
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
 
+    splash = None
+    if "--test-launch" not in sys.argv:
+        pix = QPixmap(460, 180)
+        pix.fill(QColor("#060709"))
+        splash = QSplashScreen(pix)
+        splash.setStyleSheet("color: #ffb829; font-family: 'Segoe UI', sans-serif; font-size: 13px; font-weight: 700;")
+        splash.showMessage(
+            "ASTRO-TEST // EVEREST FFSC\nInitializing Telemetry Workstation...",
+            Qt.AlignmentFlag.AlignCenter,
+            QColor("#ffb829"),
+        )
+        splash.show()
+        app.processEvents()
+
     try:
+        logger.info("Loading MainWindow and telemetry subsystems...")
         from astro_test.ui.main_window import MainWindow
 
         window = MainWindow()
@@ -56,8 +72,12 @@ def main() -> int:
             return 0
 
         window.show()
+        if splash is not None:
+            splash.finish(window)
         return app.exec()
     except Exception as exc:
+        if splash is not None:
+            splash.close()
         logger.critical("Fatal error during ASTRO-TEST startup: %s\n%s", exc, traceback.format_exc())
         if "--test-launch" not in sys.argv:
             QMessageBox.critical(

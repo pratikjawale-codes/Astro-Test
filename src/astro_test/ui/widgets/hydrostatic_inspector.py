@@ -48,7 +48,7 @@ class HydrostaticInspectorWidget(BaseWorkspaceWidget):
         top_bar.setContentsMargins(2, 0, 2, 4)
         top_bar.setSpacing(6)
 
-        self.lbl_status = QLabel("HYDROSTATIC TEST STAND // READY")
+        self.lbl_status = QLabel("SYNTHETIC SIMULATION PREVIEW // HYDROSTATIC STAND")
         self.lbl_status.setStyleSheet("color: #ffb829; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; font-family: 'Geist Mono', monospace;")
         top_bar.addWidget(self.lbl_status)
         top_bar.addStretch(1)
@@ -281,7 +281,7 @@ class HydrostaticInspectorWidget(BaseWorkspaceWidget):
         gates_passed = sum(1 for p in report.gate_checks.values() if p)
         total_gates = len(report.gate_checks)
         self.footer_strip.setText(
-            f"Vessel '{cfg.vessel_serial}' ({cfg.vessel_type}) | Gates Verified: {gates_passed}/{total_gates} | ASME BPVC Sec VIII / ISO 11439 compliant"
+            f"SYNTHETIC SIMULATION PREVIEW — Vessel '{cfg.vessel_serial}' ({cfg.vessel_type}) | Gates Verified: {gates_passed}/{total_gates}"
         )
 
     def export_pdf_certificate(self, output_path: Optional[Path | str] = None) -> Optional[Path]:

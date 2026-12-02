@@ -692,3 +692,41 @@ def test_smooth_file_switching_resets_state_and_skips_duplicate_inspect(temp_csv
         assert len(live.plot_widgets["PT_A"]._val_buffer) == 0
     finally:
         coord.close()
+
+
+def test_csv_importer_uses_aerospace_glossary_labels(temp_csv_dir: Path):
+    """Verify CsvImporter preview & configs use clean aerospace glossary labels (not raw .title())."""
+    csv_f = temp_csv_dir / "waterloo_labels.csv"
+    csv_f.write_text("Time,P_CC,OxyMass,P_Tank,Thrust\n0.0,101.3,1.2,102.0,500.0\n0.05,145.1,1.3,102.7,800.0\n", encoding="utf-8")
+
+    prev = CsvImporter.preview(csv_f)
+    prev_labels = {d["channel_id"]: d["label"] for d in prev.detected_channels}
+    assert prev_labels["P_CC"] == "Main Chamber Pressure"
+    assert prev_labels["OxyMass"] == "Oxidizer Mass"
+    assert prev_labels["P_Tank"] == "Tank Pressure"
+    assert prev_labels["Thrust"] == "Thrust"
+
+    _, cfgs, _ = CsvImporter.unpivot_wide_csv_lazy(csv_f)
+    cfg_labels = {c.channel_id: c.label for c in cfgs}
+    assert cfg_labels["P_CC"] == "Main Chamber Pressure"
+    assert cfg_labels["OxyMass"] == "Oxidizer Mass"
+    assert cfg_labels["P_Tank"] == "Tank Pressure"
+    assert cfg_labels["Thrust"] == "Thrust"
+
+
+def test_cycle_indexed_multi_unit_csv_emits_advisory_notice(temp_csv_dir: Path):
+    """Verify cycle_index + unit_number datasets surface a clear playback/layout advisory."""
+    cmapss_like = temp_csv_dir / "cmapss_like.csv"
+    cmapss_like.write_text(
+        "unit_number,cycle_index,T2_fan_inlet_temp_degR,P2_fan_inlet_press_psia\n"
+        "1,1,518.67,14.62\n"
+        "1,2,518.70,14.63\n"
+        "2,1,518.65,14.61\n",
+        encoding="utf-8",
+    )
+    prev = CsvImporter.preview(cmapss_like)
+    assert prev.is_valid is True
+    assert any(
+        "Cycle-indexed multi-unit dataset detected" in w and "All Channels Grid (Scrollable)" in w
+        for w in prev.validation_warnings
+    )

@@ -38,8 +38,12 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
     and Screech (1-25 kHz) instability zones.
     """
 
+    AUTO_REBIND_MAX_CHANNELS = 1
+    PREFER_DYNAMIC_CHANNELS = True
+
     def setup_ui(self, layout: QVBoxLayout) -> None:
         self.target_channel = self.channel_ids[0] if self.channel_ids else "PC_DYNAMIC"
+        self._last_sink_total = 0
 
         # Read parameters from config or use defaults
         p = self.parameters
@@ -226,10 +230,29 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
             self.engine.add_samples(samples, timestamps_ns)
             self._dirty = True
 
+    def _on_channels_rebound(self, channel_ids: list[str]) -> None:
+        if channel_ids:
+            self.target_channel = channel_ids[0]
+            self.engine.reset()
+            self._pending_samples.clear()
+            self._pending_timestamps.clear()
+            self._last_sink_total = 0
+
     def _refresh_display(self) -> None:
         """Periodic 30 Hz GUI refresh rendering waterfall texture and slice curve."""
         if not self.isVisible():
             return
+        sink = getattr(self.coordinator, "_active_stream_sink", None) or (
+            getattr(getattr(self.coordinator, "pipeline", None), "direct_stream_sink", None)
+        )
+        if sink is not None and hasattr(sink, "get_recent_samples"):
+            t_sink, y_sink, _ = sink.get_recent_samples(self.target_channel, 2048)
+            total_sink = getattr(sink, "_channel_sample_counts", {}).get(self.target_channel, len(y_sink))
+            if len(y_sink) > 0 and total_sink > self._last_sink_total:
+                new_n = min(len(y_sink), total_sink - self._last_sink_total)
+                self._last_sink_total = total_sink
+                self.engine.add_samples(y_sink[-new_n:], (t_sink[-new_n:] * 1e9).astype(np.int64))
+                self._dirty = True
         if self._pending_samples:
             s_copy = list(self._pending_samples)
             t_copy = list(self._pending_timestamps)
@@ -304,6 +327,9 @@ class SpectrogramWaterfallWidget(BaseWorkspaceWidget):
 
     def on_refresh(self) -> None:
         """Handles manual widget refresh."""
+        self._reset_channel_binding()
+        self.target_channel = self.channel_ids[0] if self.channel_ids else "PC_DYNAMIC"
+        self._last_sink_total = 0
         self.engine.reset()
         self._pending_samples.clear()
         self._pending_timestamps.clear()

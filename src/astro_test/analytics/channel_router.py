@@ -73,7 +73,7 @@ class ChannelRouter:
             return ChannelRole.THRUST_FLOW
 
         # Check keywords
-        if tokens & cls.PRESSURE_KEYWORDS:
+        if (tokens & cls.PRESSURE_KEYWORDS) or lower_id.startswith("p "):
             return ChannelRole.PRESSURE
         if tokens & cls.TEMPERATURE_KEYWORDS:
             return ChannelRole.TEMPERATURE

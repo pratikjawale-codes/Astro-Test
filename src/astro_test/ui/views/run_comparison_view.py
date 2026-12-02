@@ -252,17 +252,25 @@ class RunComparisonView(QWidget):
 
             # Dynamically synchronize channel dropdown with common channels
             common_channels = [cid for cid in channels_a if cid in channels_b]
+            curr_target = self.cb_channel.currentData() or (
+                self.cb_channel.currentText().split()[0] if self.cb_channel.currentText() else ""
+            )
+            self.cb_channel.blockSignals(True)
+            self.cb_channel.clear()
             if common_channels:
-                curr_target = self.cb_channel.currentText().split()[0]
-                if curr_target not in common_channels:
-                    self.cb_channel.blockSignals(True)
-                    self.cb_channel.clear()
-                    self.cb_channel.addItems(common_channels)
-                    self.cb_channel.setCurrentIndex(0)
-                    self.cb_channel.blockSignals(False)
+                for cid in common_channels:
+                    unit = channels_a[cid].engineering_unit or "unit unknown"
+                    self.cb_channel.addItem(f"{cid} ({unit})", cid)
+                idx_curr = self.cb_channel.findData(curr_target)
+                self.cb_channel.setCurrentIndex(idx_curr if idx_curr >= 0 else 0)
+            else:
+                self.cb_channel.addItem("(No common channels)", "")
+            self.cb_channel.blockSignals(False)
 
             # Target channel validation
-            ch_target = self.cb_channel.currentText().split()[0]
+            ch_target = self.cb_channel.currentData() or (
+                self.cb_channel.currentText().split()[0] if self.cb_channel.currentText() else ""
+            )
             ch_a_cfg = channels_a.get(ch_target)
             ch_b_cfg = channels_b.get(ch_target)
 
@@ -328,7 +336,9 @@ class RunComparisonView(QWidget):
     def _execute_comparison(self) -> None:
         run_a = self.cb_baseline.currentData()
         run_b = self.cb_comparison.currentData()
-        ch = self.cb_channel.currentText().split()[0]
+        ch = self.cb_channel.currentData() or (
+            self.cb_channel.currentText().split()[0] if self.cb_channel.currentText() else ""
+        )
 
         repo = getattr(self.coordinator, "repository", None) if self.coordinator else None
         if not repo:

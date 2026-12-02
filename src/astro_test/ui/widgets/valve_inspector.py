@@ -50,7 +50,7 @@ class ValveInspectorWidget(BaseWorkspaceWidget):
         top_bar.setContentsMargins(2, 0, 2, 4)
         top_bar.setSpacing(6)
 
-        self.lbl_status = QLabel("VALVE TELEMETRY // SIGNATURE READY")
+        self.lbl_status = QLabel("SYNTHETIC SIMULATION PREVIEW // VALVE SIGNATURE")
         self.lbl_status.setStyleSheet("color: #ffb829; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; font-family: 'Geist Mono', monospace;")
         top_bar.addWidget(self.lbl_status)
         top_bar.addStretch(1)
@@ -265,7 +265,7 @@ class ValveInspectorWidget(BaseWorkspaceWidget):
         gates_passed = sum(1 for p in report.gate_checks.values() if p)
         total_gates = len(report.gate_checks)
         self.footer_strip.setText(
-            f"Valve '{cfg.valve_id}' ({cfg.direction.value}) | Gates Verified: {gates_passed}/{total_gates} | ISA-75.01 & ASME OM-2017 compliant"
+            f"SYNTHETIC SIMULATION PREVIEW — Valve '{cfg.valve_id}' ({cfg.direction.value}) | Gates Verified: {gates_passed}/{total_gates}"
         )
 
     def export_pdf_report(self, output_path: Optional[Path | str] = None) -> Optional[Path]:

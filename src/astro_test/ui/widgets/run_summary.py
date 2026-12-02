@@ -6,6 +6,8 @@ Features:
 - Data integrity verification status badge.
 """
 
+from datetime import datetime, timezone
+
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QFrame,
@@ -64,17 +66,38 @@ class RunSummaryWidget(BaseWorkspaceWidget):
         if not self.coordinator:
             return
 
-        run_id = getattr(self.coordinator, "active_run_id", None) or "RUN-STANDBY"
+        active_run = getattr(self.coordinator, "_active_run", None)
+        run_id = getattr(self.coordinator, "active_run_id", None) or (
+            active_run.run_id if active_run else "RUN-STANDBY"
+        )
         self.lbl_run_id.setText(str(run_id))
 
         if hasattr(self.coordinator, "get_elapsed_seconds"):
             elapsed = self.coordinator.get_elapsed_seconds()
-            mins, secs = divmod(int(elapsed), 60)
-            hours, mins = divmod(mins, 60)
-            self.lbl_duration.setText(f"{hours:02d}:{mins:02d}:{secs:02d}")
+        elif active_run and getattr(active_run, "start_time", None):
+            end_t = getattr(active_run, "end_time", None) or datetime.now(timezone.utc)
+            elapsed = max(0.0, (end_t - active_run.start_time).total_seconds())
+        else:
+            elapsed = 0.0
+        mins, secs = divmod(int(elapsed), 60)
+        hours, mins = divmod(mins, 60)
+        self.lbl_duration.setText(f"{hours:02d}:{mins:02d}:{secs:02d}")
 
         if hasattr(self.coordinator, "total_samples_received"):
-            self.lbl_samples.setText(f"{self.coordinator.total_samples_received:,}")
+            total_samples = self.coordinator.total_samples_received
+        elif hasattr(self.coordinator, "_channel_sample_counts"):
+            total_samples = sum(self.coordinator._channel_sample_counts.values())
+        elif hasattr(self.coordinator, "pipeline") and hasattr(self.coordinator.pipeline, "validator"):
+            total_samples = getattr(self.coordinator.pipeline.validator, "total_ingested", 0)
+        else:
+            total_samples = 0
+        self.lbl_samples.setText(f"{total_samples:,}")
+
+    def handle_measurement(self, record) -> None:
+        pass
+
+    def handle_measurements_batch(self, records) -> None:
+        self._refresh_kpis()
 
     def on_refresh(self) -> None:
         self._refresh_kpis()

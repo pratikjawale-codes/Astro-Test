@@ -315,3 +315,444 @@ def test_no_prefilled_author_or_example_inputs(qapp: QApplication):
     assert wf_view.txt_reviewer_name.placeholderText() != ""
     wf_view.close()
 
+
+def test_time_recorder_monotonic_on_cycle_reset_and_curve_cap(qapp: QApplication):
+    """Verify TimeRecorderWidget stays monotonic across backward cycle resets and caps curves cleanly."""
+    from datetime import datetime, timedelta, timezone
+    from astro_test.contracts.measurement import MeasurementRecord
+    from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+    from astro_test.ui.widgets.time_recorder import TimeRecorderWidget
+
+    cfg = WidgetConfig(
+        widget_id="W-TR-01",
+        widget_type=WidgetCatalogType.TIME_RECORDER,
+        title="Strip Chart",
+        channel_ids=[],
+        parameters={"max_curves": 8, "time_window_sec": 10.0},
+    )
+    w = TimeRecorderWidget(cfg)
+    t0 = datetime(2026, 12, 2, 0, 0, 0, tzinfo=timezone.utc)
+
+    # Emit 10 distinct channels -> capped at 8 curves
+    for c in range(10):
+        rec = MeasurementRecord(
+            run_id="RUN-TR",
+            channel_id=f"CH_{c:02d}",
+            sequence_number=c,
+            source_timestamp=t0 + timedelta(seconds=1),
+            receive_timestamp=t0 + timedelta(seconds=1),
+            raw_value=float(c),
+            engineering_value=float(c),
+            engineering_unit="bar",
+            quality_status=0,
+        )
+        w.handle_measurement(rec)
+    assert len(w._curves) == 8
+
+    # Emit backward cycle jump on CH_00 (10s -> 1s) -> X-axis must remain strictly increasing
+    for sec, seq in ((10.0, 100), (1.0, 101)):
+        rec = MeasurementRecord(
+            run_id="RUN-TR",
+            channel_id="CH_00",
+            sequence_number=seq,
+            source_timestamp=t0 + timedelta(seconds=sec),
+            receive_timestamp=t0 + timedelta(seconds=sec),
+            raw_value=50.0,
+            engineering_value=50.0,
+            engineering_unit="bar",
+            quality_status=0,
+        )
+        w.handle_measurement(rec)
+    w._redraw()
+    t_buf = list(w._buffers["CH_00"][0])
+    assert all(t_buf[i] < t_buf[i + 1] for i in range(len(t_buf) - 1))
+    w.close()
+
+
+def test_time_recorder_auto_rebinds_from_default_placeholders_on_csv_batch(qapp: QApplication):
+    """Verify TimeRecorderWidget bound to ['CH-001'..'CH-004'] auto-rebinds and plots real CSV channels."""
+    from datetime import datetime, timedelta, timezone
+    from astro_test.contracts.measurement import MeasurementRecord
+    from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+    from astro_test.ui.widgets.time_recorder import TimeRecorderWidget
+
+    cfg = WidgetConfig(
+        widget_id="W-TIME-01",
+        widget_type=WidgetCatalogType.TIME_RECORDER,
+        title="Strip Chart",
+        channel_ids=["CH-001", "CH-002", "CH-003", "CH-004"],
+        parameters={"time_window_sec": 10.0},
+    )
+    w = TimeRecorderWidget(cfg)
+    t0 = datetime(2026, 12, 2, 0, 0, 0, tzinfo=timezone.utc)
+    batch = []
+    for step in range(3):
+        for seq, cid in enumerate(("P_CC", "OxyMass", "Thrust", "P_Tank")):
+            batch.append(
+                MeasurementRecord(
+                    run_id="RUN-CSV",
+                    channel_id=cid,
+                    sequence_number=step * 4 + seq,
+                    source_timestamp=t0 + timedelta(seconds=step),
+                    receive_timestamp=t0 + timedelta(seconds=step),
+                    raw_value=100.0 + step,
+                    engineering_value=100.0 + step,
+                    engineering_unit="unit unknown",
+                    quality_status=0,
+                )
+            )
+    w.handle_measurements_batch(batch)
+    w._redraw()
+    assert set(w._curves.keys()) == {"P_CC", "OxyMass", "Thrust", "P_Tank"}
+    for cid in ("P_CC", "OxyMass", "Thrust", "P_Tank"):
+        x_data, y_data = w._curves[cid].getData()
+        assert x_data is not None and len(x_data) == 3
+        assert y_data is not None and len(y_data) == 3
+    assert "P_CC" in w.lbl_channels.text()
+    w.close()
+
+
+def test_smart_auto_rebind_skips_metadata_and_flat_channels(qapp: QApplication):
+    """Verify Solution 1 deprioritizes metadata/ID/setting columns and flat channels during auto-rebind."""
+    from datetime import datetime, timedelta, timezone
+    from astro_test.contracts.measurement import MeasurementRecord
+    from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+    from astro_test.ui.widgets.digital_meter import DigitalMeterWidget
+    from astro_test.ui.widgets.fft_spectrum import FFTSpectrumWidget
+
+    t0 = datetime(2026, 12, 2, 0, 0, 0, tzinfo=timezone.utc)
+    batch = []
+    for step in range(4):
+        samples = {
+            "unnamed_col_1": float(step + 1),
+            "unit_number": 1.0,
+            "op_setting_1": 0.0,
+            "Battery_Level": 88.0,  # flat sensor
+            "T24_lpc_outlet_temp_degR": 641.8 + step * 0.5,  # dynamic sensor
+        }
+        for seq, (cid, val) in enumerate(samples.items()):
+            batch.append(
+                MeasurementRecord(
+                    run_id="RUN-SMART",
+                    channel_id=cid,
+                    sequence_number=step * 10 + seq,
+                    source_timestamp=t0 + timedelta(seconds=step),
+                    receive_timestamp=t0 + timedelta(seconds=step),
+                    raw_value=val,
+                    engineering_value=val,
+                    engineering_unit="degR",
+                    quality_status=0,
+                )
+            )
+
+    meter = DigitalMeterWidget(
+        WidgetConfig(
+            widget_id="W-METER-SMART",
+            widget_type=WidgetCatalogType.DIGITAL_METER,
+            title="Meter",
+            channel_ids=["CH-001"],
+        )
+    )
+    meter.handle_measurements_batch(batch)
+    assert meter.target_channel not in ("unnamed_col_1", "unit_number", "op_setting_1")
+    assert meter.lbl_channels.text() == meter.target_channel
+    meter.close()
+
+    fft = FFTSpectrumWidget(
+        WidgetConfig(
+            widget_id="W-FFT-SMART",
+            widget_type=WidgetCatalogType.FFT_SPECTRUM,
+            title="FFT",
+            channel_ids=["CH-004"],
+        )
+    )
+    fft.handle_measurements_batch(batch)
+    assert fft.target_channel == "T24_lpc_outlet_temp_degR"
+    assert fft.lbl_channels.text() == "T24_lpc_outlet_temp_degR"
+    fft.close()
+
+
+def test_fft_uses_direct_stream_sink_and_cycle_labels(qapp: QApplication, tmp_path: Path):
+    """Verify Solution 2: FFTSpectrumWidget uses un-decimated DirectStreamSink samples and cycle-indexed labels."""
+    import numpy as np
+    from astro_test.contracts.streaming import StreamSinkConfig, StreamStorageFormat
+    from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+    from astro_test.storage.direct_stream_sink import DirectStreamSink
+    from astro_test.ui.widgets.fft_spectrum import FFTSpectrumWidget
+    from astro_test.ui.widgets.time_recorder import TimeRecorderWidget
+
+    sink = DirectStreamSink(
+        StreamSinkConfig(
+            run_id="RUN-SINK-FFT",
+            output_directory=tmp_path,
+            storage_format=StreamStorageFormat.PARQUET,
+            rate_threshold_hz=1000.0,
+        )
+    )
+    fs = 5000.0
+    n = 512
+    ts_ns = (np.arange(n, dtype=np.float64) / fs * 1e9).astype(np.int64)
+    vals = np.sin(2.0 * np.pi * 500.0 * (np.arange(n) / fs))
+    sink.append_channel_data("ACC_301", ts_ns, vals, unit="g", sample_rate_hz=fs)
+
+    class FakeCoord:
+        _active_stream_sink = sink
+        is_cycle_indexed = False
+
+    fft = FFTSpectrumWidget(
+        WidgetConfig(
+            widget_id="W-FFT-SINK",
+            widget_type=WidgetCatalogType.FFT_SPECTRUM,
+            title="FFT",
+            channel_ids=["ACC_301"],
+        ),
+        coordinator=FakeCoord(),
+    )
+    fft._recalculate_spectrum()
+    assert "498.0 Hz" in fft.lbl_peak.text()
+
+    FakeCoord.is_cycle_indexed = True
+    fft._recalculate_spectrum()
+    assert "cycles⁻¹" in fft.lbl_peak.text()
+    fft.close()
+    sink.close()
+
+    tr = TimeRecorderWidget(
+        WidgetConfig(
+            widget_id="W-TIME-CYC",
+            widget_type=WidgetCatalogType.TIME_RECORDER,
+            title="Strip",
+            channel_ids=["CH-001"],
+        ),
+        coordinator=FakeCoord(),
+    )
+    tr._update_axis_labels()
+    assert "Cycle" in tr.plot_widget.getAxis("bottom").labelText
+    tr.close()
+
+
+def test_solution3_honest_labels_per_run_summary_and_bar_precision(qapp: QApplication):
+    """Verify Solution 3: RunSummary per-run count, BarThermometer 4-dec precision, Calibration & Scope labels."""
+    from datetime import datetime, timezone
+    from astro_test.contracts.measurement import MeasurementRecord
+    from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+    from astro_test.ui.widgets.bar_thermometer import BarThermometerWidget
+    from astro_test.ui.widgets.calibration_inspector import CalibrationInspectorWidget
+    from astro_test.ui.widgets.run_summary import RunSummaryWidget
+    from astro_test.ui.widgets.scope_trigger_view import ScopeTriggerViewWidget
+
+    class FakeValidator:
+        total_ingested = 999999
+
+    class FakePipeline:
+        validator = FakeValidator()
+
+    class FakeSource:
+        csv_path = "sample.csv"
+
+    class FakeCoord:
+        _channel_sample_counts = {"P_CC": 42}
+        pipeline = FakePipeline()
+        source = FakeSource()
+        channels = {}
+        _active_run = None
+
+    summary = RunSummaryWidget(
+        WidgetConfig(widget_id="W-SUM", widget_type=WidgetCatalogType.RUN_SUMMARY, title="Summary", channel_ids=[]),
+        coordinator=FakeCoord(),
+    )
+    assert summary.lbl_samples.text() == "42"
+    summary.close()
+
+    bar = BarThermometerWidget(
+        WidgetConfig(widget_id="W-BAR", widget_type=WidgetCatalogType.BAR_THERMOMETER, title="Bar", channel_ids=["CH-002"]),
+    )
+    rec = MeasurementRecord(
+        run_id="RUN-1",
+        channel_id="OxyMass",
+        sequence_number=1,
+        source_timestamp=datetime.now(timezone.utc),
+        receive_timestamp=datetime.now(timezone.utc),
+        raw_value=-0.0007,
+        engineering_value=-0.0007,
+        engineering_unit="kg",
+        quality_status=0,
+    )
+    bar.handle_measurements_batch([rec])
+    assert "-0.0007" in bar.lbl_readout.text()
+    bar.close()
+
+    cal = CalibrationInspectorWidget(
+        WidgetConfig(widget_id="W-CAL", widget_type=WidgetCatalogType.CALIBRATION_INSPECTOR, title="Cal", channel_ids=["CH-001"]),
+        coordinator=FakeCoord(),
+    )
+    assert "UNCERTIFIED" in cal.table.item(0, 3).text()
+    cal.close()
+
+    trig = ScopeTriggerViewWidget(
+        WidgetConfig(widget_id="W-TRIG", widget_type=WidgetCatalogType.SCOPE_TRIGGER_VIEW, title="Trig", channel_ids=["CH-001"]),
+    )
+    assert "STANDBY PREVIEW" in trig.lbl_meta.text()
+    trig.close()
+
+
+def test_postrun_comparison_and_ml_views_populate_real_csv_channels(qapp: QApplication, tmp_path: Path):
+    """Verify RunAnalysisView, RunComparisonView, and MLAdvisoryView dynamically populate real run channels."""
+    from datetime import datetime, timezone
+    from astro_test.contracts.channel import ChannelConfig
+    from astro_test.contracts.measurement import MeasurementRecord
+    from astro_test.contracts.run import RunState, TestRunRecord
+    from astro_test.storage.connection import DatabaseManager
+    from astro_test.storage.repository import TelemetryRepository
+    from astro_test.ui.views.ml_advisory_view import MLAdvisoryView
+    from astro_test.ui.views.run_analysis_view import RunAnalysisView
+    from astro_test.ui.views.run_comparison_view import RunComparisonView
+
+    db_file = tmp_path / "views_channels.db"
+    mgr = DatabaseManager(db_path=db_file)
+    repo = TelemetryRepository(db_manager=mgr)
+    now = datetime.now(timezone.utc)
+
+    for rid in ("RUN-CSV-A", "RUN-CSV-B"):
+        repo.create_run(
+            TestRunRecord(
+                run_id=rid,
+                name=rid,
+                operator="Tester",
+                status=RunState.COMPLETED,
+                start_time=now,
+                end_time=now,
+            )
+        )
+        repo.register_channels(
+            rid,
+            [
+                ChannelConfig(
+                    channel_id="unit_number", label="Engine ID", quantity="count",
+                    engineering_unit="unit unknown", expected_rate_hz=20.0,
+                    min_range=0.0, max_range=200.0, sensor_id="SENSOR_UNIT",
+                ),
+                ChannelConfig(
+                    channel_id="P_CC", label="Chamber Pressure", quantity="pressure",
+                    engineering_unit="bar", expected_rate_hz=20.0,
+                    min_range=0.0, max_range=500.0, sensor_id="SENSOR_PCC",
+                ),
+                ChannelConfig(
+                    channel_id="Thrust", label="Thrust", quantity="force",
+                    engineering_unit="kN", expected_rate_hz=20.0,
+                    min_range=0.0, max_range=50.0, sensor_id="SENSOR_THRUST",
+                ),
+            ],
+        )
+        repo.insert_raw_measurements_batch(
+            [
+                MeasurementRecord(
+                    run_id=rid,
+                    channel_id="P_CC",
+                    sequence_number=1,
+                    source_timestamp=now,
+                    receive_timestamp=now,
+                    raw_value=145.0,
+                    engineering_value=145.0,
+                    engineering_unit="bar",
+                    quality_status=0,
+                )
+            ]
+        )
+
+    class FakeCoord:
+        repository = repo
+
+    analysis_view = RunAnalysisView()
+    analysis_view.set_coordinator(FakeCoord())
+    items_a = [analysis_view.cb_channel.itemText(i) for i in range(analysis_view.cb_channel.count())]
+    assert items_a[0] == "P_CC"
+    assert set(items_a) == {"P_CC", "Thrust", "unit_number"}
+    analysis_view.close()
+
+    comp_view = RunComparisonView()
+    comp_view.set_coordinator(FakeCoord())
+    assert comp_view.cb_channel.count() == 3
+    assert comp_view.cb_channel.itemData(0) == "P_CC"
+    comp_view.close()
+
+    ml_view = MLAdvisoryView()
+    ml_view.set_coordinator(FakeCoord())
+    assert ml_view.cb_channel.itemData(0) == "P_CC"
+    assert ml_view.cb_channel.count() == 3
+    ml_view.close()
+    mgr.close()
+
+
+def test_widget_manual_channel_picker_and_csv_preview_metadata_warnings(qapp: QApplication):
+    """Verify Solution 2 (B): manual channel picker on widgets and missing-unit/metadata warnings on CSV preview."""
+    from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+    from astro_test.interchange.csv_importer import CsvImporter
+    from astro_test.ui.widgets.digital_meter import DigitalMeterWidget
+
+    meter = DigitalMeterWidget(
+        WidgetConfig(
+            widget_id="W-PICK",
+            widget_type=WidgetCatalogType.DIGITAL_METER,
+            title="Meter",
+            channel_ids=["CH-001"],
+        )
+    )
+    assert meter.btn_pick_channel is not None
+    meter.set_selected_channel("Thrust")
+    assert meter.target_channel == "Thrust"
+    assert meter.lbl_channels.text() == "Thrust"
+    meter.close()
+
+    waterloo_prev = CsvImporter.preview("sample_data/external/waterloo_static_fire_test_stand.csv")
+    assert any("Missing engineering units" in w for w in waterloo_prev.validation_warnings)
+
+    cmapss_prev = CsvImporter.preview("sample_data/external/nasa_cmapss_propulsion_turbomachinery.csv")
+    assert any("Metadata/index column(s) detected" in w for w in cmapss_prev.validation_warnings)
+
+
+def test_solution3_domain_synthetic_disclaimers_and_export_canonical_unit(qapp: QApplication, tmp_path: Path):
+    """Verify Solution 3 (C): domain simulation widgets show synthetic preview notice and CSV export preserves canonical_unit."""
+    import csv
+    from astro_test.contracts.channel import ChannelConfig
+    from astro_test.contracts.workspace import WidgetCatalogType, WidgetConfig
+    from astro_test.reporting.csv_exporter import CSVBundleExporter
+    from astro_test.ui.widgets.hydrostatic_inspector import HydrostaticInspectorWidget
+    from astro_test.ui.widgets.modal_gvt_inspector import ModalGVTInspectorWidget
+    from astro_test.ui.widgets.post_fire_summary import PostFireSummaryWidget
+    from astro_test.ui.widgets.valve_inspector import ValveInspectorWidget
+
+    for cls, wtype in (
+        (PostFireSummaryWidget, WidgetCatalogType.POST_FIRE_SUMMARY),
+        (HydrostaticInspectorWidget, WidgetCatalogType.HYDROSTATIC_INSPECTOR),
+        (ValveInspectorWidget, WidgetCatalogType.VALVE_INSPECTOR),
+        (ModalGVTInspectorWidget, WidgetCatalogType.MODAL_GVT_INSPECTOR),
+    ):
+        w = cls(WidgetConfig(widget_id=f"W-{wtype.value}", widget_type=wtype, title=wtype.value, channel_ids=[]))
+        txt = w.footer_strip.text() if hasattr(w, "footer_strip") else w.lbl_status.text()
+        assert "SYNTHETIC SIMULATION PREVIEW" in txt
+        w.close()
+
+    out_csv = tmp_path / "channels.csv"
+    exporter = CSVBundleExporter.__new__(CSVBundleExporter)
+    exporter._write_channels_csv(
+        out_csv,
+        [
+            ChannelConfig(
+                channel_id="P_CC", label="Chamber Pressure", quantity="pressure",
+                engineering_unit="bar", canonical_unit="Pa", expected_rate_hz=20.0,
+                min_range=0.0, max_range=500.0, sensor_id="S1",
+            )
+        ],
+    )
+    with out_csv.open("r", encoding="utf-8") as f:
+        rows = list(csv.reader(f))
+    assert "canonical_unit" in rows[0]
+    assert "Pa" in rows[1]
+
+
+
+
+
+
+

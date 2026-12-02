@@ -73,27 +73,39 @@ def cleanup_data_residue():
     print("  ✓ Cleared developer log file (logs/astro_test.log)")
 
     db_file = workspace / "data" / "astro_telemetry.db"
+    if not db_file.exists():
+        from astro_test.storage.connection import DatabaseManager
+        DatabaseManager(db_path=str(db_file)).close()
     if db_file.exists():
-        con = sqlite3.connect(str(db_file))
-        cur = con.cursor()
-        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
-        tables = [r[0] for r in cur.fetchall()]
-        op_tables = [t for t in tables if t != "schema_migrations"]
-        op_counts = {t: cur.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in op_tables}
-        total_op_rows = sum(op_counts.values())
-        con.close()
+        try:
+            con = sqlite3.connect(str(db_file))
+            cur = con.cursor()
+            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+            tables = [r[0] for r in cur.fetchall()]
+            op_tables = [t for t in tables if t != "schema_migrations"]
+            op_counts = {t: cur.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in op_tables}
+            total_op_rows = sum(op_counts.values())
+            con.close()
 
-        # If operational records exist (e.g. from smoke/demo tests), drop tables and re-initialize clean schema
-        if total_op_rows > 0:
-            del_con = sqlite3.connect(str(db_file))
-            del_cur = del_con.cursor()
-            for t in op_tables:
-                del_cur.execute(f"DROP TABLE IF EXISTS {t}")
-            del_con.commit()
-            del_con.close()
+            # If operational records exist (e.g. from smoke/demo tests), drop tables and re-initialize clean schema
+            if total_op_rows > 0:
+                del_con = sqlite3.connect(str(db_file))
+                del_cur = del_con.cursor()
+                for t in op_tables:
+                    del_cur.execute(f"DROP TABLE IF EXISTS {t}")
+                del_con.commit()
+                del_con.close()
+                from astro_test.storage.connection import DatabaseManager
+                mgr = DatabaseManager(db_path=str(db_file))
+                mgr.close()
+        except sqlite3.DatabaseError:
+            for suffix in ("", "-wal", "-shm"):
+                p = Path(f"{db_file}{suffix}")
+                if p.exists():
+                    p.unlink()
             from astro_test.storage.connection import DatabaseManager
-            mgr = DatabaseManager(db_path=str(db_file))
-            mgr.close()
+            DatabaseManager(db_path=str(db_file)).close()
+            op_tables = []
 
         con = sqlite3.connect(str(db_file))
         cur = con.cursor()

@@ -182,6 +182,11 @@ class TelemetryCoordinator(QObject):
             default_user="operator_default",
         )
 
+    @property
+    def is_cycle_indexed(self) -> bool:
+        """True when the active acquisition source is cycle-indexed rather than time-indexed."""
+        return bool(getattr(self.source, "is_cycle_indexed", False))
+
     def set_operator_role(self, username: str, role: UserRole, full_name: str | None = None) -> UserProfile:
         """Updates active operator credentials and RBAC authorization tier."""
         return self.rbac_manager.switch_user(username=username, role=role, full_name=full_name)
@@ -878,10 +883,14 @@ class TelemetryCoordinator(QObject):
 
             # 2. Update telemetry card tracking
             self._channel_sample_counts[rec.channel_id] = self._channel_sample_counts.get(rec.channel_id, 0) + 1
-            rate = (self._channel_sample_counts[rec.channel_id] / dt_rate) if dt_rate > 0.5 else 0.0
-
             ch_cfg = self.channels.get(rec.channel_id) if hasattr(self, "channels") and isinstance(self.channels, dict) else None
-            eng_unit = getattr(rec, "engineering_unit", None) or (ch_cfg.engineering_unit if ch_cfg else "V")
+            is_replay_src = hasattr(self.source, "csv_path") or getattr(self.source, "format_profile", None) is not None
+            if is_replay_src and ch_cfg and ch_cfg.expected_rate_hz > 0:
+                rate = float(ch_cfg.expected_rate_hz)
+            else:
+                rate = (self._channel_sample_counts[rec.channel_id] / dt_rate) if dt_rate > 0.5 else 0.0
+
+            eng_unit = getattr(rec, "engineering_unit", None) or (ch_cfg.engineering_unit if ch_cfg else "unit unknown")
             raw_u = getattr(rec, "raw_unit", None) or (ch_cfg.raw_unit if ch_cfg else "V")
             lbl = (ch_cfg.label if ch_cfg else None) or rec.channel_id
 
@@ -890,6 +899,7 @@ class TelemetryCoordinator(QObject):
                 "raw_value": rec.raw_value,
                 "quality_status": rec.quality_status,
                 "rate_hz": rate,
+                "is_replay": is_replay_src,
                 "unit": eng_unit,
                 "engineering_unit": eng_unit,
                 "raw_unit": raw_u,

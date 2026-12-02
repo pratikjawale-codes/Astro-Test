@@ -23,6 +23,8 @@ from astro_test.ui.widgets.base_widget import BaseWorkspaceWidget
 class DigitalMeterWidget(BaseWorkspaceWidget):
     """Large digital readout meter with peak values and alarm thresholds."""
 
+    AUTO_REBIND_MAX_CHANNELS = 1
+
     def setup_ui(self, layout: QVBoxLayout) -> None:
         self.target_channel = self.channel_ids[0] if self.channel_ids else "CH-001"
         self._min_val: float | None = None
@@ -103,7 +105,15 @@ class DigitalMeterWidget(BaseWorkspaceWidget):
         else:
             self.lbl_value.setStyleSheet("color: #ffb829; font-size: 36px; font-weight: 800; font-family: 'Geist Mono', 'Consolas', monospace;")
 
+    def _on_channels_rebound(self, channel_ids: list[str]) -> None:
+        if channel_ids:
+            self.target_channel = channel_ids[0]
+            self._min_val = None
+            self._max_val = None
+
     def on_refresh(self) -> None:
+        self._reset_channel_binding()
+        self.target_channel = self.channel_ids[0] if self.channel_ids else "CH-001"
         self._min_val = None
         self._max_val = None
         self.lbl_value.setText("---")

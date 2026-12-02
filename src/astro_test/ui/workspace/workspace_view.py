@@ -375,3 +375,8 @@ class WorkspaceView(QWidget):
         """Routes telemetry batch to all active widgets."""
         for w in self._active_widgets.values():
             w.handle_measurements_batch(records)
+
+    def reset_active_widgets(self) -> None:
+        """Resets all active workspace widgets when switching acquisition sources."""
+        for w in self._active_widgets.values():
+            w.on_refresh()

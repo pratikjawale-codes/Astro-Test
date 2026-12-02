@@ -29,7 +29,7 @@ if exist ".venv\Scripts\python.exe" (
 REM Fallback to uv or system python
 where uv >nul 2>&1
 if %errorlevel% equ 0 (
-    uv run python -m astro_test.app %*
+    uv run --no-sync python main.py %*
     exit /b %errorlevel%
 )
 

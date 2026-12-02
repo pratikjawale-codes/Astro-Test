@@ -906,6 +906,14 @@ class CsvImporter:
             tall_unit_column=tall_unit_col,
         )
 
+    @staticmethod
+    def _format_channel_label(channel_id: str, unit: str) -> str:
+        """Formats a channel identifier into a clear aerospace engineering label."""
+        from astro_test.analytics.channel_router import ChannelRouter
+
+        role = ChannelRouter.classify_channel(channel_id, unit=unit)
+        return ChannelRouter.format_display_title(channel_id, role)
+
     @classmethod
     def preview(
         cls,
@@ -1118,18 +1126,54 @@ class CsvImporter:
                 f"Relative timestamps detected (column '{profile.timestamp_column}'); "
                 f"start time is anchored to today's current UTC clock ({preview_anchor.strftime('%Y-%m-%d %H:%M:%S UTC')})."
             )
+        ts_col_lower = (profile.timestamp_column or "").strip().lower()
+        has_entity_col = any(c.strip().lower() in ("unit_number", "engine_id", "unit_id") for c in profile.cleaned_headers)
+        if ts_col_lower in ("cycle_index", "cycle", "cycles", "step", "step_index") or has_entity_col:
+            warnings.append(
+                f"Cycle-indexed multi-unit dataset detected (column '{profile.timestamp_column}', "
+                f"{profile.estimated_sample_rate_hz or 1.0:.1f} Hz nominal pacing); "
+                "use 10x–100x playback speed and 'All Channels Grid (Scrollable)' for smooth multi-channel viewing."
+            )
 
         # Build detected channel descriptors
         detected_channels = []
+        missing_unit_channels = []
+        metadata_channels = []
+        meta_exact = {
+            "unit_number", "unit_id", "engine_id", "test_id", "run_id", "sample_id",
+            "row_id", "index", "cycle", "cycle_index", "cycle_num",
+            "time", "time_s", "time_ms", "timestamp", "timestamp_s", "timestamp_ms",
+            "datetime", "utc_time", "elapsed_s", "seq", "sequence", "sequence_number",
+        }
         for ch in effective_channels:
             unit_val = profile.channel_units.get(ch, tall_channel_units.get(ch, "unit unknown"))
+            if unit_val == "unit unknown":
+                missing_unit_channels.append(ch)
+            ch_low = ch.strip().lower()
+            if ch_low in meta_exact or ch_low.startswith(("unnamed_col_", "unnamed:", "op_setting_", "setting_")):
+                metadata_channels.append(ch)
             detected_channels.append({
                 "channel_id": ch,
-                "label": ch.replace("_", " ").title(),
+                "label": cls._format_channel_label(ch, unit_val),
                 "quantity": cls._infer_quantity_from_unit(unit_val),
                 "unit": unit_val,
                 "expected_rate_hz": profile.estimated_sample_rate_hz or 100.0,
             })
+
+        if missing_unit_channels:
+            preview_list = ", ".join(missing_unit_channels[:5])
+            extra_cnt = f" (+{len(missing_unit_channels) - 5} more)" if len(missing_unit_channels) > 5 else ""
+            warnings.append(
+                f"Missing engineering units on {len(missing_unit_channels)} channel(s): {preview_list}{extra_cnt} "
+                "(labeled 'unit unknown'; assign units in Import Wizard if SI conversion is required)."
+            )
+        if metadata_channels:
+            meta_list = ", ".join(metadata_channels[:5])
+            extra_m = f" (+{len(metadata_channels) - 5} more)" if len(metadata_channels) > 5 else ""
+            warnings.append(
+                f"Metadata/index column(s) detected: {meta_list}{extra_m} "
+                "(preserved in run metadata and deprioritized in sensor gauges)."
+            )
 
         is_valid = len(detected_channels) > 0 and total_rows > 0 and len(unparseable_errors) == 0 and has_valid_numeric
 
@@ -1209,7 +1253,7 @@ class CsvImporter:
             channel_configs.append(
                 ChannelConfig(
                     channel_id=ch_key,
-                    label=ch_key.replace("_", " ").title(),
+                    label=cls._format_channel_label(ch_key, eng_unit),
                     quantity=qty,
                     raw_unit="unit unknown" if eng_unit == "unit unknown" else "V",
                     engineering_unit=eng_unit,
@@ -1686,7 +1730,7 @@ class CsvImporter:
             channel_configs.append(
                 ChannelConfig(
                     channel_id=ch_key,
-                    label=ch_key.replace("_", " ").title(),
+                    label=cls._format_channel_label(ch_key, eng_unit),
                     quantity=cls._infer_quantity_from_unit(eng_unit),
                     raw_unit=channel_raw_units.get(ch_key, eng_unit),
                     engineering_unit=eng_unit,

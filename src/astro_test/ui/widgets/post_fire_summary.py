@@ -88,8 +88,8 @@ class PostFireSummaryWidget(BaseWorkspaceWidget):
         layout.addWidget(container, 1)
 
         # 3. Footer Audit Strip
-        self.footer_strip = QLabel("Ready. Certified numerical data reduction compliant with AIAA SP-016 & REQ-SAFE-001/002.")
-        self.footer_strip.setStyleSheet("color: #888888; font-size: 9px; padding: 2px; font-family: 'Geist Mono', monospace;")
+        self.footer_strip = QLabel("SYNTHETIC SIMULATION PREVIEW — Not computed from live CSV telemetry.")
+        self.footer_strip.setStyleSheet("color: #ffb829; font-size: 9px; padding: 2px; font-family: 'Geist Mono', monospace;")
         layout.addWidget(self.footer_strip)
 
         # Initial run
@@ -195,7 +195,7 @@ class PostFireSummaryWidget(BaseWorkspaceWidget):
         self.lbl_hammer.setText(f"+{wh.water_hammer_surge_bar:.1f} bar ({wh.peak_water_hammer_bar:.1f})")
 
         self.footer_strip.setText(
-            f"Run '{report.run_id}': Action Time={timing.t_action_s:.3f}s | Rise={timing.t_rise_ms:.1f}ms | Decay={timing.t_decay_ms:.1f}ms | O/F={perf.mean_mixture_ratio_of:.2f}"
+            f"SYNTHETIC SIMULATION PREVIEW — Run '{report.run_id}': Action Time={timing.t_action_s:.3f}s | Rise={timing.t_rise_ms:.1f}ms | Decay={timing.t_decay_ms:.1f}ms | O/F={perf.mean_mixture_ratio_of:.2f}"
         )
 
     def export_pdf_report(self) -> Optional[Path]:

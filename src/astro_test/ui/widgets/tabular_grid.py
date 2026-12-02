@@ -97,5 +97,6 @@ class TabularGridWidget(BaseWorkspaceWidget):
             self.table.setItem(row_idx, 6, q_item)
 
     def on_refresh(self) -> None:
+        self._reset_channel_binding()
         self._queue.clear()
         self.table.setRowCount(0)

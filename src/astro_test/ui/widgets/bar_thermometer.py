@@ -20,6 +20,8 @@ from astro_test.ui.widgets.base_widget import BaseWorkspaceWidget
 class BarThermometerWidget(BaseWorkspaceWidget):
     """Bar / thermometer level gauge with visual limit zones."""
 
+    AUTO_REBIND_MAX_CHANNELS = 1
+
     def setup_ui(self, layout: QVBoxLayout) -> None:
         self.target_channel = self.channel_ids[0] if self.channel_ids else "CH-001"
         self._min_val = float(self.parameters.get("min_val", 0.0))
@@ -64,24 +66,44 @@ class BarThermometerWidget(BaseWorkspaceWidget):
 
         # Scale limits footer
         scale_row = QHBoxLayout()
-        lbl_min = QLabel(f"{self._min_val:.0f}")
-        lbl_min.setStyleSheet("color: #666666; font-size: 9px; font-family: 'Geist Mono', monospace;")
-        scale_row.addWidget(lbl_min)
+        self.lbl_scale_min = QLabel(f"{self._min_val:.0f}")
+        self.lbl_scale_min.setStyleSheet("color: #666666; font-size: 9px; font-family: 'Geist Mono', monospace;")
+        scale_row.addWidget(self.lbl_scale_min)
 
         scale_row.addStretch(1)
 
-        lbl_warn = QLabel(f"WARN: {self._warn_val:.0f}")
-        lbl_warn.setStyleSheet("color: #ffb829; font-size: 9px; font-weight: 700; font-family: 'Geist Mono', monospace;")
-        scale_row.addWidget(lbl_warn)
+        self.lbl_scale_warn = QLabel(f"WARN: {self._warn_val:.0f}")
+        self.lbl_scale_warn.setStyleSheet("color: #ffb829; font-size: 9px; font-weight: 700; font-family: 'Geist Mono', monospace;")
+        scale_row.addWidget(self.lbl_scale_warn)
 
         scale_row.addStretch(1)
 
-        lbl_max = QLabel(f"{self._max_val:.0f}")
-        lbl_max.setStyleSheet("color: #ef4444; font-size: 9px; font-weight: 700; font-family: 'Geist Mono', monospace;")
-        scale_row.addWidget(lbl_max)
+        self.lbl_scale_max = QLabel(f"{self._max_val:.0f}")
+        self.lbl_scale_max.setStyleSheet("color: #ef4444; font-size: 9px; font-weight: 700; font-family: 'Geist Mono', monospace;")
+        scale_row.addWidget(self.lbl_scale_max)
         vbox.addLayout(scale_row)
 
         layout.addLayout(vbox)
+
+    def _on_channels_rebound(self, channel_ids: list[str]) -> None:
+        if channel_ids:
+            self.target_channel = channel_ids[0]
+            self._auto_scaled = False
+
+    def on_refresh(self) -> None:
+        self._reset_channel_binding()
+        self.target_channel = self.channel_ids[0] if self.channel_ids else "CH-001"
+        self._min_val = float(self.parameters.get("min_val", 0.0))
+        self._max_val = float(self.parameters.get("max_val", 100.0))
+        self._warn_val = float(self.parameters.get("warn_val", 75.0))
+        self._crit_val = float(self.parameters.get("crit_val", 90.0))
+        self._auto_scaled = False
+        self.lbl_scale_min.setText(f"{self._min_val:.0f}")
+        self.lbl_scale_warn.setText(f"WARN: {self._warn_val:.0f}")
+        self.lbl_scale_max.setText(f"{self._max_val:.0f}")
+        self.lbl_readout.setText(f"0.00 {self.parameters.get('unit', '')}")
+        self.lbl_pct.setText("0%")
+        self.bar.setValue(0)
 
     def handle_measurement(self, record: MeasurementRecord) -> None:
         if record.channel_id != self.target_channel:
@@ -89,7 +111,26 @@ class BarThermometerWidget(BaseWorkspaceWidget):
 
         val = record.engineering_value
         unit = record.engineering_unit or ""
-        self.lbl_readout.setText(f"{val:.2f} {unit}")
+        if self._auto_rebound:
+            if not getattr(self, "_auto_scaled", False):
+                lo = val - max(abs(val) * 0.25, 1e-3) if val < 0 else 0.0
+                hi = max(val * 1.5, lo + max(abs(val) * 0.5, 1e-3))
+                self._min_val = lo
+                self._max_val = hi
+                self._auto_scaled = True
+            elif val < self._min_val or val > self._max_val:
+                self._min_val = min(self._min_val, val)
+                self._max_val = max(self._max_val, val * 1.1 if val > 0 else val)
+            span_auto = max(1e-9, self._max_val - self._min_val)
+            self._warn_val = self._min_val + 0.75 * span_auto
+            self._crit_val = self._min_val + 0.90 * span_auto
+            fmt_s = ".4f" if span_auto < 2.0 else ".1f"
+            self.lbl_scale_min.setText(f"{self._min_val:{fmt_s}}")
+            self.lbl_scale_warn.setText(f"WARN: {self._warn_val:{fmt_s}}")
+            self.lbl_scale_max.setText(f"{self._max_val:{fmt_s}}")
+
+        fmt_v = ".4f" if (0.0 < abs(val) < 1.0) else ".2f"
+        self.lbl_readout.setText(f"{val:{fmt_v}} {unit}")
 
         span = max(1e-6, self._max_val - self._min_val)
         clamped = max(self._min_val, min(self._max_val, val))

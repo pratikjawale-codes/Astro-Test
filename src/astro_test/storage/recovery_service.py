@@ -37,9 +37,9 @@ class CrashRecoveryService:
         self.repository = repository
         self.manifest_service = manifest_service or ManifestService(repository=self.repository)
 
-    def check_database_integrity(self) -> bool:
-        """Executes PRAGMA integrity_check to verify database storage cleanliness."""
-        return self.repository.db.check_integrity()
+    def check_database_integrity(self, quick: bool = False) -> bool:
+        """Executes PRAGMA quick_check (fast) or integrity_check to verify database storage cleanliness."""
+        return self.repository.db.check_integrity(quick=quick)
 
     def detect_interrupted_runs(self) -> list[TestRunRecord]:
         """
@@ -65,8 +65,8 @@ class CrashRecoveryService:
         run_id = run.run_id
         detected_state = run.status.value
 
-        # 1. Database Integrity Verification
-        is_clean = self.check_database_integrity()
+        # 1. Fast Startup Database Integrity Verification (B-tree/page check without multi-minute full scan)
+        is_clean = self.check_database_integrity(quick=True)
         if not is_clean:
             logger.critical("Database integrity check failed while recovering run %s!", run_id)
 

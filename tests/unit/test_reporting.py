@@ -1040,7 +1040,7 @@ def test_csv_bundle_complete_field_by_field_fidelity(repo: TelemetryRepository, 
         ch_header = next(ch_reader)
         assert ch_header == [
             "channel_id", "label", "quantity", "raw_unit", "engineering_unit",
-            "expected_rate_hz", "min_range", "max_range", "sensor_id",
+            "canonical_unit", "expected_rate_hz", "min_range", "max_range", "sensor_id",
             "source_adapter", "calibration_version", "enabled", "is_synthetic"
         ]
         stored_chs = repo.get_channels(populated_run)
@@ -1053,14 +1053,15 @@ def test_csv_bundle_complete_field_by_field_fidelity(repo: TelemetryRepository, 
             assert csv_row[2] == db_ch.quantity
             assert csv_row[3] == db_ch.raw_unit
             assert csv_row[4] == db_ch.engineering_unit
-            assert float(csv_row[5]) == pytest.approx(db_ch.expected_rate_hz)
-            assert float(csv_row[6]) == pytest.approx(db_ch.min_range)
-            assert float(csv_row[7]) == pytest.approx(db_ch.max_range)
-            assert csv_row[8] == db_ch.sensor_id
-            assert csv_row[9] == db_ch.source_adapter
-            assert csv_row[10] == db_ch.calibration_version
-            assert int(csv_row[11]) == (1 if db_ch.enabled else 0)
-            assert int(csv_row[12]) == (1 if db_ch.is_synthetic else 0)
+            assert csv_row[5] == (db_ch.canonical_unit or "")
+            assert float(csv_row[6]) == pytest.approx(db_ch.expected_rate_hz)
+            assert float(csv_row[7]) == pytest.approx(db_ch.min_range)
+            assert float(csv_row[8]) == pytest.approx(db_ch.max_range)
+            assert csv_row[9] == db_ch.sensor_id
+            assert csv_row[10] == db_ch.source_adapter
+            assert csv_row[11] == db_ch.calibration_version
+            assert int(csv_row[12]) == (1 if db_ch.enabled else 0)
+            assert int(csv_row[13]) == (1 if db_ch.is_synthetic else 0)
 
 
 def test_csv_directory_export(repo: TelemetryRepository, populated_run: str, tmp_path: Path):

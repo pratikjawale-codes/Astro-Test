@@ -96,12 +96,13 @@ class DatabaseManager:
             finally:
                 cur.close()
 
-    def check_integrity(self) -> bool:
-        """Executes PRAGMA integrity_check and returns True if database is clean."""
+    def check_integrity(self, quick: bool = False) -> bool:
+        """Executes PRAGMA quick_check or integrity_check and returns True if database is clean."""
+        pragma = "PRAGMA quick_check;" if quick else "PRAGMA integrity_check;"
         with self._lock:
             cur = self._conn.cursor()
             try:
-                cur.execute("PRAGMA integrity_check;")
+                cur.execute(pragma)
                 rows = cur.fetchall()
                 return len(rows) == 1 and rows[0][0] == "ok"
             finally:

@@ -133,6 +133,23 @@ class CsvReplaySource(BaseAcquisitionSource):
         self._callback: Callable[[MeasurementRecord], None] | None = None
         self._lock = threading.Lock()
         self._rows: list[MeasurementRecord] = []
+        self._backpressure_check: Callable[[], bool] | None = None
+
+    def set_backpressure_check(self, check: Callable[[], bool] | None) -> None:
+        """Sets an optional queue backpressure predicate to avoid dropping CSV rows during fast replay."""
+        self._backpressure_check = check
+
+    @property
+    def is_cycle_indexed(self) -> bool:
+        """True when the CSV uses cycle/step indices or unit/engine IDs rather than wall-clock time."""
+        prof = self.format_profile
+        if not prof:
+            return False
+        ts_col = (prof.timestamp_column or "").strip().lower()
+        if ts_col in ("cycle_index", "cycle", "cycles", "step", "step_index"):
+            return True
+        headers_low = {c.strip().lower() for c in (prof.cleaned_headers or [])}
+        return bool(headers_low & {"unit_number", "engine_id", "unit_id"}) and bool(prof.is_synthetic_timestamp)
 
     def connect(self) -> bool:
         with self._lock:
@@ -528,6 +545,11 @@ class CsvReplaySource(BaseAcquisitionSource):
                     break
 
                 record = curr_rec
+                if self._backpressure_check is not None:
+                    while not self._stop_event.is_set() and self._backpressure_check():
+                        time.sleep(0.002)
+                if self._stop_event.is_set():
+                    break
                 if self._callback:
                     emit_rec = record
                     if self.override_run_id and record.run_id != self.override_run_id:
